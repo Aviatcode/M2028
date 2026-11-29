@@ -870,6 +870,161 @@ async function ensureVideoScript() {
   } catch (e) { /* video-watch.js missing or scripting blocked: tracking simply works as before */ }
 }
 
+
+// ============================================================================================================================
+// Screen time -> your account, straight from the extension.
+// Before, the numbers only reached your account while the M2028 website was open in this browser (the page did the upload).
+// Now the extension uploads this computer's screen time itself, using the same account sign-in the popup already has, so every
+// other device on the account sees it even if the website was never opened here.
+// Rules it follows (same as the website): one bucket per computer inside the shared 'screenTimeDevices' item, max 5 computers,
+// the newest data of a computer wins, other computers' buckets are never changed, and nothing is written if the account
+// sign-in is missing or expired.
+// ============================================================================================================================
+const ACCT_URL = 'https://lvzcctsqcpikisdzztot.supabase.co';
+const ACCT_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2emNjdHNxY3Bpa2lzZHp6dG90Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE3MDk4OTQsImV4cCI6MjA5NzI4NTg5NH0.Z1GejKEAkFuJmum-amd5zin8TFEIaeptroRtjFmojdw';
+const STORAGE_KEY_AUTH = 'm_authSession';       // written by the popup sign-in
+const STORAGE_KEY_ACCT_STATE = 'm2028_acct_state';
+const DEVICE_KEY_BG = 'm2028_device';
+const ACCT_MAX_DEVICES = 5;
+const ACCT_STALE_MS = 30 * 24 * 60 * 60 * 1000;
+let _acctBusy = false, _acctRefreshP = null;
+function acctDayKey(offset) {
+  const d = new Date(); d.setDate(d.getDate() - (offset || 0));
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function acctEffCat(dom, cat) {
+  return /(^|\.)(github\.com|github\.io|github\.dev|githubusercontent\.com|gitlab\.com)$/.test(String(dom || '')) ? 'productive' : (cat || 'other');
+}
+function acctDefaultDeviceName() {
+  try {
+    const ua = navigator.userAgent || '', plat = String((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
+    const os = /Mac/i.test(plat) ? 'Mac' : /Win/i.test(plat) ? 'Windows PC' : /CrOS/i.test(ua) ? 'Chromebook' : /Linux|X11/i.test(plat) ? 'Linux PC' : 'Computer';
+    const br = /Edg\//.test(ua) ? 'Edge' : (navigator.brave ? 'Brave' : /Chrome/.test(ua) ? 'Chrome' : 'Browser');
+    return os + ' (' + br + ')';
+  } catch (e) { return 'Computer'; }
+}
+async function acctDevice() {
+  const r = await chrome.storage.local.get(DEVICE_KEY_BG);
+  let d = r[DEVICE_KEY_BG];
+  if (!d || !d.id || !d.name || d.name === 'This device') {
+    d = { id: (d && d.id) || ('dev_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)), name: acctDefaultDeviceName() };
+    await chrome.storage.local.set({ [DEVICE_KEY_BG]: d });
+  }
+  return d;
+}
+// this computer's bucket: today's totals + the last days, in the same shape the website writes
+function acctBuildBucket(stats, today, dev, prev) {
+  const top = function (day) {
+    const doms = {};
+    Object.entries(day.domains || {}).sort(function (a, b) { return (b[1].seconds || 0) - (a[1].seconds || 0); }).slice(0, 15).forEach(function (x) {
+      doms[x[0]] = { seconds: Math.round(x[1].seconds || 0), category: acctEffCat(x[0], x[1].category), title: x[1].title || '' };
+      if (x[1].sp) doms[x[0]].sp = { p: Math.round(x[1].sp.p || 0), w: Math.round(x[1].sp.w || 0) };
+    });
+    return doms;
+  };
+  const t = stats[today];
+  if (!t || !t.totalSeconds) return null;
+  const oldest = acctDayKey(8), days = {};
+  Object.keys(stats).filter(function (k) { return /^\d{4}-\d{2}-\d{2}$/.test(k) && k <= today && k >= oldest; }).sort().forEach(function (k) {
+    if (stats[k] && stats[k].totalSeconds) days[k] = { t: Math.round(stats[k].totalSeconds), d: top(stats[k]) };
+  });
+  const now = Date.now();
+  const e = { name: dev.name, date: today, totalSeconds: Math.round(t.totalSeconds), domains: top(t), at: now, first: (prev && prev.first) || now, days: days };
+  if (prev && prev.nm !== undefined) { e.nm = prev.nm; e.nmAt = prev.nmAt; }
+  return e;
+}
+async function acctPopupOpen() {
+  try { if (chrome.runtime.getContexts) { const c = await chrome.runtime.getContexts({ contextTypes: ['POPUP'] }); return !!(c && c.length); } } catch (e) {}
+  return false;
+}
+// A valid access token, or null. A session created by signing in inside the popup carries its own refresh token and is
+// refreshed here only while the popup is closed (refresh tokens are single use). A session copied from the website has no
+// refresh token and is simply used until it expires.
+async function acctSession() {
+  const r = await chrome.storage.local.get(STORAGE_KEY_AUTH);
+  const s = r[STORAGE_KEY_AUTH];
+  if (!s || !s.access_token || !s.user || !s.user.id) return { s: null, why: 'Not signed in. Sign in from the extension popup (Account).' };
+  if (!s.expires_at || s.expires_at * 1000 > Date.now() + 60000) return { s: s };
+  if (s._src !== 'popup' || !s.refresh_token) return { s: null, why: 'Sign-in expired. Open the extension popup to refresh it.' };
+  if (await acctPopupOpen()) return { s: null, why: 'Waiting for the popup to refresh the sign-in.' };
+  if (!_acctRefreshP) {
+    _acctRefreshP = (async function () {
+      try {
+        const resp = await fetch(ACCT_URL + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: ACCT_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: s.refresh_token }) });
+        if (!resp.ok) return null;
+        const d = await resp.json();
+        if (!d || !d.access_token || !d.user) return null;
+        d._src = 'popup';
+        await chrome.storage.local.set({ [STORAGE_KEY_AUTH]: d });          // saved at once: the old refresh token is now used up
+        return d;
+      } catch (e) { return null; } finally { setTimeout(function () { _acctRefreshP = null; }, 0); }
+    })();
+  }
+  const nd = await _acctRefreshP;
+  return nd ? { s: nd } : { s: null, why: 'Sign-in could not be refreshed. Sign in again from the popup.' };
+}
+async function acctSetState(o) {
+  try { const r = await chrome.storage.local.get(STORAGE_KEY_ACCT_STATE); await chrome.storage.local.set({ [STORAGE_KEY_ACCT_STATE]: Object.assign({}, r[STORAGE_KEY_ACCT_STATE] || {}, o) }); } catch (e) {}
+}
+async function acctPush(force) {
+  if (_acctBusy) return;
+  _acctBusy = true;
+  try {
+    const today = getTodayKey();
+    const r = await chrome.storage.local.get([STORAGE_KEY_STATS, STORAGE_KEY_ACCT_STATE]);
+    const stats = r[STORAGE_KEY_STATS] || {}, st = r[STORAGE_KEY_ACCT_STATE] || {};
+    const tot = Math.round((stats[today] && stats[today].totalSeconds) || 0);
+    if (!tot) return;
+    const now = Date.now();
+    if (!force && st.ok && st.date === today) {
+      if (tot === st.total && now - st.at < 300000) return;            // same number: refresh only every 5 minutes
+      if (now - st.at < 60000) return;                                 // changed: at most once a minute
+    }
+    const got = await acctSession();
+    if (!got.s) { await acctSetState({ ok: false, err: got.why, email: '' }); return; }
+    const sess = got.s, uid = sess.user.id;
+    const dev = await acctDevice();
+    const H = { apikey: ACCT_KEY, Authorization: 'Bearer ' + sess.access_token, 'Content-Type': 'application/json' };
+    const base = ACCT_URL + '/rest/v1/user_data';
+    const q = '?user_id=eq.' + encodeURIComponent(uid) + '&data_key=eq.screenTimeDevices';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const g = await fetch(base + q + '&select=data_value,updated_at', { headers: H });
+      if (g.status === 401 || g.status === 403) { await acctSetState({ ok: false, err: 'Sign-in rejected. Sign in again from the popup.', email: sess.user.email || '' }); return; }
+      if (!g.ok) throw new Error('read ' + g.status);
+      const rows = await g.json();
+      const row = rows && rows[0];
+      let map = row && row.data_value && typeof row.data_value === 'object' ? Object.assign({}, row.data_value) : {};
+      Object.keys(map).forEach(function (id) { const d = map[id]; if (!d || (now - (d.at || 0)) > ACCT_STALE_MS) delete map[id]; });   // drop computers idle for 30+ days
+      const prev = map[dev.id], known = !!(prev && !prev.rm);
+      const live = Object.keys(map).filter(function (id) { return map[id] && !map[id].rm; });
+      if (!known && live.length >= ACCT_MAX_DEVICES) { await acctSetState({ ok: false, err: 'This account already has ' + ACCT_MAX_DEVICES + ' devices. Remove one in the website screen-time widget.', email: sess.user.email || '' }); return; }
+      const bucket = acctBuildBucket(stats, today, dev, prev);
+      if (!bucket) return;
+      map[dev.id] = bucket;
+      if (dev.id !== 'legacy' && map.legacy && !map.legacy.rm) map.legacy = { rm: 1, at: now, first: map.legacy.first || 0 };
+      const stamp = new Date().toISOString();
+      let wrote = false;
+      if (row) {
+        // only replace the row if nobody changed it since we read it
+        const p = await fetch(base + q + '&updated_at=eq.' + encodeURIComponent(row.updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data_value: map, updated_at: stamp }) });
+        if (!p.ok) throw new Error('write ' + p.status);
+        const pr = await p.json();
+        wrote = Array.isArray(pr) && pr.length > 0;
+      } else {
+        const p = await fetch(base + '?on_conflict=user_id,data_key', { method: 'POST', headers: Object.assign({ Prefer: 'resolution=ignore-duplicates,return=representation' }, H), body: JSON.stringify([{ user_id: uid, data_key: 'screenTimeDevices', data_value: map, updated_at: stamp }]) });
+        if (!p.ok) throw new Error('create ' + p.status);
+        const pr = await p.json();
+        wrote = Array.isArray(pr) && pr.length > 0;
+      }
+      if (wrote) { await acctSetState({ ok: true, err: '', at: Date.now(), total: tot, date: today, email: sess.user.email || '', device: dev.name }); return; }
+      // someone else (e.g. another computer) saved in between: read again and merge on top of their version
+    }
+    await acctSetState({ ok: false, err: 'Busy, will retry shortly.' });
+  } catch (e) {
+    await acctSetState({ ok: false, err: 'Offline or server error, will retry.' });
+  } finally { _acctBusy = false; }
+}
+
 // Flush current tracking delta into chrome.storage.local
 async function flushTime() {
   await restoreTrackerOnce();
@@ -1513,6 +1668,7 @@ ensureAlarm('m2028_tracker_flush', { periodInMinutes: 0.5 });
 ensureAlarm('m2028_pomo_tick', { periodInMinutes: 0.5 });
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === 'm2028_tracker_flush') acctPush(false).catch(function () {});
   if (alarm.name === 'm2028_limit_hit') {
     // the limit should be used up about now: credit the time and block, no waiting for the heartbeat
     try { await checkCurrentTab(); await flushTime(); await syncBlocking(); } catch (e) {}
@@ -1773,7 +1929,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           todayDomains: todayData.domains,
           active: active,
           weekTotal: weekTotalSeconds,
-          weekDomains: weekDomains
+          weekDomains: weekDomains,
+          yesterday: past7Days[1],
+          yesterdayTotal: (stats[past7Days[1]] && stats[past7Days[1]].totalSeconds) || 0,
+          yesterdayDomains: (stats[past7Days[1]] && stats[past7Days[1]].domains) || {}
         });
         break;
       }
@@ -1908,6 +2067,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         break;
       }
 
+      case 'ACCT_STATUS': {
+        const rr = await chrome.storage.local.get([STORAGE_KEY_ACCT_STATE, STORAGE_KEY_AUTH]);
+        const ss = rr[STORAGE_KEY_AUTH];
+        sendResponse({ success: true, state: rr[STORAGE_KEY_ACCT_STATE] || {}, signedIn: !!(ss && ss.user && ss.access_token), email: (ss && ss.user && ss.user.email) || '' });
+        break;
+      }
+      case 'ACCT_PUSH_NOW': {
+        await flushTime();
+        await acctPush(true);
+        const rr = await chrome.storage.local.get(STORAGE_KEY_ACCT_STATE);
+        sendResponse({ success: true, state: rr[STORAGE_KEY_ACCT_STATE] || {} });
+        break;
+      }
       case 'M2028_VIDEO': {
         await restoreTrackerOnce();
         await restoreVideoOnce();
@@ -1974,6 +2146,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     }
   }
   if (changes[STORAGE_KEY_AI]) { aiCfg = null; aiBackoffUntil = 0; }
+  if (changes[STORAGE_KEY_AUTH]) { acctPush(true).catch(function () {}); }
   if (changes[STORAGE_KEY_LIMITS] || changes[STORAGE_KEY_BLOCKLIST] || changes[STORAGE_KEY_REDIRECTS] ||
       changes[STORAGE_KEY_LOCK] || changes[STORAGE_KEY_LOCK_MIRROR]) {
     syncBlocking();

@@ -951,7 +951,7 @@
   // =====================================================================
   // 3. Time Tracker & Active Tab Controller (Restored Rich Mode)
   // =====================================================================
-  let trackerRange = 'today'; // 'today' or 'week'
+  let trackerRange = 'today'; // 'today', 'yesterday' or 'week'
   let trackerTimer = null;
 
   function formatDuration(totalSec) {
@@ -999,28 +999,21 @@
   function initTimeTracker() {
     const rangeTodayBtn = document.getElementById('rangeTodayBtn');
     const rangeWeekBtn = document.getElementById('rangeWeekBtn');
+    const rangeYesterdayBtn = document.getElementById('rangeYesterdayBtn');
     const subTopBtn = document.getElementById('subTabTopSites');
     const subTabsBtn = document.getElementById('subTabOpenTabs');
     const topListEl = document.getElementById('topSitesList');
     const openListEl = document.getElementById('openTabsTimeList');
 
-    if (rangeTodayBtn) {
-      rangeTodayBtn.addEventListener('click', function () {
-        trackerRange = 'today';
-        rangeTodayBtn.classList.add('active');
-        if (rangeWeekBtn) rangeWeekBtn.classList.remove('active');
+    const rangeBtns = [[rangeTodayBtn, 'today'], [rangeYesterdayBtn, 'yesterday'], [rangeWeekBtn, 'week']];
+    rangeBtns.forEach(function (pair) {
+      if (!pair[0]) return;
+      pair[0].addEventListener('click', function () {
+        trackerRange = pair[1];
+        rangeBtns.forEach(function (o) { if (o[0]) o[0].classList.toggle('active', o[1] === pair[1]); });
         loadTrackerData();
       });
-    }
-
-    if (rangeWeekBtn) {
-      rangeWeekBtn.addEventListener('click', function () {
-        trackerRange = 'week';
-        rangeWeekBtn.classList.add('active');
-        if (rangeTodayBtn) rangeTodayBtn.classList.remove('active');
-        loadTrackerData();
-      });
-    }
+    });
 
     if (subTopBtn && subTabsBtn) {
       subTopBtn.addEventListener('click', function () {
@@ -1116,8 +1109,9 @@
       withLiveActiveTab(resp, function (resp) {
 
       const isToday = trackerRange === 'today';
-      const totalSec = isToday ? resp.todayTotal : resp.weekTotal;
-      const domains = fixDomainCategories(isToday ? resp.todayDomains : resp.weekDomains);
+      const isYest = trackerRange === 'yesterday';
+      const totalSec = isToday ? resp.todayTotal : isYest ? (resp.yesterdayTotal || 0) : resp.weekTotal;
+      const domains = fixDomainCategories(isToday ? resp.todayDomains : isYest ? (resp.yesterdayDomains || {}) : resp.weekDomains);
       cachedDomainsData = domains || {};
       const active = resp.active;
 
@@ -1173,7 +1167,7 @@
       if (screenTimeEl) screenTimeEl.textContent = formatDuration(totalSec);
 
       const domainEntries = Object.entries(domains || {});
-      if (siteCountEl) siteCountEl.textContent = `${domainEntries.length} ${isToday ? 'visited' : 'in 7d'}`;
+      if (siteCountEl) siteCountEl.textContent = `${domainEntries.length} ${isToday ? 'visited' : isYest ? 'yesterday' : 'in 7d'}`;
 
       let prodSec = 0, commSec = 0, socSec = 0, entSec = 0, othSec = 0;
       domainEntries.forEach(([_, item]) => {

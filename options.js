@@ -57,6 +57,7 @@ const DEFAULT_BLOCK_REDIRECT = 'https://theuselessweb.com';
 
 document.addEventListener('DOMContentLoaded', async () => {
   try { loadAiSettings(); } catch (e) {}
+  try { loadAcctStatus(); } catch (e) {}
   // Sync Theme
   const themeData = await Storage.get(['m_theme', 'theme', 'm_customColors', 'customColors']);
   const activeTheme = themeData.m_theme || themeData.theme || 'dark';
@@ -234,6 +235,23 @@ function wireTargetTypeToggle(typeSelId, domainInputId, categorySelId) {
   });
 }
 
+// ---- Screen time upload status ----
+function acctText(r) {
+  const st = (r && r.state) || {};
+  if (!r || !r.signedIn) return 'Not connected. Open the extension popup and sign in (Account) to start uploading.';
+  if (st.ok && st.at) return 'Connected as ' + (r.email || 'your account') + '. Last upload ' + new Date(st.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' from ' + (st.device || 'this computer') + '.';
+  return 'Signed in as ' + (r.email || 'your account') + (st.err ? '. ' + st.err : '. Waiting for the first upload (needs some screen time today).');
+}
+function loadAcctStatus() {
+  const el = document.getElementById('acctStatus'), btn = document.getElementById('acctNow');
+  if (!el) return;
+  const ask = function (type, cb) { try { chrome.runtime.sendMessage({ type: type }, function (r) { void chrome.runtime.lastError; cb(r); }); } catch (e) { cb(null); } };
+  ask('ACCT_STATUS', function (r) { el.textContent = acctText(r); });
+  if (btn) btn.onclick = function () {
+    el.textContent = 'Uploading…';
+    ask('ACCT_PUSH_NOW', function () { ask('ACCT_STATUS', function (r) { el.textContent = acctText(r); }); });
+  };
+}
 // ---- Smart video classification settings ----
 async function loadAiSettings() {
   const r = await Storage.get(['m2028_ai', 'm2028_ai_usage']);

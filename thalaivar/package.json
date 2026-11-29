@@ -1,0 +1,17 @@
+{
+  "name": "thalaivar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "THALAIVAR personal AI companion backend for M2028",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js",
+    "test": "node --test test/memory.test.js test/prompt.test.js test/server.test.js",
+    "build:model": "node scripts/build-model.js",
+    "check": "node --check server/server.js && node --check server/config.js && node --check server/db.js && node --check server/errors.js && node --check server/memory.js && node --check server/prompt.js && node --check server/providers.js && node --check server/tools.js && node --check scripts/build-model.js && node --check ../thalaivar.js"
+  }
+}

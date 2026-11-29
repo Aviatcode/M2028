@@ -1,0 +1,718 @@
+'use strict';
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const { loadConfig } = require('./config');
+const { openDatabase } = require('./db');
+const { createProvider } = require('./providers');
+const { HttpError } = require('./errors');
+const {
+  createMemory,
+  updateMemory,
+  deleteMemory,
+  listMemories,
+  retrieveMemories,
+} = require('./memory');
+const { buildSystemPrompt } = require('./prompt');
+const { listTools, executeTool } = require('./tools');
+
+const STATIC_FILES = new Set([
+  'index.html',
+  'thalaivar.js',
+  'thalaivar.css',
+  'sw.js',
+  'app.webmanifest',
+  'manifest.json',
+  'favicon.ico',
+  'favicon-32.png',
+  'icon-192.png',
+  'icon-512.png',
+  'apple-touch-icon.png',
+  'leaf-icons.css',
+  'stickers.js',
+  'ios-share.js',
+  'pom-duo.webp',
+  'sussurus1.mp3',
+  'push.js',
+  'reminders-sw.js',
+]);
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
+  '.mp3': 'audio/mpeg',
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CONVERSATION_ID_RE = /^[0-9a-fA-F-]{8,64}$/;
+
+function json(res, status, body) {
+  if (res.headersSent) {
+    try { res.end(); } catch { /* already closed */ }
+    return;
+  }
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(payload),
+    'Cache-Control': 'no-store',
+  });
+  res.end(payload);
+}
+
+function sendError(res, error) {
+  if (res.headersSent) {
+    try { res.end(); } catch { /* already closed */ }
+    return;
+  }
+  const status = error instanceof HttpError ? error.status : 500;
+  const code = error instanceof HttpError ? error.code : 'internal';
+  if (status >= 500) console.error('[thalaivar]', error);
+  const message = error instanceof HttpError
+    ? error.message
+    : 'Internal server error.';
+  json(res, status, { error: message, code });
+}
+
+function httpError(status, message, code) {
+  return new HttpError(status, message, code);
+}
+
+function readJson(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let tooLarge = false;
+    const chunks = [];
+
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        tooLarge = true;
+        req.resume();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      if (tooLarge) {
+        reject(httpError(413, 'Request body is too large.', 'body_too_large'));
+        return;
+      }
+      if (!chunks.length) {
+        resolve({});
+        return;
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch {
+        reject(httpError(400, 'Invalid JSON body.', 'invalid_json'));
+        return;
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        reject(httpError(400, 'JSON body must be an object.', 'invalid_json'));
+        return;
+      }
+      resolve(parsed);
+    });
+
+    req.on('error', reject);
+  });
+}
+
+function isAuthorized(req, config) {
+  if (!config.apiToken) return true;
+  const header = String(req.headers.authorization || '');
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  if (!match) return false;
+  const provided = crypto.createHash('sha256').update(match[1]).digest();
+  const expected = crypto.createHash('sha256').update(config.apiToken).digest();
+  return crypto.timingSafeEqual(provided, expected);
+}
+
+function clientKey(req) {
+  return req.socket.remoteAddress || 'unknown';
+}
+
+function createRateLimiter() {
+  const buckets = new Map();
+  const cleanup = setInterval(() => {
+    const now = Date.now();
+    for (const [key, bucket] of buckets) {
+      if (bucket.reset <= now) buckets.delete(key);
+    }
+  }, 300000);
+  if (cleanup.unref) cleanup.unref();
+
+  return function limit(key, max, windowMs = 60000) {
+    const now = Date.now();
+    let bucket = buckets.get(key);
+    if (!bucket || bucket.reset <= now) {
+      bucket = { count: 0, reset: now + windowMs };
+      buckets.set(key, bucket);
+    }
+    bucket.count += 1;
+    if (bucket.count > max) {
+      return { ok: false, retryAfter: Math.max(1, Math.ceil((bucket.reset - now) / 1000)) };
+    }
+    return { ok: true };
+  };
+}
+
+function setCors(req, res, config) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  if (!config.allowedOrigins.has(origin)) return false;
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Expose-Headers', 'Retry-After');
+  return true;
+}
+
+function writeEvent(res, event, data) {
+  if (res.writableEnded) return false;
+  try {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function providerErrorMessage(error) {
+  if (error && error.code === 'model_missing') {
+    return 'The selected model is not installed. Pull it in Ollama or choose another model in Settings.';
+  }
+  if (error && error.code === 'unreachable') {
+    return 'Ollama is not reachable. Start it with "ollama serve" and try again.';
+  }
+  if (error && error.code === 'timeout') {
+    return 'The model took too long to respond. Try a shorter prompt or a smaller model.';
+  }
+  if (error && error.code === 'empty_response') {
+    return 'The model returned an empty response. Try again.';
+  }
+  return (error && error.message) || 'The model failed to respond.';
+}
+
+function serveStatic(req, res, pathname, config) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+  if (pathname !== '/' && !pathname.startsWith('/')) return false;
+
+  const name = pathname === '/' ? 'index.html' : pathname.slice(1);
+  if (!STATIC_FILES.has(name)) return false;
+
+  const filePath = path.join(config.repoRoot, name);
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    return false;
+  }
+  if (!stat.isFile()) return false;
+
+  const ext = path.extname(name).toLowerCase();
+  const type = MIME_TYPES[ext] || 'application/octet-stream';
+  const noCache = ['index.html', 'sw.js', 'thalaivar.js', 'thalaivar.css'].includes(name);
+
+  res.writeHead(200, {
+    'Content-Type': type,
+    'Content-Length': stat.size,
+    'Cache-Control': noCache ? 'no-cache, no-store, must-revalidate' : 'public, max-age=3600',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+  });
+
+  if (req.method === 'HEAD') {
+    res.end();
+    return true;
+  }
+
+  const stream = fs.createReadStream(filePath);
+  stream.on('error', () => {
+    if (!res.headersSent) {
+      json(res, 500, { error: 'Could not read file.', code: 'static_error' });
+    } else {
+      res.end();
+    }
+  });
+  stream.pipe(res);
+  return true;
+}
+
+function createServer({ config, db, provider }) {
+  if (!config || !db || !provider) {
+    throw new Error('createServer requires config, db, and provider.');
+  }
+
+  const rateLimit = createRateLimiter();
+  const healthCache = { at: 0, value: null };
+
+  async function getHealth() {
+    if (healthCache.value && Date.now() - healthCache.at < 8000) {
+      return healthCache.value;
+    }
+    let value;
+    try {
+      value = await provider.check();
+    } catch (error) {
+      value = {
+        ok: false,
+        provider: config.provider,
+        model: config.provider === 'openai' ? config.openai.model : config.ollama.model,
+        modelAvailable: false,
+        error: error.message,
+      };
+    }
+    healthCache.at = Date.now();
+    healthCache.value = value;
+    return value;
+  }
+
+  async function handleChat(req, res) {
+    const chatLimit = rateLimit(`chat:${clientKey(req)}`, config.chatLimitPerMin);
+    if (!chatLimit.ok) {
+      res.setHeader('Retry-After', String(chatLimit.retryAfter));
+      throw httpError(429, 'Too many chat requests. Wait a moment, sir.', 'rate_limited');
+    }
+
+    const body = await readJson(req, config.maxBodyBytes);
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    if (!message) throw httpError(400, 'A message is required.', 'invalid_message');
+    if (message.length > config.maxMessageChars) {
+      throw httpError(413, `Message must be ${config.maxMessageChars} characters or fewer.`, 'invalid_message');
+    }
+
+    if (body.conversationId != null && (typeof body.conversationId !== 'string' || !CONVERSATION_ID_RE.test(body.conversationId))) {
+      throw httpError(400, 'Invalid conversation id.', 'invalid_conversation');
+    }
+
+    const selectedModel = await provider.resolveModel(
+      typeof body.model === 'string' && body.model.trim() ? body.model.trim() : undefined
+    );
+
+    let conversation = null;
+    if (body.conversationId) {
+      conversation = db.getConversation(body.conversationId);
+      if (!conversation) throw httpError(404, 'Conversation not found.', 'not_found');
+    } else {
+      conversation = db.createConversation(message.replace(/\s+/g, ' ').slice(0, 60));
+    }
+
+    const rememberMatch = message.match(/^(?:please\s+)?remember(?:\s+that|\s*:)?\s+([\s\S]+)$/i);
+    let explicitMemory = null;
+    if (rememberMatch) {
+      const fact = rememberMatch[1].trim();
+      if (fact.length >= 3 && fact.length <= 1000) {
+        try {
+          const saved = await createMemory({
+            db,
+            provider,
+            content: fact,
+            category: 'user-note',
+            source: 'chat',
+          });
+          explicitMemory = saved.memory.content;
+        } catch (error) {
+          console.warn('[thalaivar] could not auto-save memory:', error.message);
+        }
+      }
+    }
+
+    db.addMessage({
+      conversationId: conversation.id,
+      role: 'user',
+      content: message,
+    });
+
+    const context = body.context && typeof body.context === 'object' && !Array.isArray(body.context)
+      ? body.context
+      : null;
+
+    let memories = [];
+    if (config.memoryLimit > 0) {
+      try {
+        memories = await retrieveMemories({
+          db,
+          provider,
+          query: message,
+          limit: config.memoryLimit,
+        });
+      } catch (error) {
+        console.warn('[thalaivar] memory retrieval failed:', error.message);
+      }
+    }
+
+    const history = db.getRecentMessages(conversation.id, config.historyLimit)
+      .filter((entry) => entry.role === 'user' || entry.role === 'assistant')
+      .map((entry) => ({ role: entry.role, content: entry.content }));
+
+    const systemPrompt = buildSystemPrompt({
+      personalityPath: config.personalityPath,
+      context,
+      memories,
+      explicitMemory,
+    });
+
+    const messages = [{ role: 'system', content: systemPrompt }, ...history];
+
+    let closed = false;
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        closed = true;
+        controller.abort();
+      }
+    });
+
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    if (res.flushHeaders) res.flushHeaders();
+    res.write('retry: 3000\n\n');
+
+    writeEvent(res, 'meta', {
+      conversationId: conversation.id,
+      model: selectedModel,
+      memories: memories.length,
+    });
+
+    const heartbeat = setInterval(() => {
+      if (!res.writableEnded) {
+        try { res.write(': ping\n\n'); } catch { /* closed */ }
+      }
+    }, 15000);
+    if (heartbeat.unref) heartbeat.unref();
+
+    let full = '';
+    try {
+      await provider.chat({
+        messages,
+        model: selectedModel,
+        signal: controller.signal,
+        onToken: async (delta) => {
+          if (closed || res.writableEnded) return;
+          full += delta;
+          writeEvent(res, 'token', { text: delta });
+        },
+      });
+
+      if (closed || res.writableEnded) {
+        db.logAudit('chat.aborted', { conversationId: conversation.id });
+        return;
+      }
+
+      const saved = db.addMessage({
+        conversationId: conversation.id,
+        role: 'assistant',
+        content: full,
+      });
+      db.logAudit('chat.complete', {
+        conversationId: conversation.id,
+        model: selectedModel,
+        chars: full.length,
+        memories: memories.length,
+      });
+      writeEvent(res, 'done', {
+        conversationId: conversation.id,
+        messageId: saved.id,
+      });
+      res.end();
+    } catch (error) {
+      if (error && error.name === 'AbortError') {
+        db.logAudit('chat.aborted', { conversationId: conversation.id });
+        return;
+      }
+      const messageText = providerErrorMessage(error);
+      const code = (error && error.code) || 'provider_error';
+      db.logAudit('chat.error', {
+        conversationId: conversation.id,
+        code,
+        message: error && error.message ? String(error.message).slice(0, 500) : '',
+      });
+      if (!closed && !res.writableEnded) {
+        writeEvent(res, 'error', { message: messageText, code });
+        res.end();
+      }
+    } finally {
+      clearInterval(heartbeat);
+    }
+  }
+
+  async function handle(req, res) {
+    let pathname;
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      throw httpError(400, 'Invalid request URL.', 'invalid_url');
+    }
+
+    if (!pathname.startsWith('/api')) {
+      if (config.serveStatic && serveStatic(req, res, pathname, config)) return;
+      if (pathname === '/' && req.method === 'GET') {
+        json(res, 200, {
+          service: 'thalaivar',
+          message: 'THALAIVAR API is running. Static serving is disabled.',
+          health: '/api/health',
+        });
+        return;
+      }
+      throw httpError(404, 'Not found.', 'not_found');
+    }
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (!setCors(req, res, config)) {
+      throw httpError(403, 'Origin is not allowed by THALAIVAR_ALLOWED_ORIGINS.', 'cors_denied');
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader('Access-Control-Max-Age', '600');
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    if (!isAuthorized(req, config)) {
+      res.setHeader('WWW-Authenticate', 'Bearer');
+      throw httpError(401, 'Unauthorized. Set the backend token in THALAIVAR settings.', 'unauthorized');
+    }
+
+    const globalLimit = rateLimit(`api:${clientKey(req)}`, config.rateLimitPerMin);
+    if (!globalLimit.ok) {
+      res.setHeader('Retry-After', String(globalLimit.retryAfter));
+      throw httpError(429, 'Too many requests. Slow down, sir.', 'rate_limited');
+    }
+
+    if (req.method === 'GET' && pathname === '/api/health') {
+      const health = await getHealth();
+      json(res, 200, {
+        ok: Boolean(health.ok),
+        service: 'thalaivar',
+        version: config.version,
+        provider: config.provider,
+        model: health.model || (config.provider === 'openai' ? config.openai.model : config.ollama.model),
+        modelAvailable: Boolean(health.modelAvailable),
+        embedModel: health.embedModel || (config.provider === 'openai' ? config.openai.embedModel : config.ollama.embedModel),
+        embedAvailable: Boolean(health.embedAvailable),
+        error: health.error || null,
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/models') {
+      const models = await provider.listModels();
+      json(res, 200, {
+        provider: config.provider,
+        current: config.provider === 'openai' ? config.openai.model : config.ollama.model,
+        models,
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/warmup') {
+      const warmLimit = rateLimit(`warmup:${clientKey(req)}`, 6);
+      if (!warmLimit.ok) {
+        res.setHeader('Retry-After', String(warmLimit.retryAfter));
+        throw httpError(429, 'Too many warmup requests. Wait a moment, sir.', 'rate_limited');
+      }
+      const body = await readJson(req, config.maxBodyBytes);
+      const requested = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : undefined;
+      const result = await provider.warmup(requested);
+      json(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/chat') {
+      await handleChat(req, res);
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/conversations') {
+      json(res, 200, { conversations: db.listConversations(100) });
+      return;
+    }
+
+    const conversationMatch = pathname.match(/^\/api\/conversations\/([0-9a-fA-F-]{8,64})$/);
+    if (conversationMatch) {
+      const id = conversationMatch[1];
+      const conversation = db.getConversation(id);
+      if (!conversation) throw httpError(404, 'Conversation not found.', 'not_found');
+
+      if (req.method === 'GET') {
+        json(res, 200, {
+          conversation,
+          messages: db.getMessages(id, 500),
+        });
+        return;
+      }
+
+      if (req.method === 'PATCH') {
+        const body = await readJson(req, config.maxBodyBytes);
+        const title = typeof body.title === 'string' ? body.title.trim() : '';
+        if (!title) throw httpError(400, 'A title is required.', 'invalid_title');
+        const updated = db.renameConversation(id, title);
+        json(res, 200, { conversation: updated });
+        return;
+      }
+
+      if (req.method === 'DELETE') {
+        db.deleteConversation(id);
+        db.logAudit('conversation.delete', { id });
+        json(res, 200, { ok: true });
+        return;
+      }
+    }
+
+    if (req.method === 'GET' && pathname === '/api/memories') {
+      json(res, 200, { memories: listMemories(db) });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/memories') {
+      const body = await readJson(req, config.maxBodyBytes);
+      const result = await createMemory({
+        db,
+        provider,
+        content: body.content,
+        category: body.category,
+        source: 'user',
+      });
+      json(res, result.duplicate ? 200 : 201, result);
+      return;
+    }
+
+    const memoryMatch = pathname.match(/^\/api\/memories\/([0-9a-fA-F-]{8,64})$/);
+    if (memoryMatch) {
+      const id = memoryMatch[1];
+
+      if (req.method === 'PATCH') {
+        const body = await readJson(req, config.maxBodyBytes);
+        if (body.content === undefined && body.category === undefined) {
+          throw httpError(400, 'Nothing to update.', 'invalid_memory');
+        }
+        const memory = await updateMemory({
+          db,
+          provider,
+          id,
+          content: body.content,
+          category: body.category,
+        });
+        json(res, 200, { memory });
+        return;
+      }
+
+      if (req.method === 'DELETE') {
+        deleteMemory({ db, id });
+        json(res, 200, { ok: true });
+        return;
+      }
+    }
+
+    if (req.method === 'GET' && pathname === '/api/tools') {
+      json(res, 200, { tools: listTools() });
+      return;
+    }
+
+    const toolMatch = pathname.match(/^\/api\/tools\/([a-z_]{2,40})$/);
+    if (toolMatch && req.method === 'POST') {
+      const body = await readJson(req, config.maxBodyBytes);
+      const result = await executeTool(toolMatch[1], {
+        args: body.args,
+        confirm: body.confirm === true,
+        context: body.context,
+        db,
+      });
+      json(res, 200, { ok: true, result });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/audit') {
+      json(res, 200, { entries: db.listAudit(50) });
+      return;
+    }
+
+    throw httpError(404, 'Not found.', 'not_found');
+  }
+
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((error) => sendError(res, error));
+  });
+
+  server.on('clientError', (error, socket) => {
+    if (socket.writable) {
+      socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+    }
+  });
+
+  server.thalaivar = { config, db, provider };
+  return server;
+}
+
+function start() {
+  let config;
+  try {
+    config = loadConfig();
+  } catch (error) {
+    console.error(`THALAIVAR configuration error: ${error.message}`);
+    process.exit(1);
+  }
+
+  const db = openDatabase(config.dbPath);
+  const provider = createProvider(config);
+  const server = createServer({ config, db, provider });
+
+  server.listen(config.port, config.host, () => {
+    const origin = `http://${config.host}:${config.port}`;
+    console.log(`THALAIVAR backend listening on ${origin}`);
+    console.log(`Provider: ${config.provider} | Model: ${config.provider === 'openai' ? config.openai.model : config.ollama.model}`);
+    console.log(`Database: ${config.dbPath}`);
+    console.log(config.apiToken ? 'API token: required' : 'API token: not set (local only)');
+    if (config.serveStatic) console.log(`M2028 app: ${origin}/`);
+
+    provider.check().then((health) => {
+      if (health.ok && health.modelAvailable) {
+        console.log(`Inference ready: ${health.model}`);
+      } else if (health.ok) {
+        console.warn(`Inference reachable, but model "${health.model}" is not installed.`);
+      } else {
+        console.warn(`Inference unavailable: ${health.error}`);
+      }
+    }).catch(() => {});
+  });
+
+  const shutdown = () => {
+    console.log('\nShutting down THALAIVAR ...');
+    server.close(() => {
+      db.close();
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+if (require.main === module) {
+  start();
+}
+
+module.exports = { createServer, start };

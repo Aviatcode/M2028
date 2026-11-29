@@ -174,6 +174,28 @@ Tested with the real `background.js` and `content.js` running together: a popup 
 
 > Two things in the popup can't be fixed from these files: how its theme button cycles (it must include **journal**) and the dot on the profile picture; both live in `popup.html / popup.js / popup.css`.
 
+## THALAIVAR AI companion
+
+THALAIVAR is an optional local-first AI companion built into M2028. The UI ships with the app; the model and backend run on your own machine.
+
+* **Frontend:** `thalaivar.js` + `thalaivar.css`, loaded from `index.html` and cached by `sw.js` (v16).
+* **Backend:** `thalaivar/` — a zero-dependency Node server with SSE streaming, SQLite memory, and an allowlisted tool registry.
+* **Model:** `thalaivar:latest`, a custom Ollama model built from `qwen2.5:3b` via `thalaivar/scripts/build-model.js`. `thalaivar-base:latest` is the untouched backup.
+* **Tuning limits:** the personality, M2028 knowledge and safety rules live in `thalaivar/prompts/thalaivar.md` and the Modelfile. Weight-level fine-tuning is not used because it does not fit safely in 4 GB VRAM.
+* **Privacy:** conversations, memories and audit entries stay in local SQLite. The browser never receives provider credentials. Context sharing is a per-device toggle.
+* **Security:** loopback bind by default, token required for non-loopback, CORS allowlist, rate limits, no shell/file/browser/OS tools.
+* **On/off:** the header power button stops chat and model requests and remembers the choice per device.
+* **Auto-start:** `thalaivar/scripts/install-autostart.ps1` creates a Windows sign-in shortcut that starts Ollama, the backend, and warms the model. THALAIVAR only works while the laptop is on and signed in.
+
+Quick start:
+
+```bash
+cd thalaivar
+npm start
+```
+
+Then open `http://127.0.0.1:8787/` or set the endpoint in THALAIVAR settings. See `thalaivar/README.md` for deployment, memory, API and remote-access details.
+
 ## Files the app expects next to `index.html`
 
 `manifest.json`, `push.js`, `ios-share.js`, `stickers.js` (the sticker artwork), `leaf-icons.css`, `pom-duo.webp`, `sussurus1.mp3`, icons (`icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `favicon-32.png`), `save-to-notes.shortcut`. The browser extension (popup, options, offscreen page) is an optional companion for Pomodoro and screen-time sync.

@@ -263,12 +263,12 @@ npm run check
 
 | Symptom | Fix |
 |---|---|
-| `Backend unreachable` | Start it with `cd thalaivar && npm start` |
+| `Offline` | Make sure the host device is awake and THALAIVAR is running |
 | `AI off` or the power button is dim | Turn it back on with the header power button; nothing is sent while it is off |
 | AI does not start after sign-in | Run `scripts/install-autostart.ps1`, then check `data/autostart.log` |
-| `Model not installed` | `ollama pull qwen2.5:3b && npm run build:model` |
-| `Ollama is not reachable` | Start Ollama (`ollama serve`) and check `OLLAMA_URL` |
-| `Unauthorized` / `401` | Copy `THALAIVAR_API_TOKEN` into THALAIVAR settings |
+| `AI is not ready` | Wait for startup, or `ollama pull qwen2.5:3b && npm run build:model` |
+| `AI is starting` | Start Ollama (`ollama serve`) and check `OLLAMA_URL` |
+| `Needs access code` / `401` | Copy `THALAIVAR_API_TOKEN` into THALAIVAR settings |
 | CORS `403` | Add the page origin to `THALAIVAR_ALLOWED_ORIGINS` |
 | GitHub Pages cannot reach the backend | Use a tunnel; some browsers block HTTPS-to-HTTP localhost |
 | Old frontend still loads | Bump `VERSION` in `sw.js`, redeploy, reopen twice |
@@ -278,7 +278,7 @@ npm run check
 
 - Conversations, memories and audit entries are stored locally in SQLite.
 - Context sharing is a per-device toggle in THALAIVAR settings.
-- The token is kept in `sessionStorage` unless "Keep token on this device" is enabled.
+- The token is kept in `sessionStorage` unless "Remember this access code" is enabled.
 - This is a single-user backend. It is not a multi-tenant service.
 - The 3B model is fast and private, but it is not a frontier model. Treat its advice as a draft, not an authority.
 - THALAIVAR cannot act on M2028 or the operating system. It reads the snapshot you share and replies in chat.

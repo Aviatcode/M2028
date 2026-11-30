@@ -136,7 +136,7 @@
 
   async function apiFetch(path, options = {}) {
     const base = endpoint();
-    if (!base) throw makeError('Set the THALAIVAR backend URL in Settings.', 'no_endpoint');
+    if (!base) throw makeError('THALAIVAR is not connected on this device yet.', 'no_endpoint');
     const headers = authHeaders(options.headers || {});
     if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
 
@@ -148,10 +148,7 @@
         cache: 'no-store',
       });
     } catch {
-      throw makeError(
-        `Cannot reach THALAIVAR at ${base}. Start the backend with "cd thalaivar && npm start".`,
-        'unreachable'
-      );
+      throw makeError('THALAIVAR is offline right now. Please try again in a moment.', 'unreachable');
     }
 
     const text = await response.text();
@@ -172,14 +169,15 @@
   }
 
   function friendlyError(error) {
-    if (!error) return 'Something went wrong.';
+    if (!error) return 'THALAIVAR had a problem. Please try again.';
     if (error.code === 'unreachable' || error.code === 'no_endpoint') return error.message;
-    if (error.status === 401) return 'Unauthorized. Set the backend token in Settings.';
-    if (error.status === 429) return 'Too many requests. Wait a moment, sir.';
-    if (error.code === 'model_missing') {
-      return 'That model is not installed. Pull it in Ollama or choose another model in Settings.';
+    if (error.status === 401) return 'This device needs the THALAIVAR access code. Open Settings to connect.';
+    if (error.status === 429) return 'THALAIVAR is busy. Please try again in a moment.';
+    if (error.code === 'model_missing') return 'THALAIVAR\'s AI is not ready yet. Please try again shortly.';
+    if (error.status && error.status < 500) {
+      return error.message || 'THALAIVAR had a problem. Please try again.';
     }
-    return error.message || 'Something went wrong.';
+    return 'THALAIVAR had a problem. Please try again.';
   }
 
   function el(tag, attrs, ...children) {
@@ -272,7 +270,7 @@
   function updatePrivacy() {
     if (!dom) return;
     dom.privacy.textContent = state.shareContext
-      ? 'M2028 context sharing is on · memories stay on your backend'
+      ? 'M2028 context sharing is on · memories stay private on your server'
       : 'Context sharing is off · THALAIVAR sees only this chat';
   }
 
@@ -665,7 +663,7 @@
 
     const offNotice = el('div', { class: 'tv-offnotice', id: 'tvOffNotice', hidden: true },
       el('strong', { text: 'THALAIVAR is off' }),
-      el('span', { text: 'The model runs on this laptop. Turn THALAIVAR on to chat; it stays private.' }),
+      el('span', { text: 'It runs privately on your own device. Turn it on to chat whenever you are ready.' }),
       el('button', { class: 'tv-send', type: 'button', id: 'tvOffOn', text: 'Turn on AI' })
     );
 
@@ -728,30 +726,30 @@
     );
 
     const settingsView = el('section', { class: 'tv-view', id: 'tvSettingsView', hidden: true },
-      el('div', { class: 'tv-viewhead' }, el('h3', { text: 'Connection & model' })),
+      el('div', { class: 'tv-viewhead' }, el('h3', { text: 'Connection' })),
       el('form', { class: 'tv-settings-form', id: 'tvSettingsForm' },
         el('label', { class: 'tv-check' },
           el('input', { id: 'tvEnabled', type: 'checkbox' }),
-          el('span', { text: 'AI companion enabled (turn off to stop chat and model requests)' })
+          el('span', { text: 'Turn THALAIVAR on or off' })
         ),
-        field('Backend URL', el('input', {
+        field('Server address', el('input', {
           id: 'tvEndpoint',
           type: 'url',
-          placeholder: 'http://127.0.0.1:8787',
+          placeholder: 'https://your-thalaivar-address',
           autocomplete: 'off',
         })),
-        field('Access token (optional)', el('input', {
+        field('Access code', el('input', {
           id: 'tvToken',
           type: 'password',
-          placeholder: 'Bearer token',
+          placeholder: 'Paste access code',
           autocomplete: 'off',
         })),
         el('label', { class: 'tv-check' },
           el('input', { id: 'tvRememberToken', type: 'checkbox' }),
-          el('span', { text: 'Keep token on this device (localStorage)' })
+          el('span', { text: 'Remember this access code' })
         ),
-        field('Model', el('select', { id: 'tvModel' },
-          el('option', { value: '', text: 'Server default' })
+        field('AI model', el('select', { id: 'tvModel' },
+          el('option', { value: '', text: 'Automatic' })
         )),
         el('label', { class: 'tv-check' },
           el('input', { id: 'tvShareContext', type: 'checkbox' }),
@@ -765,7 +763,7 @@
         ),
         el('div', { class: 'tv-settings-status', id: 'tvSettingsStatus', role: 'status' })
       ),
-      el('div', { class: 'tv-hint', text: 'The token is sent only to your backend. Ollama and provider credentials stay server-side.' })
+      el('div', { class: 'tv-hint', text: 'Only this device and your THALAIVAR server use the access code. If THALAIVAR is offline, make sure the host device is awake and running, then tap Test connection.' })
     );
 
     const panel = el('div', {
@@ -911,7 +909,7 @@
       warmup();
       toast('THALAIVAR is on.');
     } else {
-      toast('THALAIVAR is off. No chat or model requests will be sent.');
+      toast('THALAIVAR is off.');
     }
   }
 
@@ -930,7 +928,7 @@
       if (data && data.ok) {
         warmedUp = true;
         if (dom.panel && !dom.panel.hidden) {
-          setStatus('ok', `Online · ${data.model || state.model || 'ready'}`);
+          setStatus('ok', 'Online');
         }
       }
     } catch {
@@ -1001,35 +999,35 @@
   async function checkHealth() {
     const base = endpoint();
     if (!base) {
-      setStatus('err', 'Set backend URL');
+      setStatus('err', 'Not connected');
       return;
     }
-    setStatus('wait', 'Checking…');
+    setStatus('wait', 'Connecting…');
     try {
       const response = await fetch(base + '/api/health', {
         headers: authHeaders(),
         cache: 'no-store',
       });
       if (response.status === 401) {
-        setStatus('err', 'Token required');
+        setStatus('err', 'Needs access code');
         return;
       }
       const data = await response.json().catch(() => null);
       if (!response.ok) {
-        setStatus('err', (data && data.error) || 'Backend error');
+        setStatus('err', 'Offline');
         return;
       }
       if (!data || !data.ok) {
-        setStatus('warn', (data && data.error) || 'Ollama offline');
+        setStatus('warn', 'AI is starting');
         return;
       }
       if (!data.modelAvailable) {
-        setStatus('warn', 'Model not installed');
+        setStatus('warn', 'AI is not ready');
         return;
       }
-      setStatus('ok', `Online · ${data.model}`);
+      setStatus('ok', 'Online');
     } catch {
-      setStatus('err', 'Backend unreachable');
+      setStatus('err', 'Offline');
     }
   }
 
@@ -1042,7 +1040,7 @@
       state.models = [];
     }
     const select = dom.model;
-    select.replaceChildren(el('option', { value: '', text: 'Server default' }));
+    select.replaceChildren(el('option', { value: '', text: 'Automatic' }));
     for (const model of state.models) {
       select.append(el('option', { value: model, text: model }));
     }
@@ -1064,7 +1062,7 @@
     event.preventDefault();
     const base = normalizeEndpoint(dom.endpoint.value);
     if (!base) {
-      setSettingsStatus('Enter a valid http(s) backend URL.', 'err');
+      setSettingsStatus('Enter a valid server address.', 'err');
       return;
     }
 
@@ -1101,14 +1099,14 @@
     try {
       const data = await apiFetch('/api/health');
       if (!data || !data.ok) {
-        setSettingsStatus((data && data.error) || 'Backend reachable, inference unavailable.', 'warn');
+        setSettingsStatus('THALAIVAR is online, but the AI is still starting.', 'warn');
         return;
       }
       if (!data.modelAvailable) {
-        setSettingsStatus(`Backend reachable, but model ${data.model} is not installed.`, 'warn');
+        setSettingsStatus('THALAIVAR is online, but the AI is not ready yet.', 'warn');
         return;
       }
-      setSettingsStatus(`Ready: ${data.model}`, 'ok');
+      setSettingsStatus('Connected.', 'ok');
       await loadModels();
       await checkHealth();
     } catch (error) {
@@ -1324,7 +1322,7 @@
     const base = endpoint();
     if (!base) {
       showView('settings');
-      setSettingsStatus('Set the backend URL first.', 'err');
+      setSettingsStatus('Connect THALAIVAR on this device first.', 'err');
       return;
     }
 
@@ -1372,10 +1370,7 @@
         });
       } catch (error) {
         if (error.name === 'AbortError') throw error;
-        throw makeError(
-          `Cannot reach THALAIVAR at ${base}. Start the backend with "cd thalaivar && npm start".`,
-          'unreachable'
-        );
+        throw makeError('THALAIVAR is offline right now. Please try again in a moment.', 'unreachable');
       }
 
       if (!response.ok) {
@@ -1388,7 +1383,7 @@
         throw error;
       }
 
-      if (!response.body) throw makeError('The backend did not return a stream.', 'no_stream');
+      if (!response.body) throw makeError('THALAIVAR had a problem. Please try again.', 'no_stream');
 
       await consumeStream(response.body, assistant, node, runGeneration, controller);
       if (runGeneration !== generation) return;

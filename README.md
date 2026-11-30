@@ -178,7 +178,7 @@ Tested with the real `background.js` and `content.js` running together: a popup 
 
 THALAIVAR is an optional local-first AI companion built into M2028. The UI ships with the app; the model and backend run on your own machine.
 
-* **Frontend:** `thalaivar.js` + `thalaivar.css`, loaded from `index.html` and cached by `sw.js` (v16).
+* **Frontend:** `thalaivar.js` + `thalaivar.css`, loaded from `index.html` and cached by `sw.js` (v18).
 * **Backend:** `thalaivar/` — a zero-dependency Node server with SSE streaming, SQLite memory, and an allowlisted tool registry.
 * **Model:** `thalaivar:latest`, a custom Ollama model built from `qwen2.5:3b` via `thalaivar/scripts/build-model.js`. `thalaivar-base:latest` is the untouched backup.
 * **Tuning limits:** the personality, M2028 knowledge and safety rules live in `thalaivar/prompts/thalaivar.md` and the Modelfile. Weight-level fine-tuning is not used because it does not fit safely in 4 GB VRAM.

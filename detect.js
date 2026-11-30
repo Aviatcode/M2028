@@ -19,7 +19,7 @@
     'quora.com', 'linkedin.com', 'nih.gov', 'who.int', 'bbc.com', 'bbc.co.uk', 'nytimes.com', 'theguardian.com', 'cnn.com', 'thehindu.com',
     'hindustantimes.com', 'ndtv.com', 'indianexpress.com', 'timesofindia.indiatimes.com', 'livemint.com', 'anthropic.com', 'claude.ai',
     'openai.com', 'chatgpt.com', 'gemini.google.com', 'harvard.edu', 'coursera.org', 'khanacademy.org', 'zoom.us', 'meet.google.com',
-    'slack.com', 'notion.so', 'drive.google.com', 'docs.google.com', 'mail.google.com', 'outlook.com', 'aviatcode.github.io', 'localhost', '127.0.0.1'];
+    'slack.com', 'notion.so', 'drive.google.com', 'docs.google.com', 'mail.google.com', 'outlook.com', 'aviatcode.github.io', 'localhost', '127.0.0.1', 'chinflix.vercel.app'];
   function safeHost(h) {
     if (/\.(gov|edu|ac)(\.[a-z]{2})?$/.test(h) || /\.gov\.in$|\.nic\.in$/.test(h)) return true;
     for (var i = 0; i < SAFE.length; i++) { if (h === SAFE[i] || h.slice(-(SAFE[i].length + 1)) === '.' + SAFE[i]) return true; }

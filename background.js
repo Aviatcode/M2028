@@ -172,7 +172,7 @@ async function handleContentDetected(message, sender) {
   const cat = message.category;
   if (!LOCK_CATEGORIES.includes(cat)) return { ok: false };
   const d = extractDomain(tab.url || message.url);
-  if (!d || d.indexOf('chrome://') === 0 || d === 'local-file') return { ok: false };
+  if (!d || d.indexOf('chrome://') === 0 || d === 'local-file' || isNotBlockedSite(d)) return { ok: false };
   const data = await chrome.storage.local.get([STORAGE_KEY_BLOCKLIST, 'm2028_custom_rules', 'm2028_learned']);
   // Only act if you really have this category switched on
   if (!(data[STORAGE_KEY_BLOCKLIST] || []).some(b => b && b.target === 'category:' + cat)) return { ok: false };
@@ -197,6 +197,19 @@ const DNR_BLOCK_ID_BASE = 1;      // permanent blocklist
 const DNR_LIMIT_ID_BASE = 2000;   // today's over-the-limit sites
 const DNR_MANAGED_MAX_ID = 3999;
 
+// Sites that are never blocked as part of a category (wrong detections). A site added to the blocklist by name stays blocked.
+const NOT_BLOCKED_SITES = ['chinflix.vercel.app'];
+function isNotBlockedSite(d) { return NOT_BLOCKED_SITES.some(x => d === x || String(d || '').endsWith('.' + x)); }
+// Forget what the auto-detector learned earlier about those sites
+async function forgetNotBlockedSites() {
+  const r = await chrome.storage.local.get(['m2028_custom_rules', 'm2028_learned']);
+  const rules = r.m2028_custom_rules || {}, learned = r.m2028_learned || {};
+  const found = Object.keys(learned).filter(isNotBlockedSite);
+  if (!found.length) return;
+  found.forEach(d => { delete rules[d]; delete learned[d]; });
+  await chrome.storage.local.set({ m2028_custom_rules: rules, m2028_learned: learned });
+}
+
 // Turn a stored target ("youtube.com" or "category:adult") into concrete domains
 function expandTargetDomains(target, customRules) {
   if (!target) return [];
@@ -206,7 +219,7 @@ function expandTargetDomains(target, customRules) {
     (EXTRA_CATEGORY_DOMAINS[cat] || []).forEach(d => out.add(d));
     for (const [d, c] of Object.entries(CATEGORY_MAP)) if (c === cat) out.add(d);
     for (const [d, c] of Object.entries(customRules || {})) if (c === cat) out.add(d);
-    return [...out];
+    return [...out].filter(d => !isNotBlockedSite(d));
   }
   return [target];
 }
@@ -2171,7 +2184,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 // Initial boot check
 initTrackingState();
-syncBlocking();
+forgetNotBlockedSites().catch(() => {}).then(syncBlocking);
 ensureVideoScript();
 checkForNewFiles();
 

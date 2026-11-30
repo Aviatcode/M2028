@@ -8466,7 +8466,7 @@ document.addEventListener("click",function(e){
     if (STORE) h += '<a class="big" href="' + ea(STORE) + '" target="_blank" rel="noopener">' + (BR === 'edge' ? 'Get it on Edge Add-ons' : 'Get it on the Chrome Web Store') + '</a>';
     else h += '<button class="big" id="xdlMac" data-copy="' + ea(installCmd()) + '">' + cmdLabel + '</button>';
     h += '</div>';
-    if (!STORE) h += '<label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--m2);margin-top:9px;cursor:pointer"><input type="checkbox" id="xdlSched" ' + (schedOn() ? 'checked' : '') + ' onchange="window.m2028ToggleSched(this.checked)" style="margin:0"> Also schedule silent background updates (free, no account \u2014 you\u2019ll just click reload when it\u2019s ready)</label>';
+    if (!STORE) h += '<label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--m2);margin-top:9px;cursor:pointer"><input type="checkbox" id="xdlSched" ' + (schedOn() ? 'checked' : '') + ' onchange="window.m2028ToggleSched(this.checked)" style="margin:0"> Also update automatically in the background whenever you\u2019re online (free, no account)</label>';
     h += '<div class="st" id="xdlStatus"></div>';
     h += '<div style="font-weight:600;margin-top:6px">' + (installed ? 'To update' : 'To install') + '</div>' + stepsHtml(installed);
     return h;
@@ -8584,6 +8584,7 @@ document.addEventListener("click",function(e){
   setTimeout(verifyAfterUpdate, 6000);
   setTimeout(function () { fetchLatest().then(function () { syncExtBtn(); autoUpdate(); }); }, 7000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) fetchLatest().then(function () { syncExtBtn(); autoUpdate(); }); });
+  window.addEventListener('online', function () { setTimeout(function () { fetchLatest().then(function () { syncExtBtn(); autoUpdate(); }); }, 3000); });
   window.m2028ExtDlBuild = build; // exposed for testing
 })();
 </script>

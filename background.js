@@ -1664,11 +1664,55 @@ function ensureAlarm(name, info) {
   try { chrome.alarms.get(name, (a) => { void chrome.runtime.lastError; if (!a) chrome.alarms.create(name, info); }); } catch (e) {}
 }
 ensureAlarm('m2028_tracker_flush', { periodInMinutes: 0.5 });
+
+// ---- Self-reload after an update ----------------------------------------------------------------------------------
+// The installer (or the website's updater) writes new files into the extension folder. Chrome keeps running the old
+// copy until the extension is reloaded, so compare the manifest on disk with the running one and reload by itself.
+// The same new version must be seen twice, a little apart, so a half-copied update is never loaded.
+const SELF_UPDATE_KEY = 'm2028_self_update';
+const SELF_UPDATE_SETTLE_MS = 20000;
+const SELF_UPDATE_RETRY_MS = 60 * 60 * 1000;
+let _selfUpdateBusy = false;
+async function readExtFile(path) {
+  const res = await fetch(chrome.runtime.getURL(path), { cache: 'no-store' });
+  if (!res.ok) throw new Error('missing ' + path);
+  const text = await res.text();
+  if (!text) throw new Error('empty ' + path);
+  return text;
+}
+async function checkForNewFiles() {
+  if (_selfUpdateBusy) return;
+  _selfUpdateBusy = true;
+  try {
+    const disk = JSON.parse(await readExtFile('manifest.json'));
+    const running = chrome.runtime.getManifest().version;
+    if (!disk.version || disk.version === running) return;
+    const need = [disk.background && disk.background.service_worker, disk.action && disk.action.default_popup];
+    (disk.content_scripts || []).forEach((c) => need.push(...(c.js || [])));
+    for (const f of need.filter(Boolean)) await readExtFile(f);
+    const st = (await chrome.storage.local.get(SELF_UPDATE_KEY))[SELF_UPDATE_KEY] || {};
+    const now = Date.now();
+    if (st.seen !== disk.version) {
+      await chrome.storage.local.set({ [SELF_UPDATE_KEY]: Object.assign({}, st, { seen: disk.version, seenAt: now }) });
+      return;
+    }
+    if (now - st.seenAt < SELF_UPDATE_SETTLE_MS) return;
+    // never loop: if reloading did not change the running version, wait before trying that version again
+    if (st.tried === disk.version && now - st.triedAt < SELF_UPDATE_RETRY_MS) return;
+    await chrome.storage.local.set({ [SELF_UPDATE_KEY]: Object.assign({}, st, { tried: disk.version, triedAt: now }) });
+    try { await flushTime(); } catch (e) {}
+    chrome.runtime.reload();
+  } catch (e) {
+    // files are being replaced right now: the next heartbeat looks again
+  } finally { _selfUpdateBusy = false; }
+}
+self.addEventListener('online', () => { checkForNewFiles(); });
 // Keeps the toolbar badge (minutes left) counting down while the popup is closed
 ensureAlarm('m2028_pomo_tick', { periodInMinutes: 0.5 });
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === 'm2028_tracker_flush') acctPush(false).catch(function () {});
+  if (alarm.name === 'm2028_tracker_flush') checkForNewFiles();
   if (alarm.name === 'm2028_limit_hit') {
     // the limit should be used up about now: credit the time and block, no waiting for the heartbeat
     try { await checkCurrentTab(); await flushTime(); await syncBlocking(); } catch (e) {}
@@ -2129,6 +2173,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 initTrackingState();
 syncBlocking();
 ensureVideoScript();
+checkForNewFiles();
 
 // Sync storage changes with background alarms and extension badges
 chrome.storage.onChanged.addListener((changes, area) => {

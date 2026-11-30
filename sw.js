@@ -37,7 +37,7 @@ importScripts('reminders-sw.js'); // background task + medicine reminders (messa
 // it only shows what the page last told it to. If the browser suspends the
 // page for a long time the notification stops updating until the app reopens.
 
-const VERSION = 'v19';
+const VERSION = 'v20';
 const SHELL_CACHE = 'm2028-shell-' + VERSION;
 const LIB_CACHE = 'm2028-lib-' + VERSION;
 const SHELL_FILES = ['./', 'index.html', 'manifest.json', 'app.webmanifest', 'icon-192.png', 'apple-touch-icon.png', 'push.js', 'leaf-icons.css', 'pom-duo.webp', 'ios-share.js', 'thalaivar.js', 'thalaivar.css'];
@@ -127,6 +127,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(staleWhileRevalidate(event, SHELL_CACHE, 'index.html'));
     return;
   }
+
+  // A request that asks for the latest copy (the extension updater does) must never get the saved one: after a long
+  // time offline the saved manifest.json still says the old version and the saved files are the old files.
+  if (url.origin === self.location.origin && (req.cache === 'no-cache' || req.cache === 'no-store')) return;
 
   // Same-origin static files that make up the app
   if (url.origin === self.location.origin) {

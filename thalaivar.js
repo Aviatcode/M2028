@@ -17,6 +17,7 @@
     shareContext: 'thalaivar_share_context',
     conversation: 'thalaivar_conversation',
     enabled: 'thalaivar_enabled',
+    panelPos: 'thalaivar_panel_pos',
   };
 
   const QUICK_ACTIONS = [
@@ -1523,6 +1524,7 @@
       if (event.key === 'Escape') closePanel();
     });
 
+    setupPanelDrag(header);
     buildQuickActions();
     updateEnabledUI();
   }
@@ -1638,12 +1640,157 @@
     else if (name === 'chat') setTimeout(() => dom.input.focus(), 40);
   }
 
+  function isDraggableViewport() {
+    return window.innerWidth > 680;
+  }
+
+  function loadSavedPanelPos() {
+    const raw = lsGet(LS.panelPos);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (
+        parsed
+        && typeof parsed.left === 'number' && Number.isFinite(parsed.left)
+        && typeof parsed.top === 'number' && Number.isFinite(parsed.top)
+      ) {
+        return parsed;
+      }
+    } catch { /* ignore invalid saved position */ }
+    return null;
+  }
+
+  function clearPanelPosStyles() {
+    if (!dom || !dom.panel) return;
+    dom.panel.style.left = '';
+    dom.panel.style.top = '';
+    dom.panel.style.right = '';
+    dom.panel.style.bottom = '';
+  }
+
+  function clampPanelPosition(left, top) {
+    const rect = dom.panel.getBoundingClientRect();
+    const width = rect.width || Math.min(430, window.innerWidth - 28);
+    const height = rect.height || Math.min(680, window.innerHeight - 112);
+    const margin = 8;
+    const maxLeft = Math.max(margin, window.innerWidth - width - margin);
+    const maxTop = Math.max(margin, window.innerHeight - height - margin);
+    return {
+      left: Math.round(Math.min(maxLeft, Math.max(margin, left))),
+      top: Math.round(Math.min(maxTop, Math.max(margin, top))),
+    };
+  }
+
+  function setPanelPosition(left, top, { persist = false } = {}) {
+    if (!dom || !dom.panel || !isDraggableViewport()) return null;
+    const clamped = clampPanelPosition(left, top);
+    dom.panel.style.left = clamped.left + 'px';
+    dom.panel.style.top = clamped.top + 'px';
+    dom.panel.style.right = 'auto';
+    dom.panel.style.bottom = 'auto';
+    if (persist) lsSet(LS.panelPos, JSON.stringify(clamped));
+    return clamped;
+  }
+
+  function applyPanelPosition() {
+    if (!dom || !dom.panel || dom.panel.hidden) return;
+    if (!isDraggableViewport()) {
+      clearPanelPosStyles();
+      return;
+    }
+    const saved = loadSavedPanelPos();
+    if (!saved) {
+      clearPanelPosStyles();
+      return;
+    }
+    setPanelPosition(saved.left, saved.top);
+  }
+
+  function resetPanelPosition() {
+    lsSet(LS.panelPos, null);
+    clearPanelPosStyles();
+  }
+
+  function setupPanelDrag(header) {
+    if (!header || !dom || !dom.panel) return;
+    let drag = null;
+
+    function finishDrag(event) {
+      if (!drag || (event && event.pointerId !== drag.pointerId)) return;
+      const stateDrag = drag;
+      drag = null;
+      dom.panel.classList.remove('tv-dragging');
+      if (stateDrag.captured && typeof header.releasePointerCapture === 'function') {
+        try { header.releasePointerCapture(stateDrag.pointerId); } catch { /* already released */ }
+      }
+      if (stateDrag.moved && isDraggableViewport()) {
+        setPanelPosition(stateDrag.lastLeft, stateDrag.lastTop, { persist: true });
+      }
+    }
+
+    header.addEventListener('pointerdown', (event) => {
+      if (!isDraggableViewport()) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      if (event.target && event.target.closest('button, a, input, select, textarea, .tv-headbtns')) return;
+
+      const rect = dom.panel.getBoundingClientRect();
+      drag = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        startLeft: rect.left,
+        startTop: rect.top,
+        lastLeft: rect.left,
+        lastTop: rect.top,
+        moved: false,
+        captured: false,
+      };
+    });
+
+    header.addEventListener('pointermove', (event) => {
+      /* handled on window during active drag */
+    });
+
+    window.addEventListener('pointermove', (event) => {
+      if (!drag || event.pointerId !== drag.pointerId || !isDraggableViewport()) return;
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+      if (!drag.moved) {
+        drag.moved = true;
+        dom.panel.classList.add('tv-dragging');
+        if (typeof header.setPointerCapture === 'function') {
+          try {
+            header.setPointerCapture(event.pointerId);
+            drag.captured = true;
+          } catch { /* ignore capture failure */ }
+        }
+      }
+      const next = setPanelPosition(drag.startLeft + dx, drag.startTop + dy);
+      if (next) {
+        drag.lastLeft = next.left;
+        drag.lastTop = next.top;
+      }
+    });
+
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+    header.addEventListener('dblclick', (event) => {
+      if (!isDraggableViewport()) return;
+      if (event.target && event.target.closest('button, a, input, select, textarea, .tv-headbtns')) return;
+      resetPanelPosition();
+    });
+  }
+
   function openPanel() {
     if (!state.enabled) return;
     dom.panel.hidden = false;
+    dom.panel.classList.add('tv-opening');
+    setTimeout(() => { if (dom && dom.panel) dom.panel.classList.remove('tv-opening'); }, 260);
     dom.fab.hidden = true;
     dom.fab.setAttribute('aria-expanded', 'true');
     document.body.classList.add('tv-open');
+    applyPanelPosition();
     showView('chat');
     updateEnabledUI();
     watchAccountAuth(0);
@@ -2403,6 +2550,7 @@
     });
     window.addEventListener('online', refreshOnResume);
     window.addEventListener('focus', refreshOnResume);
+    window.addEventListener('resize', applyPanelPosition);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) refreshOnResume();
     });

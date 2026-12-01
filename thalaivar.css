@@ -174,7 +174,16 @@
     0 0 0 1px color-mix(in srgb, var(--tv-ai) 8%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
   overflow: hidden;
+}
+
+.tv-panel.tv-opening {
   animation: tvPanelIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.tv-panel.tv-dragging {
+  animation: none;
+  transition: none;
+  user-select: none;
 }
 
 .tv-panel[hidden] {
@@ -1159,6 +1168,24 @@ body.pink .tv-msg.tv-error .tv-msg-body {
   background: rgba(179, 36, 58, 0.08);
 }
 
+@media (min-width: 681px) {
+  .tv-head {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .tv-panel.tv-dragging .tv-head {
+    cursor: grabbing;
+  }
+
+  .tv-headbtns,
+  .tv-headbtns * {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+}
+
 @media (max-width: 680px) {
   .tv-fab {
     right: 16px;
@@ -1167,6 +1194,10 @@ body.pink .tv-msg.tv-error .tv-msg-body {
 
   .tv-panel {
     inset: 0;
+    left: 0 !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
     width: 100%;
     height: 100vh;
     height: 100dvh;
@@ -1175,6 +1206,9 @@ body.pink .tv-msg.tv-error .tv-msg-body {
     border: 0;
     border-radius: 0;
     padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .tv-panel.tv-opening {
     animation: tvPanelInMobile 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
 

@@ -293,19 +293,30 @@ if ($Watch) {
     if (Ensure-Ollama) {
       $backend = Ensure-Backend
       if ($backend.Ok) {
-        if ($backend.Started) { Invoke-Warmup }
-        if (Ensure-Tunnel -Sync) {
-          $tunnelFails = 0
-          $nextTunnelProbeAt = (Get-Date).AddSeconds(180)
+        if (-not (Test-TrackedTunnelAlive) -or -not (Read-Trimmed $urlFile) -or ((Read-Trimmed $publishedFile) -ne (Read-Trimmed $urlFile))) {
+          # Launch tunnel recovery first so it runs in parallel with LLM warmup.
+          Ensure-Tunnel | Out-Null
+          $nextTunnelAt = (Get-Date).AddSeconds(20)
         } else {
-          $tunnelFails = 1
-          $nextTunnelAt = (Get-Date).AddSeconds(120)
+          $nextTunnelProbeAt = [DateTime]::MinValue
+        }
+        if ($backend.Started) { Invoke-Warmup }
+        if ((Get-Date) -ge $nextTunnelAt) {
+          if (Ensure-Tunnel -Sync) {
+            $tunnelFails = 0
+            $nextTunnelAt = [DateTime]::MinValue
+            $nextTunnelProbeAt = (Get-Date).AddSeconds(180)
+          } else {
+            $tunnelFails = 1
+            $nextTunnelAt = (Get-Date).AddSeconds(15)
+          }
         }
       }
     }
 
     try { Register-ObjectEvent -InputObject ([Microsoft.Win32.SystemEvents]) -EventName PowerModeChanged -SourceIdentifier 'TvPower' | Out-Null } catch {}
     try { Register-ObjectEvent -InputObject ([System.Net.NetworkInformation.NetworkChange]) -EventName NetworkAvailabilityChanged -SourceIdentifier 'TvNet' | Out-Null } catch {}
+    try { Register-ObjectEvent -InputObject ([System.Net.NetworkInformation.NetworkChange]) -EventName NetworkAddressChanged -SourceIdentifier 'TvAddr' | Out-Null } catch {}
 
     while ($true) {
       try {
@@ -319,6 +330,8 @@ if ($Watch) {
               $woke = $true
             } elseif ($item.SourceIdentifier -eq 'TvNet' -and $item.SourceEventArgs.IsAvailable) {
               $woke = $true
+            } elseif ($item.SourceIdentifier -eq 'TvAddr') {
+              $woke = $true
             }
           }
           if (-not $woke) {
@@ -327,7 +340,7 @@ if ($Watch) {
           }
           $nextTunnelAt = [DateTime]::MinValue
           $nextTunnelProbeAt = [DateTime]::MinValue
-          Start-Sleep -Seconds 3
+          Start-Sleep -Seconds 2
         }
         $now = Get-Date
         if ($now -ge $nextPruneAt) {
@@ -347,8 +360,10 @@ if ($Watch) {
                   $nextTunnelProbeAt = $now.AddSeconds(180)
                 }
               } else {
-                $tunnelFails = [Math]::Min(4, $tunnelFails + 1)
-                $delay = [Math]::Min(300, 60 * $tunnelFails)
+                $retryDelays = @(15, 30, 60, 120, 180)
+                $idx = [Math]::Min($tunnelFails, $retryDelays.Length - 1)
+                $delay = $retryDelays[$idx]
+                $tunnelFails = [Math]::Min($retryDelays.Length, $tunnelFails + 1)
                 $nextTunnelAt = $now.AddSeconds($delay)
                 $nextTunnelProbeAt = [DateTime]::MinValue
               }
@@ -378,8 +393,8 @@ try {
   if (-not $backend.Ok) { exit 1 }
   Write-Log 'Backend is healthy.'
 
-  if ($backend.Started) { Invoke-Warmup }
   Ensure-Tunnel
+  if ($backend.Started) { Invoke-Warmup }
   if (-not $Once) {
     Start-WatchdogIfNeeded
   }

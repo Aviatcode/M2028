@@ -64,16 +64,18 @@ $port = 8787
 if ($envValues['THALAIVAR_PORT'] -match '^\d+$') { $port = [int]$envValues['THALAIVAR_PORT'] }
 $apiToken = [string]$envValues['THALAIVAR_API_TOKEN']
 
-function Test-Tunnel([string]$Url) {
+function Test-Tunnel([string]$Url, [int]$Attempts = 2, [int]$TimeoutSec = 10) {
   if (-not $Url) { return $false }
-  try {
-    $headers = @{}
-    if ($apiToken) { $headers['Authorization'] = "Bearer $apiToken" }
-    $response = Invoke-WebRequest -Uri ("{0}/api/health" -f $Url.TrimEnd('/')) -UseBasicParsing -Headers $headers -TimeoutSec 10
-    return ($response.StatusCode -eq 200)
-  } catch {
-    return $false
+  for ($attempt = 0; $attempt -lt $Attempts; $attempt++) {
+    try {
+      $headers = @{}
+      if ($apiToken) { $headers['Authorization'] = "Bearer $apiToken" }
+      $response = Invoke-WebRequest -Uri ("{0}/api/health" -f $Url.TrimEnd('/')) -UseBasicParsing -Headers $headers -TimeoutSec $TimeoutSec
+      if ($response.StatusCode -eq 200) { return $true }
+    } catch {}
+    if ($attempt + 1 -lt $Attempts) { Start-Sleep -Seconds 2 }
   }
+  return $false
 }
 
 function Read-Trimmed([string]$Path) {
@@ -210,15 +212,15 @@ try {
   }
   Set-Content -LiteralPath $urlFile -Value $url -Encoding ASCII
   Write-Log ("Tunnel URL: {0}" -f $url)
-  $ready = Test-Tunnel $url
-  if (-not $ready) {
-    Start-Sleep -Seconds 3
-    $ready = Test-Tunnel $url
+  if (-not (Test-Tunnel $url -Attempts 1 -TimeoutSec 3)) {
+    Write-Log 'Publishing new tunnel URL immediately for auto-discovery.'
   }
-  if (-not $ready) {
-    Write-Log 'Tunnel URL is not healthy yet; publishing it for the app to retry.'
+  try {
+    Publish-Url $url
+  } catch {
+    Write-Log ("Tunnel address publish failed: {0}" -f $_.Exception.Message)
+    exit 1
   }
-  try { Publish-Url $url } catch { Write-Log ("Tunnel address publish failed: {0}" -f $_.Exception.Message) }
   exit 0
 } catch {
   Write-Log ("Tunnel error: {0}" -f $_.Exception.Message)

@@ -77,7 +77,7 @@ At each sign-in the hidden `scripts/start-thalaivar.ps1` watchdog starts and kee
 2. Starts the THALAIVAR backend if `/api/health` is not already healthy.
 3. Calls `POST /api/warmup` so `thalaivar:latest` is loaded into memory for 30 minutes.
 4. Starts the free Cloudflare quick tunnel and publishes its current URL to the `tunnel-address` branch, so the GitHub Pages app can find it automatically.
-5. Continues monitoring cleanly in the background via both sign-in launch and a 5-minute Task Scheduler keepalive check (120-second local check, 3-minute remote tunnel probe, plus local `cloudflared` error detection) and automatically heals Ollama, the backend, or the tunnel after laptop sleep/wake or Wi-Fi reconnects without overloading free-tier resources.
+5. Continues monitoring cleanly in the background via sign-in launch, Windows session unlock, and a 5-minute Task Scheduler keepalive check (120-second local check, 3-minute remote tunnel probe, DHCP/network address events, and local `cloudflared` error detection) and automatically heals Ollama, the backend, or the tunnel after laptop boot, sleep/wake, or Wi-Fi reconnects; the frontend also backs off and auto-recovers from offline to `Online` automatically even while the chat panel is closed.
 
 It reads `thalaivar/.env` for the port, model and API token, caps `thalaivar/data/autostart.log` and `thalaivar/data/tunnel.log` at 128 KB, and prunes stale rotated logs older than 2 hours. No administrator rights are needed. To remove it:
 

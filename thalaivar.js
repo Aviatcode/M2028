@@ -56,6 +56,10 @@
 
   let dom = null;
   let healthTimer = null;
+  let offlineRetryTimer = null;
+  let offlineAttempt = 0;
+  let healthCheckingPromise = null;
+  let warmupPromise = null;
   let generation = 0;
   let warmedUp = false;
   let authWatched = false;
@@ -63,6 +67,8 @@
   let lastApiDiscoveryAt = 0;
   let discoveringPromise = null;
   let lastHealthOk = false;
+
+  const OFFLINE_BACKOFF_MS = [5000, 10000, 15000, 30000, 30000, 60000];
 
   function lsGet(key) {
     try { return localStorage.getItem(key); } catch { return null; }
@@ -1569,11 +1575,17 @@
     lsSet(LS.enabled, next ? '1' : '0');
     updateEnabledUI();
     if (next) {
+      offlineAttempt = 0;
+      clearOfflineRetry();
       warmedUp = false;
       checkHealth();
       warmup();
       toast('THALAIVAR is on.');
     } else {
+      clearOfflineRetry();
+      offlineAttempt = 0;
+      lastHealthOk = false;
+      warmedUp = false;
       toast('THALAIVAR is off.');
     }
     window.dispatchEvent(new CustomEvent('m2028-thalaivar-enabled', { detail: { enabled: next } }));
@@ -1582,20 +1594,26 @@
   async function warmup() {
     const base = endpoint();
     if (!base || !state.enabled || warmedUp) return;
-    try {
-      const data = await apiFetch('/api/warmup', {
-        method: 'POST',
-        body: JSON.stringify({ model: state.model || undefined }),
-      });
-      if (data && data.ok) {
-        warmedUp = true;
-        if (dom.panel && !dom.panel.hidden) {
-          setStatus('ok', 'Online');
+    if (warmupPromise) return warmupPromise;
+    warmupPromise = (async () => {
+      try {
+        const data = await apiFetch('/api/warmup', {
+          method: 'POST',
+          body: JSON.stringify({ model: state.model || undefined }),
+        });
+        if (data && data.ok) {
+          warmedUp = true;
+          if (dom.panel && !dom.panel.hidden) {
+            setStatus('ok', 'Online');
+          }
         }
+      } catch {
+        /* health checks surface the reason */
+      } finally {
+        warmupPromise = null;
       }
-    } catch {
-      /* health checks surface the reason */
-    }
+    })();
+    return warmupPromise;
   }
 
   function showView(name) {
@@ -1629,6 +1647,8 @@
     showView('chat');
     updateEnabledUI();
     watchAccountAuth(0);
+    offlineAttempt = 0;
+    clearOfflineRetry();
     checkHealth();
     warmup();
     if (state.conversationId && state.messages.length === 0) {
@@ -1653,6 +1673,26 @@
       clearInterval(healthTimer);
       healthTimer = null;
     }
+  }
+
+  function clearOfflineRetry() {
+    if (offlineRetryTimer) {
+      clearTimeout(offlineRetryTimer);
+      offlineRetryTimer = null;
+    }
+  }
+
+  function scheduleOfflineRetry() {
+    if (!state.enabled || lastHealthOk || document.hidden || offlineRetryTimer) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const delay = OFFLINE_BACKOFF_MS[Math.min(offlineAttempt, OFFLINE_BACKOFF_MS.length - 1)];
+    offlineAttempt += 1;
+    offlineRetryTimer = setTimeout(() => {
+      offlineRetryTimer = null;
+      if (state.enabled && !lastHealthOk && !document.hidden) {
+        checkHealth();
+      }
+    }, delay);
   }
 
   async function tryLoopbackFallback(failedBase) {
@@ -1681,20 +1721,18 @@
     if (isTemporaryTunnel(base) || (!lsGet(LS.endpoint) && tunnelDiscoveryUrl())) {
       const updated = await discoverEndpoint({ allowApiFallback: true });
       if (updated) {
-        await checkHealth(false);
-        if (state.enabled && !warmedUp) warmup();
+        await runHealthCheck(false);
         return true;
       }
     }
     if (await tryLoopbackFallback(base)) {
-      await checkHealth(false);
-      if (state.enabled && !warmedUp) warmup();
+      await runHealthCheck(false);
       return true;
     }
     return false;
   }
 
-  async function checkHealth(allowRediscover = true) {
+  async function runHealthCheck(allowRediscover = true) {
     const base = endpoint();
     if (!base) {
       lastHealthOk = false;
@@ -1708,6 +1746,7 @@
       });
       if (response.status === 401) {
         lastHealthOk = false;
+        clearOfflineRetry();
         setStatus('err', 'Sign in to connect');
         return;
       }
@@ -1718,26 +1757,45 @@
           if (await recoverOfflineEndpoint(base)) return;
         }
         setStatus('err', 'Offline');
+        scheduleOfflineRetry();
         return;
       }
       if (!data || !data.ok) {
         lastHealthOk = false;
         setStatus('warn', 'AI is starting');
+        scheduleOfflineRetry();
         return;
       }
       if (!data.modelAvailable) {
         lastHealthOk = false;
         setStatus('warn', 'AI is not ready');
+        scheduleOfflineRetry();
         return;
       }
       lastHealthOk = true;
+      offlineAttempt = 0;
+      clearOfflineRetry();
       setStatus('ok', 'Online');
+      if (state.enabled && !warmedUp) warmup();
     } catch {
       lastHealthOk = false;
       if (allowRediscover) {
         if (await recoverOfflineEndpoint(base)) return;
       }
       setStatus('err', 'Offline');
+      scheduleOfflineRetry();
+    }
+  }
+
+  async function checkHealth(allowRediscover = true) {
+    if (!state.enabled) return;
+    if (healthCheckingPromise) return healthCheckingPromise;
+    clearOfflineRetry();
+    healthCheckingPromise = runHealthCheck(allowRediscover);
+    try {
+      return await healthCheckingPromise;
+    } finally {
+      healthCheckingPromise = null;
     }
   }
 
@@ -2299,6 +2357,8 @@
   async function refreshOnResume() {
     watchAccountAuth(0);
     if (!state.enabled) return;
+    offlineAttempt = 0;
+    clearOfflineRetry();
     const currentToken = await accountAccessToken().catch(() => '');
     if (currentToken && currentToken !== lastAccountToken) {
       syncAfterAccountChange(currentToken, !warmedUp);

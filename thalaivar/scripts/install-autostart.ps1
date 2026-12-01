@@ -58,6 +58,16 @@ try {
   $action = New-ScheduledTaskAction -Execute $powershell -Argument "-NonInteractive -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$startScript`" -Watch" -WorkingDirectory (Split-Path -Parent $PSScriptRoot)
   $logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
   $keepAliveTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
+  $triggers = @($logonTrigger, $keepAliveTrigger)
+  try {
+    $unlockCim = Get-CimClass -Namespace 'Root/Microsoft/Windows/TaskScheduler' -ClassName 'MSFT_TaskSessionStateChangeTrigger' -ErrorAction Stop
+    $unlockTrigger = New-CimInstance -CimClass $unlockCim -Property @{
+      Enabled = $true
+      StateChange = [uint32]8
+      UserId = "$env:USERDOMAIN\$env:USERNAME"
+    } -ClientOnly -ErrorAction Stop
+    $triggers += $unlockTrigger
+  } catch {}
   $settings = New-ScheduledTaskSettingsSet `
     -AllowStartIfOnBatteries `
     -DontStopIfGoingOnBatteries `
@@ -68,7 +78,11 @@ try {
     -RestartCount 10 `
     -RestartInterval (New-TimeSpan -Minutes 1) `
     -MultipleInstances IgnoreNew
-  Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($logonTrigger, $keepAliveTrigger) -Settings $settings -Description 'Keep THALAIVAR AI running whenever signed in (auto-heals after sleep, crashes, or network changes)' -Force | Out-Null
+  try {
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $triggers -Settings $settings -Description 'Keep THALAIVAR AI running whenever signed in (auto-heals after boot, sleep, unlock, or network changes)' -Force | Out-Null
+  } catch {
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($logonTrigger, $keepAliveTrigger) -Settings $settings -Description 'Keep THALAIVAR AI running whenever signed in (auto-heals after boot, sleep, or network changes)' -Force | Out-Null
+  }
   Write-Output "Installed scheduled task: $taskName"
 } catch {
   Write-Warning ("Could not register scheduled task '{0}' ({1}); Startup shortcut remains active." -f $taskName, $_.Exception.Message)

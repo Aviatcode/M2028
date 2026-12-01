@@ -6,7 +6,8 @@ $scriptDir = $PSScriptRoot
 $backendDir = Split-Path -Parent $scriptDir
 $repoRoot = Split-Path -Parent $backendDir
 $dataDir = Join-Path $backendDir 'data'
-$tunnelBranch = 'tunnel-address'
+$tunnelGistId = 'ad96bb04ec7472abd05bd6a9d960a585'
+$tunnelFileName = 'thalaivar-tunnel.json'
 $logPath = Join-Path $dataDir 'tunnel.log'
 $urlFile = Join-Path $dataDir 'tunnel-url.txt'
 $publishedFile = Join-Path $dataDir 'tunnel-published.txt'
@@ -62,6 +63,7 @@ function Find-Cloudflared {
 $envValues = Read-DotEnv (Join-Path $backendDir '.env')
 $port = 8787
 if ($envValues['THALAIVAR_PORT'] -match '^\d+$') { $port = [int]$envValues['THALAIVAR_PORT'] }
+if ($envValues['THALAIVAR_TUNNEL_GIST_ID']) { $tunnelGistId = [string]$envValues['THALAIVAR_TUNNEL_GIST_ID'] }
 $apiToken = [string]$envValues['THALAIVAR_API_TOKEN']
 
 function Test-Tunnel([string]$Url, [int]$Attempts = 2, [int]$TimeoutSec = 10) {
@@ -109,10 +111,24 @@ function Select-LogPair {
   return @{ Out = $outLog; Err = $errLog }
 }
 
-function Invoke-HiddenGit([string]$GitPath, [string[]]$GitArgs) {
+function Find-GhCli {
+  $candidates = @(
+    "$env:ProgramFiles\GitHub CLI\gh.exe",
+    "${env:ProgramFiles(x86)}\GitHub CLI\gh.exe",
+    "$env:LOCALAPPDATA\Programs\GitHub CLI\gh.exe"
+  )
+  foreach ($candidate in $candidates) {
+    if ($candidate -and (Test-Path -LiteralPath $candidate)) { return $candidate }
+  }
+  $cmd = Get-Command gh -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  return ''
+}
+
+function Invoke-HiddenTool([string]$FileName, [string[]]$ArgsList, [string]$StdinText = '') {
   $psi = New-Object System.Diagnostics.ProcessStartInfo
-  $psi.FileName = $GitPath
-  $escapedArgs = foreach ($arg in $GitArgs) {
+  $psi.FileName = $FileName
+  $escapedArgs = foreach ($arg in $ArgsList) {
     if ($arg -match '[\s"]') { '"' + ($arg -replace '"', '\"') + '"' } else { $arg }
   }
   $psi.Arguments = ($escapedArgs -join ' ')
@@ -122,21 +138,48 @@ function Invoke-HiddenGit([string]$GitPath, [string[]]$GitArgs) {
   $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
   $psi.RedirectStandardOutput = $true
   $psi.RedirectStandardError = $true
+  if ($StdinText) { $psi.RedirectStandardInput = $true }
   $psi.EnvironmentVariables['GIT_TERMINAL_PROMPT'] = '0'
   $proc = [System.Diagnostics.Process]::Start($psi)
+  if ($StdinText) {
+    $proc.StandardInput.Write($StdinText)
+    $proc.StandardInput.Close()
+  }
   $stdout = $proc.StandardOutput.ReadToEnd()
   $stderr = $proc.StandardError.ReadToEnd()
   $proc.WaitForExit()
   return @{
     ExitCode = $proc.ExitCode
+    Stdout = $stdout.Trim()
     Output = (($stdout + "`n" + $stderr).Trim())
   }
 }
 
-function Publish-Url([string]$Url) {
+function Get-GitHubToken {
+  if ($env:GH_TOKEN) { return $env:GH_TOKEN.Trim() }
+  if ($envValues['GH_TOKEN']) { return ([string]$envValues['GH_TOKEN']).Trim() }
+
+  $gh = Find-GhCli
+  if ($gh) {
+    $res = Invoke-HiddenTool $gh @('auth', 'token')
+    if ($res.ExitCode -eq 0 -and $res.Stdout) { return $res.Stdout }
+  }
+
   $git = Get-Command git -ErrorAction SilentlyContinue
-  if (-not $git) {
-    Write-Log 'git not found; tunnel address not published.'
+  if ($git) {
+    $credRes = Invoke-HiddenTool $git.Source @('credential', 'fill') "protocol=https`nhost=github.com`n`n"
+    if ($credRes.ExitCode -eq 0 -and $credRes.Stdout) {
+      foreach ($line in ($credRes.Stdout -split "`r?`n")) {
+        if ($line -match '^password=(.+)$') { return $Matches[1].Trim() }
+      }
+    }
+  }
+  return ''
+}
+
+function Publish-Url([string]$Url) {
+  if (-not $tunnelGistId) {
+    Write-Log 'Gist ID not configured; tunnel address not published.'
     return
   }
   $jsonPath = Join-Path $dataDir 'tunnel-address.json'
@@ -145,34 +188,26 @@ function Publish-Url([string]$Url) {
     updated = (Get-Date).ToUniversalTime().ToString('o')
   } | ConvertTo-Json -Compress
   Set-Content -LiteralPath $jsonPath -Value $payload -Encoding ASCII -NoNewline
-  $hashRes = Invoke-HiddenGit $git.Source @('-C', $repoRoot, 'hash-object', '-w', $jsonPath)
-  $hash = $hashRes.Output
-  if ($hashRes.ExitCode -ne 0 -or -not $hash) { throw ("git hash-object failed: {0}" -f $hash) }
 
-  $indexFile = Join-Path $dataDir ('tunnel-{0}.index' -f [guid]::NewGuid().ToString('N'))
-  $previousIndex = $env:GIT_INDEX_FILE
-  try {
-    $env:GIT_INDEX_FILE = $indexFile
-    $readRes = Invoke-HiddenGit $git.Source @('-C', $repoRoot, 'read-tree', '--empty')
-    if ($readRes.ExitCode -ne 0) { throw ("git read-tree failed: {0}" -f $readRes.Output) }
-    $addRes = Invoke-HiddenGit $git.Source @('-C', $repoRoot, 'update-index', '--add', '--cacheinfo', '100644', $hash, 'thalaivar-tunnel.json')
-    if ($addRes.ExitCode -ne 0) { throw ("git update-index failed: {0}" -f $addRes.Output) }
-    $treeRes = Invoke-HiddenGit $git.Source @('-C', $repoRoot, 'write-tree')
-    $tree = $treeRes.Output
-    if ($treeRes.ExitCode -ne 0 -or -not $tree) { throw ("git write-tree failed: {0}" -f $tree) }
-  } finally {
-    if ($null -eq $previousIndex) { Remove-Item Env:GIT_INDEX_FILE -ErrorAction SilentlyContinue }
-    else { $env:GIT_INDEX_FILE = $previousIndex }
-    Remove-Item -LiteralPath $indexFile -Force -ErrorAction SilentlyContinue
+  $token = Get-GitHubToken
+  if (-not $token) {
+    throw 'GitHub authentication token unavailable for tunnel Gist update.'
   }
 
-  $commitRes = Invoke-HiddenGit $git.Source @('-C', $repoRoot, '-c', 'user.name=THALAIVAR', '-c', 'user.email=thalaivar@localhost', 'commit-tree', $tree, '-m', 'Update THALAIVAR tunnel address')
-  $commit = $commitRes.Output
-  if ($commitRes.ExitCode -ne 0 -or -not $commit) { throw ("git commit-tree failed: {0}" -f $commit) }
-  $pushRes = Invoke-HiddenGit $git.Source @('-C', $repoRoot, 'push', '--force', '--quiet', 'origin', ("{0}:refs/heads/{1}" -f $commit, $tunnelBranch))
-  if ($pushRes.ExitCode -ne 0) { throw ("git push failed: {0}" -f $pushRes.Output) }
+  $filesObj = @{}
+  $filesObj[$tunnelFileName] = @{ content = $payload }
+  $body = @{ files = $filesObj } | ConvertTo-Json -Depth 4 -Compress
+
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  $headers = @{
+    Authorization = "Bearer $token"
+    Accept = 'application/vnd.github+json'
+    'User-Agent' = 'THALAIVAR-M2028'
+  }
+  Invoke-RestMethod -Method Patch -Uri ("https://api.github.com/gists/{0}" -f $tunnelGistId) -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 20 | Out-Null
+
   Set-Content -LiteralPath $publishedFile -Value $Url -Encoding ASCII
-  Write-Log 'Tunnel address published.'
+  Write-Log 'Tunnel address published to Gist.'
 }
 
 try {

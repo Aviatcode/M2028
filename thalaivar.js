@@ -8,7 +8,8 @@
   if (window.M2028Assistant) return;
 
   const VERSION = '1.0.0';
-  const TUNNEL_BRANCH = 'tunnel-address';
+  const TUNNEL_GIST_OWNER = 'Aviatcode';
+  const TUNNEL_GIST_ID = 'ad96bb04ec7472abd05bd6a9d960a585';
   const TUNNEL_FILE = 'thalaivar-tunnel.json';
   const LS = {
     endpoint: 'thalaivar_endpoint',
@@ -256,15 +257,15 @@
 
   function tunnelDiscoveryUrl() {
     const info = tunnelRepoInfo();
-    return info
-      ? `https://raw.githubusercontent.com/${info.owner}/${info.repo}/${TUNNEL_BRANCH}/${TUNNEL_FILE}`
+    return info && TUNNEL_GIST_ID
+      ? `https://gist.githubusercontent.com/${TUNNEL_GIST_OWNER}/${TUNNEL_GIST_ID}/raw/${TUNNEL_FILE}`
       : '';
   }
 
   function apiDiscoveryUrl() {
     const info = tunnelRepoInfo();
-    return info
-      ? `https://api.github.com/repos/${info.owner}/${info.repo}/contents/${TUNNEL_FILE}?ref=${TUNNEL_BRANCH}`
+    return info && TUNNEL_GIST_ID
+      ? `https://api.github.com/gists/${TUNNEL_GIST_ID}`
       : '';
   }
 
@@ -284,12 +285,27 @@
     return true;
   }
 
+  function extractDiscoveryUrl(data) {
+    if (!data || typeof data !== 'object') return '';
+    if (typeof data.url === 'string') return normalizeEndpoint(data.url);
+    const file = data.files && data.files[TUNNEL_FILE];
+    if (file && typeof file.content === 'string') {
+      try {
+        const parsed = JSON.parse(file.content);
+        return normalizeEndpoint(parsed && parsed.url);
+      } catch {
+        return '';
+      }
+    }
+    return '';
+  }
+
   async function fetchDiscoveryJson(url, headers) {
     try {
       const response = await fetch(url, { headers: headers || {}, cache: 'no-store' });
       if (!response.ok) return '';
       const data = await response.json();
-      return normalizeEndpoint(data && data.url);
+      return extractDiscoveryUrl(data);
     } catch {
       return '';
     }
@@ -311,7 +327,7 @@
         const apiUrl = apiDiscoveryUrl();
         if (apiUrl) {
           lastApiDiscoveryAt = Date.now();
-          const freshUrl = await fetchDiscoveryJson(apiUrl, { Accept: 'application/vnd.github.raw' });
+          const freshUrl = await fetchDiscoveryJson(apiUrl, { Accept: 'application/vnd.github+json' });
           if (applyDiscoveredEndpoint(freshUrl, current)) return true;
         }
       }

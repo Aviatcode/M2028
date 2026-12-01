@@ -76,7 +76,7 @@ At each sign-in the hidden `scripts/start-thalaivar.ps1` watchdog starts and kee
 1. Starts `ollama serve` if the Ollama API is not already up.
 2. Starts the THALAIVAR backend if `/api/health` is not already healthy.
 3. Calls `POST /api/warmup` so `thalaivar:latest` is loaded into memory for 30 minutes.
-4. Starts the free Cloudflare quick tunnel and publishes its current URL to the `tunnel-address` branch, so the GitHub Pages app can find it automatically.
+4. Starts the free Cloudflare quick tunnel and publishes its current URL to the unlisted THALAIVAR GitHub Gist (`ad96bb04ec7472abd05bd6a9d960a585`), so the GitHub Pages app can find it automatically with a single `main` repository branch.
 5. Continues monitoring cleanly in the background via sign-in launch, Windows session unlock, and a 5-minute Task Scheduler keepalive check (120-second local check, 3-minute remote tunnel probe, DHCP/network address events, and local `cloudflared` error detection) and automatically heals Ollama, the backend, or the tunnel after laptop boot, sleep/wake, or Wi-Fi reconnects; the frontend also backs off and auto-recovers from offline to `Online` automatically even while the chat panel is closed.
 
 It reads `thalaivar/.env` for the port, model and API token, caps `thalaivar/data/autostart.log` and `thalaivar/data/tunnel.log` at 128 KB, and prunes stale rotated logs older than 2 hours. No administrator rights are needed. To remove it:
@@ -289,6 +289,6 @@ npm run check
 - Signed-in sessions connect automatically; the manual access code is kept in `sessionStorage` unless "Remember this access code" is enabled.
 - This is a single-user backend. It is not a multi-tenant service.
 - The 3B model is fast and private, but it is not a frontier model. Treat its advice as a draft, not an authority.
-- THALAIVAR cannot act on M2028 or the operating system. It reads the snapshot you share and replies in chat.
+- THALAIVAR operates only within allowlisted M2028 app actions (with one-tap user confirmation before destructive deletes) and has no shell, OS, or arbitrary script execution tools.
 - AI features require the backend and Ollama on this laptop. The rest of M2028 still works offline.
 - THALAIVAR answers only while this laptop is on and you are signed in. The startup shortcut warms the model automatically; the Customize switch hides the assistant and stops all requests when you want it off.

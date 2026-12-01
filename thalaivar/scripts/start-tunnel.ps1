@@ -10,6 +10,7 @@ $tunnelBranch = 'tunnel-address'
 $logPath = Join-Path $dataDir 'tunnel.log'
 $urlFile = Join-Path $dataDir 'tunnel-url.txt'
 $publishedFile = Join-Path $dataDir 'tunnel-published.txt'
+$pidFile = Join-Path $dataDir 'tunnel.pid'
 
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 
@@ -155,8 +156,13 @@ try {
 
   $existingUrl = Read-Trimmed $urlFile
   $publishedUrl = Read-Trimmed $publishedFile
-  $processes = Get-Process -Name cloudflared -ErrorAction SilentlyContinue
-  if ($processes -and (Test-Tunnel $existingUrl)) {
+  $trackedPidRaw = Read-Trimmed $pidFile
+  $trackedProc = $null
+  if ($trackedPidRaw -match '^\d+$') {
+    $trackedProc = Get-Process -Id ([int]$trackedPidRaw) -Name cloudflared -ErrorAction SilentlyContinue
+  }
+  $processes = @(Get-Process -Name cloudflared -ErrorAction SilentlyContinue)
+  if ($trackedProc -and (Test-Tunnel $existingUrl)) {
     if ($publishedUrl -ne $existingUrl) {
       Write-Log ("Publishing existing healthy tunnel: {0}" -f $existingUrl)
       try { Publish-Url $existingUrl } catch { Write-Log ("Tunnel address publish failed: {0}" -f $_.Exception.Message) }
@@ -165,19 +171,22 @@ try {
   }
 
   Write-Log 'Checking THALAIVAR tunnel.'
-  if ($processes) {
-    Write-Log 'Stopping stale cloudflared process.'
-    try {
-      $processes | Stop-Process -Force -ErrorAction Stop
-      Start-Sleep -Seconds 2
-    } catch {
-      Write-Log ("Could not stop stale cloudflared process: {0}" -f $_.Exception.Message)
+  if ($processes.Count -gt 0) {
+    Write-Log 'Stopping stale cloudflared processes.'
+    foreach ($proc in $processes) {
+      try {
+        Stop-Process -Id $proc.Id -Force -ErrorAction Stop
+      } catch {
+        Write-Log ("Could not stop cloudflared PID {0}: {1}" -f $proc.Id, $_.Exception.Message)
+      }
     }
+    Start-Sleep -Seconds 2
   }
 
   $logs = Select-LogPair
   Write-Log 'Starting cloudflared quick tunnel.'
   $process = Start-Process -FilePath $cloudflared -ArgumentList @('tunnel', '--url', ("http://127.0.0.1:{0}" -f $port), '--no-autoupdate') -WindowStyle Hidden -RedirectStandardOutput $logs.Out -RedirectStandardError $logs.Err -PassThru
+  Set-Content -LiteralPath $pidFile -Value $process.Id -Encoding ASCII
   Write-Log ("cloudflared PID: {0}" -f $process.Id)
 
   $url = ''

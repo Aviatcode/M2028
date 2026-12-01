@@ -55,8 +55,9 @@ $shortcut.Save()
 Write-Output "Installed autostart shortcut: $shortcutPath"
 
 try {
-  $action = New-ScheduledTaskAction -Execute $powershell -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$startScript`" -Watch" -WorkingDirectory (Split-Path -Parent $PSScriptRoot)
-  $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+  $action = New-ScheduledTaskAction -Execute $powershell -Argument "-NonInteractive -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$startScript`" -Watch" -WorkingDirectory (Split-Path -Parent $PSScriptRoot)
+  $logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+  $keepAliveTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
   $settings = New-ScheduledTaskSettingsSet `
     -AllowStartIfOnBatteries `
     -DontStopIfGoingOnBatteries `
@@ -64,10 +65,10 @@ try {
     -Hidden `
     -StartWhenAvailable `
     -ExecutionTimeLimit ([TimeSpan]::Zero) `
-    -RestartCount 3 `
+    -RestartCount 10 `
     -RestartInterval (New-TimeSpan -Minutes 1) `
     -MultipleInstances IgnoreNew
-  Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Description 'Keep THALAIVAR AI running whenever signed in (auto-heals after sleep or network changes)' -Force | Out-Null
+  Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($logonTrigger, $keepAliveTrigger) -Settings $settings -Description 'Keep THALAIVAR AI running whenever signed in (auto-heals after sleep, crashes, or network changes)' -Force | Out-Null
   Write-Output "Installed scheduled task: $taskName"
 } catch {
   Write-Warning ("Could not register scheduled task '{0}' ({1}); Startup shortcut remains active." -f $taskName, $_.Exception.Message)

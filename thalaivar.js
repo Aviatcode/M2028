@@ -1655,6 +1655,45 @@
     }
   }
 
+  async function tryLoopbackFallback(failedBase) {
+    const localBase = 'http://127.0.0.1:8787';
+    if (!isTemporaryTunnel(failedBase) || failedBase === localBase) return false;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 2000) : null;
+    try {
+      const response = await authFetch(localBase + '/api/health', {
+        cache: 'no-store',
+        signal: controller ? controller.signal : undefined,
+      });
+      if (response.ok || response.status === 401) {
+        state.endpoint = localBase;
+        if (dom && dom.endpoint) dom.endpoint.value = localBase;
+        return true;
+      }
+    } catch { /* local backend not reachable from this browser */ }
+    finally {
+      if (timer) clearTimeout(timer);
+    }
+    return false;
+  }
+
+  async function recoverOfflineEndpoint(base) {
+    if (isTemporaryTunnel(base) || (!lsGet(LS.endpoint) && tunnelDiscoveryUrl())) {
+      const updated = await discoverEndpoint({ allowApiFallback: true });
+      if (updated) {
+        await checkHealth(false);
+        if (state.enabled && !warmedUp) warmup();
+        return true;
+      }
+    }
+    if (await tryLoopbackFallback(base)) {
+      await checkHealth(false);
+      if (state.enabled && !warmedUp) warmup();
+      return true;
+    }
+    return false;
+  }
+
   async function checkHealth(allowRediscover = true) {
     const base = endpoint();
     if (!base) {
@@ -1675,13 +1714,8 @@
       const data = await response.json().catch(() => null);
       if (!response.ok) {
         lastHealthOk = false;
-        if (allowRediscover && (isTemporaryTunnel(base) || (!lsGet(LS.endpoint) && tunnelDiscoveryUrl())) && (response.status >= 500 || response.status === 404)) {
-          const updated = await discoverEndpoint({ allowApiFallback: true });
-          if (updated) {
-            await checkHealth(false);
-            if (state.enabled && !warmedUp) warmup();
-            return;
-          }
+        if (allowRediscover && (response.status >= 500 || response.status === 404)) {
+          if (await recoverOfflineEndpoint(base)) return;
         }
         setStatus('err', 'Offline');
         return;
@@ -1700,13 +1734,8 @@
       setStatus('ok', 'Online');
     } catch {
       lastHealthOk = false;
-      if (allowRediscover && (isTemporaryTunnel(base) || (!lsGet(LS.endpoint) && tunnelDiscoveryUrl()))) {
-        const updated = await discoverEndpoint({ allowApiFallback: true });
-        if (updated) {
-          await checkHealth(false);
-          if (state.enabled && !warmedUp) warmup();
-          return;
-        }
+      if (allowRediscover) {
+        if (await recoverOfflineEndpoint(base)) return;
       }
       setStatus('err', 'Offline');
     }

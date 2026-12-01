@@ -14,6 +14,7 @@ New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 $logPath = Join-Path $dataDir 'autostart.log'
 $urlFile = Join-Path $dataDir 'tunnel-url.txt'
 $publishedFile = Join-Path $dataDir 'tunnel-published.txt'
+$pidFile = Join-Path $dataDir 'tunnel.pid'
 
 function Trim-LogFile([string]$Path, [int]$MaxBytes = 131072, [int]$TailLines = 200) {
   if (-not (Test-Path -LiteralPath $Path)) { return }
@@ -195,14 +196,39 @@ function Invoke-Warmup {
   }
 }
 
+function Test-TrackedTunnelAlive {
+  $trackedPidRaw = Read-Trimmed $pidFile
+  $alive = $false
+  if ($trackedPidRaw -match '^\d+$') {
+    $alive = [bool](Get-Process -Id ([int]$trackedPidRaw) -Name cloudflared -ErrorAction SilentlyContinue)
+  } else {
+    $alive = [bool](Get-Process -Name cloudflared -ErrorAction SilentlyContinue)
+  }
+  if (-not $alive) { return $false }
+
+  $recentCutoff = (Get-Date).AddMinutes(-5)
+  $latestErr = Get-ChildItem -LiteralPath $dataDir -Filter 'cloudflared*.err.log' -ErrorAction SilentlyContinue |
+    Where-Object { $_.LastWriteTime -ge $recentCutoff } |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -First 1
+  if ($latestErr) {
+    try {
+      $tail = (Get-Content -LiteralPath $latestErr.FullName -Tail 12 -ErrorAction Stop) -join "`n"
+      if ($tail -match 'Unauthorized: Tunnel not found|failed to parse quick Tunnel ID') {
+        return $false
+      }
+    } catch {}
+  }
+  return $true
+}
+
 function Ensure-Tunnel([switch]$Sync, [switch]$SkipRemoteCheck) {
   $tunnelScript = Join-Path $scriptDir 'start-tunnel.ps1'
   if (-not (Test-Path -LiteralPath $tunnelScript)) { return $true }
 
   $existingUrl = Read-Trimmed $urlFile
   $publishedUrl = Read-Trimmed $publishedFile
-  $cf = Get-Process -Name cloudflared -ErrorAction SilentlyContinue
-  if ($cf -and $existingUrl -and ($publishedUrl -eq $existingUrl)) {
+  if ((Test-TrackedTunnelAlive) -and $existingUrl -and ($publishedUrl -eq $existingUrl)) {
     if ($SkipRemoteCheck -or (Test-Tunnel $existingUrl)) {
       return $true
     }
@@ -270,7 +296,7 @@ if ($Watch) {
         if ($backend.Started) { Invoke-Warmup }
         if (Ensure-Tunnel -Sync) {
           $tunnelFails = 0
-          $nextTunnelProbeAt = (Get-Date).AddSeconds(300)
+          $nextTunnelProbeAt = (Get-Date).AddSeconds(180)
         } else {
           $tunnelFails = 1
           $nextTunnelAt = (Get-Date).AddSeconds(120)
@@ -318,7 +344,7 @@ if ($Watch) {
                 $tunnelFails = 0
                 $nextTunnelAt = [DateTime]::MinValue
                 if ($probeDue) {
-                  $nextTunnelProbeAt = $now.AddSeconds(300)
+                  $nextTunnelProbeAt = $now.AddSeconds(180)
                 }
               } else {
                 $tunnelFails = [Math]::Min(4, $tunnelFails + 1)

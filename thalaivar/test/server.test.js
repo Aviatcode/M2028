@@ -313,6 +313,17 @@ test('CORS allowlist blocks unknown origins', async () => {
     });
     assert.equal(allowed.status, 200);
     assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://test.local');
+
+    const pnaPreflight = await api(ctx.base, '/api/health', {
+      method: 'OPTIONS',
+      token: '',
+      headers: {
+        Origin: 'http://test.local',
+        'Access-Control-Request-Private-Network': 'true',
+      },
+    });
+    assert.equal(pnaPreflight.status, 204);
+    assert.equal(pnaPreflight.headers.get('access-control-allow-private-network'), 'true');
   } finally {
     await ctx.close();
   }

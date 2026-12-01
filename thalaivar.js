@@ -233,18 +233,19 @@
     discoveringPromise = (async () => {
       const discovery = tunnelDiscoveryUrl();
       if (!discovery) return false;
-      const stored = normalizeEndpoint(lsGet(LS.endpoint)) || normalizeEndpoint(state.endpoint);
-      if (stored && !isTemporaryTunnel(stored)) return false;
+      const saved = normalizeEndpoint(lsGet(LS.endpoint));
+      if (saved && !isTemporaryTunnel(saved)) return false;
+      const current = saved || normalizeEndpoint(state.endpoint);
 
       const rawUrl = await fetchDiscoveryJson(discovery + '?t=' + Date.now());
-      if (applyDiscoveredEndpoint(rawUrl, stored)) return true;
+      if (applyDiscoveredEndpoint(rawUrl, current)) return true;
 
       if (allowApiFallback && Date.now() - lastApiDiscoveryAt > 30000) {
         const apiUrl = apiDiscoveryUrl();
         if (apiUrl) {
           lastApiDiscoveryAt = Date.now();
           const freshUrl = await fetchDiscoveryJson(apiUrl, { Accept: 'application/vnd.github.raw' });
-          if (applyDiscoveredEndpoint(freshUrl, stored)) return true;
+          if (applyDiscoveredEndpoint(freshUrl, current)) return true;
         }
       }
       return false;
@@ -1171,7 +1172,7 @@
       const data = await response.json().catch(() => null);
       if (!response.ok) {
         lastHealthOk = false;
-        if (allowRediscover && isTemporaryTunnel(base) && (response.status >= 500 || response.status === 404)) {
+        if (allowRediscover && (isTemporaryTunnel(base) || (!lsGet(LS.endpoint) && tunnelDiscoveryUrl())) && (response.status >= 500 || response.status === 404)) {
           const updated = await discoverEndpoint({ allowApiFallback: true });
           if (updated) {
             await checkHealth(false);
@@ -1196,7 +1197,7 @@
       setStatus('ok', 'Online');
     } catch {
       lastHealthOk = false;
-      if (allowRediscover && isTemporaryTunnel(base)) {
+      if (allowRediscover && (isTemporaryTunnel(base) || (!lsGet(LS.endpoint) && tunnelDiscoveryUrl()))) {
         const updated = await discoverEndpoint({ allowApiFallback: true });
         if (updated) {
           await checkHealth(false);

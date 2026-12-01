@@ -161,7 +161,10 @@ try {
   $trackedPidRaw = Read-Trimmed $pidFile
   $trackedProc = $null
   if ($trackedPidRaw -match '^\d+$') {
-    $trackedProc = Get-Process -Id ([int]$trackedPidRaw) -Name cloudflared -ErrorAction SilentlyContinue
+    $candidate = Get-Process -Id ([int]$trackedPidRaw) -ErrorAction SilentlyContinue
+    if ($candidate -and $candidate.ProcessName -eq 'cloudflared') {
+      $trackedProc = $candidate
+    }
   }
   $processes = @(Get-Process -Name cloudflared -ErrorAction SilentlyContinue)
   if ($trackedProc -and (Test-Tunnel $existingUrl)) {

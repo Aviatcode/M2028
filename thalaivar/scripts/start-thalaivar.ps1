@@ -200,7 +200,8 @@ function Test-TrackedTunnelAlive {
   $trackedPidRaw = Read-Trimmed $pidFile
   $alive = $false
   if ($trackedPidRaw -match '^\d+$') {
-    $alive = [bool](Get-Process -Id ([int]$trackedPidRaw) -Name cloudflared -ErrorAction SilentlyContinue)
+    $proc = Get-Process -Id ([int]$trackedPidRaw) -ErrorAction SilentlyContinue
+    $alive = [bool]($proc -and $proc.ProcessName -eq 'cloudflared')
   } else {
     $alive = [bool](Get-Process -Name cloudflared -ErrorAction SilentlyContinue)
   }
@@ -375,6 +376,9 @@ if ($Watch) {
         Start-Sleep -Seconds 15
       }
     }
+  } catch {
+    Write-Log ("Watchdog fatal error: {0}" -f $_.Exception.Message)
+    exit 1
   } finally {
     try { Get-EventSubscriber | Unregister-Event -Force -ErrorAction SilentlyContinue } catch {}
     try { Get-Event | Remove-Event -ErrorAction SilentlyContinue } catch {}

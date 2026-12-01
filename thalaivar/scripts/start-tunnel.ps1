@@ -182,6 +182,10 @@ try {
         break
       }
     }
+    if ($process.HasExited) {
+      Write-Log ("cloudflared exited early with code {0}." -f $process.ExitCode)
+      break
+    }
   }
   if (-not $url) {
     Write-Log 'Tunnel URL was not found.'

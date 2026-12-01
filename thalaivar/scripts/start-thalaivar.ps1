@@ -179,26 +179,29 @@ function Invoke-Warmup {
 
 function Ensure-Tunnel([switch]$Sync) {
   $tunnelScript = Join-Path $scriptDir 'start-tunnel.ps1'
-  if (-not (Test-Path -LiteralPath $tunnelScript)) { return }
+  if (-not (Test-Path -LiteralPath $tunnelScript)) { return $true }
 
   $existingUrl = Read-Trimmed $urlFile
   $publishedUrl = Read-Trimmed $publishedFile
   $cf = Get-Process -Name cloudflared -ErrorAction SilentlyContinue
   if ($cf -and $existingUrl -and ($publishedUrl -eq $existingUrl) -and (Test-Tunnel $existingUrl)) {
-    return
+    return $true
   }
 
   if ($Sync) {
     Write-Log 'Healing THALAIVAR tunnel.'
     try {
-      & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tunnelScript
+      & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tunnelScript | Out-Null
+      return ($LASTEXITCODE -eq 0)
     } catch {
       Write-Log ("Tunnel sync failed: {0}" -f $_.Exception.Message)
+      return $false
     }
   } else {
     Write-Log 'Launching tunnel.'
     $tunnelProcess = Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$tunnelScript`"" -WindowStyle Hidden -PassThru
     Write-Log ("Tunnel launcher PID: {0}" -f $tunnelProcess.Id)
+    return $true
   }
 }
 
@@ -236,11 +239,18 @@ if ($Watch) {
 
   try {
     Write-Log 'Starting THALAIVAR watchdog.'
+    $nextTunnelAt = [DateTime]::MinValue
+    $tunnelFails = 0
     if (Ensure-Ollama) {
       $backend = Ensure-Backend
       if ($backend.Ok) {
         Invoke-Warmup
-        Ensure-Tunnel -Sync
+        if (Ensure-Tunnel -Sync) {
+          $tunnelFails = 0
+        } else {
+          $tunnelFails = 1
+          $nextTunnelAt = (Get-Date).AddSeconds(120)
+        }
       }
     }
 
@@ -265,13 +275,23 @@ if ($Watch) {
             Start-Sleep -Seconds 5
             continue
           }
+          $nextTunnelAt = [DateTime]::MinValue
           Start-Sleep -Seconds 3
         }
         if (Ensure-Ollama) {
           $backend = Ensure-Backend
           if ($backend.Ok) {
             if ($backend.Started) { Invoke-Warmup }
-            Ensure-Tunnel -Sync
+            if ((Get-Date) -ge $nextTunnelAt) {
+              if (Ensure-Tunnel -Sync) {
+                $tunnelFails = 0
+                $nextTunnelAt = [DateTime]::MinValue
+              } else {
+                $tunnelFails = [Math]::Min(4, $tunnelFails + 1)
+                $delay = [Math]::Min(300, 60 * $tunnelFails)
+                $nextTunnelAt = (Get-Date).AddSeconds($delay)
+              }
+            }
           }
         }
       } catch {

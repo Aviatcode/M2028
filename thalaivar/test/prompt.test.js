@@ -119,3 +119,19 @@ test('escapeForPrompt removes control characters and angle brackets', () => {
   const escaped = escapeForPrompt('a\u0000b <c> d', 100);
   assert.equal(escaped, 'a b \\u003cc\\u003e d');
 });
+
+test('system prompt forbids Markdown headings and asterisks and includes notes, draw, and screenTime', () => {
+  const prompt = buildSystemPrompt({
+    personalityPath,
+    context: {
+      today: '2026-12-01',
+      notes: { activeCount: 2, recent: [{ title: 'Physics notes', body: 'Revise optics' }] },
+      draw: { elementCount: 4, texts: [{ type: 'text', text: 'System Diagram' }], connections: ['API -> DB'] },
+      screenTime: { todayMinutes: 95, topSitesToday: [{ site: 'github.com', minutes: 45, category: 'productive' }] },
+    },
+  });
+  assert.match(prompt, /never output #, ##, ###, ####/i);
+  assert.match(prompt, /Physics notes/);
+  assert.match(prompt, /System Diagram/);
+  assert.match(prompt, /github\.com/);
+});

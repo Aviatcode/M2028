@@ -458,6 +458,39 @@
     }[character]));
   }
 
+  function stripMarkdownNoise(value) {
+    return String(value || '')
+      .replace(/^\s*#+\s*/gm, '')
+      .replace(/[ \t]+#+\s*$/gm, '')
+      .replace(/#{2,}/g, '')
+      .replace(/^\s*(?:\*{3,}|-{3,}|_{3,}|={3,}|~{3,})\s*$/gm, '')
+      .replace(/^\s*\*\s+/gm, '- ')
+      .replace(/\*{2,}/g, '')
+      .replace(/(^|[^\w*])\*([^*\n]+)\*(?!\*)/g, '$1$2')
+      .replace(/(^|\s)\*+(?=\s|$)/g, '$1')
+      .replace(/[ \t]+$/gm, '')
+      .replace(/\n{3,}/g, '\n\n');
+  }
+
+  function polishReply(value) {
+    const raw = String(value || '').replace(/\r\n/g, '\n').replace(/[\u0000\u0001]/g, '');
+    const blocks = [];
+    let working = raw.replace(/```[\s\S]*?```/g, (match) => {
+      const token = `\u0000B${blocks.length}\u0000`;
+      blocks.push(match);
+      return token;
+    });
+    const inline = [];
+    working = working.replace(/`([^`\n]+)`/g, (_match, code) => {
+      const token = `\u0001I${inline.length}\u0001`;
+      inline.push(code);
+      return token;
+    });
+    working = stripMarkdownNoise(working).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1 ($2)');
+    working = working.replace(/\u0001I(\d+)\u0001/g, (_m, i) => inline[Number(i)] || '');
+    return working.replace(/\u0000B(\d+)\u0000/g, (_m, i) => blocks[Number(i)] || '').trim();
+  }
+
   function renderMarkdown(value) {
     const raw = String(value || '').replace(/\r\n/g, '\n').replace(/[\u0000\u0001]/g, '');
     const blocks = [];
@@ -476,11 +509,7 @@
       return token;
     });
 
-    working = working.replace(/\*{2,}/g, '');
-    working = working
-      .replace(/^\s{0,3}#{1,6}\s*/gm, '')
-      .replace(/^\s{0,3}(?:\*{3,}|-{3,}|_{3,})\s*$/gm, '');
-    working = working.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+    working = stripMarkdownNoise(working);
     working = working.replace(
       /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
       '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
@@ -581,7 +610,7 @@
       el('div', { class: 'tv-empty' },
         el('span', { class: 'tv-orb tv-orb-lg' }),
         el('h3', { text: `At your service, ${addressName()}.` }),
-        el('p', { text: 'Ask about your tasks, focus, or what to do next. THALAIVAR can see only the M2028 data you choose to share.' })
+        el('p', { text: 'Ask about your tasks, notes, drawings, screen time, habits, focus, or anything in M2028. THALAIVAR only sees data you choose to share.' })
       )
     );
     updateQuick();
@@ -605,7 +634,7 @@
     if (message.role === 'user') {
       actions.append(smallButton('Remember', () => rememberUserText(message.content)));
     } else if (!message.streaming && message.content) {
-      actions.append(smallButton('Copy', () => copyText(message.content)));
+      actions.append(smallButton('Copy', () => copyText(polishReply(message.content))));
     }
     if (actions.childNodes.length) wrap.append(actions);
 
@@ -655,7 +684,7 @@
 
     node.body.innerHTML = renderMarkdown(assistant.content);
     if (stopped) node.body.append(el('span', { class: 'tv-stopped', text: ' (stopped)' }));
-    node.actions.replaceChildren(smallButton('Copy', () => copyText(assistant.content)));
+    node.actions.replaceChildren(smallButton('Copy', () => copyText(polishReply(assistant.content))));
     if (!node.actions.isConnected) node.wrap.append(node.actions);
     scrollToBottom();
   }
@@ -680,7 +709,272 @@
     area.remove();
   }
 
-  function collectContext() {
+  function readAnyLS(key, fallback) {
+    try {
+      const raw = lsGet(key);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      return parsed == null ? fallback : parsed;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function clipText(value, maxLen = 140) {
+    return String(value || '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+  }
+
+  async function readNotesSnapshot() {
+    let notes = [];
+    let folders = [];
+    let labels = [];
+    try {
+      if (typeof M2028Notes !== 'undefined' && M2028Notes && M2028Notes.state && Array.isArray(M2028Notes.state.notes) && M2028Notes.state.notes.length) {
+        notes = M2028Notes.state.notes;
+        folders = M2028Notes.state.folders || [];
+        labels = M2028Notes.state.labels || [];
+      } else if (typeof indexedDB !== 'undefined') {
+        let shouldOpen = true;
+        if (typeof indexedDB.databases === 'function') {
+          const list = await Promise.race([
+            indexedDB.databases(),
+            new Promise((resolve) => setTimeout(() => resolve(null), 500)),
+          ]);
+          if (Array.isArray(list)) shouldOpen = list.some((entry) => entry && entry.name === 'm2028_notes');
+        }
+        if (shouldOpen) {
+          const loaded = await Promise.race([
+            new Promise((resolve) => {
+              const req = indexedDB.open('m2028_notes', 1);
+              req.onupgradeneeded = () => {
+                const db = req.result;
+                ['notes', 'folders', 'labels', 'blobs'].forEach((s) => {
+                  if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' });
+                });
+                if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'k' });
+              };
+              req.onerror = () => resolve(null);
+              req.onsuccess = () => {
+                const db = req.result;
+                try {
+                  const names = ['notes', 'folders', 'labels'].filter((s) => db.objectStoreNames.contains(s));
+                  if (!names.length) { db.close(); resolve(null); return; }
+                  const tx = db.transaction(names, 'readonly');
+                  const out = { notes: [], folders: [], labels: [] };
+                  names.forEach((s) => {
+                    const q = tx.objectStore(s).getAll();
+                    q.onsuccess = () => { out[s] = Array.isArray(q.result) ? q.result : []; };
+                  });
+                  tx.oncomplete = () => { db.close(); resolve(out); };
+                  tx.onerror = () => { db.close(); resolve(null); };
+                } catch {
+                  try { db.close(); } catch {}
+                  resolve(null);
+                }
+              };
+            }),
+            new Promise((resolve) => setTimeout(() => resolve(null), 900)),
+          ]);
+          if (loaded) {
+            notes = loaded.notes || [];
+            folders = loaded.folders || [];
+            labels = loaded.labels || [];
+          }
+        }
+      }
+    } catch { /* optional */ }
+
+    const folderMap = Object.create(null);
+    for (const f of folders) {
+      if (f && f.id) folderMap[f.id] = clipText(f.name, 40);
+    }
+    const labelMap = Object.create(null);
+    for (const l of labels) {
+      if (l && l.id) labelMap[l.id] = clipText(l.name, 30);
+    }
+
+    const active = notes.filter((n) => n && !n.trashed && !n.archived);
+    const archivedCount = notes.filter((n) => n && !n.trashed && n.archived).length;
+    const sorted = active.slice().sort((a, b) => (Boolean(b.pinned) - Boolean(a.pinned)) || ((b.updated || 0) - (a.updated || 0)));
+
+    const scratchpad = clipText(readJsonLS('hubNotes', '') || lsGet('ext_m2028_scratchpad') || '', 260);
+    if (!notes.length && !scratchpad) return null;
+
+    const summary = {
+      activeCount: active.length,
+      archivedCount,
+      folders: folders.map((f) => clipText(f && f.name, 40)).filter(Boolean).slice(0, 12),
+      recent: sorted.slice(0, 8).map((n) => {
+        const entry = {
+          title: clipText(n.title, 80) || 'Untitled',
+          folder: n.folderId === 'inbox' ? 'Inbox' : (folderMap[n.folderId] || 'Inbox'),
+          pinned: Boolean(n.pinned),
+          starred: Boolean(n.starred),
+        };
+        const body = clipText(n.body, 180);
+        if (body) entry.body = body;
+        if (Array.isArray(n.items) && n.items.length) {
+          entry.checklist = n.items.slice(0, 6).map((item) => ({
+            text: clipText(item && item.text, 80),
+            done: Boolean(item && (item.done || item.checked)),
+          }));
+        }
+        if (Array.isArray(n.labels) && n.labels.length) {
+          entry.labels = n.labels.map((id) => labelMap[id] || id).filter(Boolean).slice(0, 5);
+        }
+        if (n.reminder) entry.reminder = String(n.reminder).slice(0, 40);
+        if (n.m2028draw) entry.hasDrawing = true;
+        return entry;
+      }),
+    };
+    if (scratchpad) summary.scratchpad = scratchpad;
+    return summary;
+  }
+
+  function collectDrawSnapshot() {
+    let scene = null;
+    try {
+      if (typeof M2028Draw !== 'undefined' && M2028Draw && M2028Draw.state && Array.isArray(M2028Draw.state.els) && (M2028Draw.state.els.length || document.getElementById('dr-cv'))) {
+        scene = M2028Draw.state;
+      }
+    } catch { /* fallback to localStorage */ }
+    if (!scene) scene = readAnyLS('m2028_draw_v1', null);
+    if (!scene || !Array.isArray(scene.els)) return null;
+
+    const els = scene.els.filter(Boolean);
+    const lib = readAnyLS('m2028_draw_lib_v1', []);
+    if (!els.length && (!Array.isArray(lib) || !lib.length) && !scene.noteId) return null;
+
+    const byType = Object.create(null);
+    const byId = Object.create(null);
+    const texts = [];
+    for (const elItem of els) {
+      const t = String(elItem.type || 'shape');
+      byType[t] = (byType[t] || 0) + 1;
+      if (elItem.id) byId[elItem.id] = elItem;
+      const label = clipText(elItem.text || elItem.label || '', 140);
+      if (label && texts.length < 18) {
+        texts.push({ type: t, text: label });
+      }
+    }
+
+    const connections = [];
+    for (const elItem of els) {
+      if (elItem.type !== 'arrow' || connections.length >= 12) continue;
+      const startEl = elItem.startBinding && byId[elItem.startBinding.id];
+      const endEl = elItem.endBinding && byId[elItem.endBinding.id];
+      const from = startEl ? (clipText(startEl.text || startEl.label, 50) || startEl.type) : '';
+      const to = endEl ? (clipText(endEl.text || endEl.label, 50) || endEl.type) : '';
+      if (from || to) connections.push((from || '?') + ' -> ' + (to || '?'));
+    }
+
+    return {
+      elementCount: els.length,
+      types: byType,
+      texts,
+      connections,
+      linkedNoteId: scene.noteId || null,
+      libraryCount: Array.isArray(lib) ? lib.length : 0,
+    };
+  }
+
+  function collectScreenTimeSnapshot(today) {
+    const devices = readJsonLS('screenTimeDevices', {});
+    const localDays = readAnyLS('m2028_time_stats', {});
+    const extDays = (typeof window !== 'undefined' && window.__stExtDays) || null;
+    const allDays = Object.assign({}, localDays || {}, extDays || {});
+
+    const domains = Object.create(null);
+    const deviceSummary = [];
+    let todaySeconds = 0;
+    let yesterdaySeconds = 0;
+    let weekSeconds = 0;
+    const yDate = localDate(new Date(Date.now() - 86400000));
+    const weekSet = new Set(Array.from({ length: 7 }, (_, i) => localDate(new Date(Date.now() - i * 86400000))));
+
+    const devEntries = Object.entries(devices && typeof devices === 'object' ? devices : {})
+      .filter(([, d]) => d && !d.rm);
+
+    for (const [, dev] of devEntries) {
+      const tSec = dev.date === today ? Number(dev.totalSeconds || 0) : 0;
+      todaySeconds += tSec;
+      const label = clipText(dev.nm || dev.name || 'Device', 40);
+      if (tSec > 0 || dev.date === today) {
+        deviceSummary.push({ name: label, todayMinutes: Math.round(tSec / 60) });
+      }
+      if (dev.date === today && dev.domains) {
+        for (const [domKey, info] of Object.entries(dev.domains)) {
+          if (!info) continue;
+          const prev = domains[domKey] || { seconds: 0, category: info.category || 'other', title: info.title || domKey };
+          prev.seconds += Number(info.seconds || 0);
+          if (info.category) prev.category = info.category;
+          domains[domKey] = prev;
+        }
+      }
+      if (dev.date === yDate) yesterdaySeconds += Number(dev.totalSeconds || 0);
+      if (weekSet.has(dev.date)) weekSeconds += Number(dev.totalSeconds || 0);
+      if (dev.days && typeof dev.days === 'object') {
+        for (const [dayKey, dayInfo] of Object.entries(dev.days)) {
+          if (!dayInfo || dayKey === dev.date) continue;
+          const sec = Number(dayInfo.t || dayInfo.totalSeconds || 0);
+          if (dayKey === today) todaySeconds += sec;
+          if (dayKey === yDate) yesterdaySeconds += sec;
+          if (weekSet.has(dayKey)) weekSeconds += sec;
+        }
+      }
+    }
+
+    if (!devEntries.length && allDays && typeof allDays === 'object') {
+      const todayRec = allDays[today];
+      if (todayRec) {
+        todaySeconds = Number(todayRec.totalSeconds || todayRec.t || 0);
+        const doms = todayRec.domains || todayRec.d || {};
+        for (const [domKey, info] of Object.entries(doms)) {
+          if (!info) continue;
+          domains[domKey] = {
+            seconds: Number(info.seconds || 0),
+            category: info.category || 'other',
+            title: info.title || domKey,
+          };
+        }
+      }
+      if (allDays[yDate]) yesterdaySeconds = Number(allDays[yDate].totalSeconds || allDays[yDate].t || 0);
+      for (const dayKey of weekSet) {
+        if (allDays[dayKey]) weekSeconds += Number(allDays[dayKey].totalSeconds || allDays[dayKey].t || 0);
+      }
+    }
+
+    if (!todaySeconds && !yesterdaySeconds && !weekSeconds && !deviceSummary.length) return null;
+
+    let productiveSec = 0;
+    let distractingSec = 0;
+    const topSitesToday = Object.entries(domains)
+      .sort((a, b) => b[1].seconds - a[1].seconds)
+      .map(([site, info]) => {
+        const cat = String(info.category || 'other').toLowerCase();
+        if (cat === 'productive') productiveSec += info.seconds;
+        else if (cat === 'distracting' || cat === 'waste') distractingSec += info.seconds;
+        return {
+          site: clipText(site, 60),
+          minutes: Math.round(info.seconds / 60),
+          category: cat,
+        };
+      })
+      .filter((item) => item.minutes > 0)
+      .slice(0, 10);
+
+    return {
+      todayMinutes: Math.round(todaySeconds / 60),
+      yesterdayMinutes: Math.round(yesterdaySeconds / 60),
+      weekMinutes: Math.round(weekSeconds / 60),
+      productiveMinutesToday: Math.round(productiveSec / 60),
+      distractingMinutesToday: Math.round(distractingSec / 60),
+      devices: deviceSummary.slice(0, 5),
+      topSitesToday,
+    };
+  }
+
+  async function collectContext() {
     const context = {
       today: localDate(),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'local',
@@ -696,8 +990,8 @@
         dueTodayCount: pending.filter((task) => task.date === context.today).length,
         overdueCount: pending.filter((task) => task.date && task.date < context.today).length,
         completedToday: list.filter((task) => task && task.done && task.date === context.today).length,
-        pending: pending.slice(0, 20).map((task) => ({
-          text: String(task.text || '').slice(0, 160),
+        pending: pending.slice(0, 15).map((task) => ({
+          text: clipText(task.text, 140),
           date: task.date || null,
           time: task.time || null,
           overdue: Boolean(task.date && task.date < context.today),
@@ -723,7 +1017,7 @@
         doneToday: list.filter((habit) => todayMap[habit.id]).length,
         completionRate7d: slots ? Math.min(100, Math.round((checked / slots) * 100)) : 0,
         items: list.slice(0, 12).map((habit) => ({
-          label: String(habit.label || '').slice(0, 80),
+          label: clipText(habit.label, 60),
           doneToday: Boolean(todayMap[habit.id]),
         })),
       };
@@ -744,12 +1038,114 @@
         (sum, session) => sum + (Number(session.dur) || 0),
         0
       );
-      const focusMinutesToday = Math.round(focusSecondsToday / 60);
+      const pomLive = readJsonLS('pomLive', null);
+      const subjects = readJsonLS('pomSubjects', null);
+      const bestStreak = readJsonLS('bestSt', null);
       context.pomodoro = {
         sessionsToday: Number(counts[context.today] || 0) || 0,
         sessions7d,
-        focusMinutesToday,
+        focusMinutesToday: Math.round(focusSecondsToday / 60),
+        bestStreak: typeof bestStreak === 'number' ? bestStreak : undefined,
+        subjects: Array.isArray(subjects) ? subjects.map((s) => clipText(s && (s.name || s.t || s), 40)).filter(Boolean).slice(0, 8) : undefined,
+        activeTimer: pomLive && pomLive.run ? { mode: pomLive.mode, subject: pomLive.sub || null } : undefined,
       };
+    } catch { /* optional context */ }
+
+    try {
+      const screenTime = collectScreenTimeSnapshot(context.today);
+      if (screenTime) context.screenTime = screenTime;
+    } catch { /* optional context */ }
+
+    try {
+      const block = (typeof window !== 'undefined' && window.m2028BlockState && (window.m2028BlockState.blocklist || window.m2028BlockState.limits))
+        ? window.m2028BlockState
+        : readJsonLS('blockState', null);
+      if (block && ((block.blocklist && block.blocklist.length) || (block.limits && block.limits.length))) {
+        context.blockedSites = {
+          blocklist: (block.blocklist || []).slice(0, 15).map((d) => clipText(d, 60)),
+          limits: (block.limits || []).slice(0, 10),
+          locked: Boolean(block.lock),
+        };
+      }
+    } catch { /* optional context */ }
+
+    try {
+      const notes = await readNotesSnapshot();
+      if (notes) context.notes = notes;
+    } catch { /* optional context */ }
+
+    try {
+      const draw = collectDrawSnapshot();
+      if (draw) context.draw = draw;
+    } catch { /* optional context */ }
+
+    try {
+      const meds = readJsonLS('meds', []);
+      const medLog = readJsonLS('medLog', {});
+      if (Array.isArray(meds) && meds.length) {
+        const takenToday = Object.keys(medLog || {}).filter((k) => k.endsWith('@' + context.today) || k.includes(context.today)).length;
+        context.medicines = {
+          total: meds.length,
+          takenTodayCount: takenToday,
+          items: meds.slice(0, 8).map((m) => ({
+            name: clipText(m.name, 60),
+            dose: clipText(m.dose || m.dosage || '', 40) || undefined,
+            times: Array.isArray(m.times) ? m.times.slice(0, 5) : undefined,
+          })),
+        };
+      }
+    } catch { /* optional context */ }
+
+    try {
+      const bfLog = readJsonLS('bfLog', []);
+      const ml = readJsonLS('ml', []);
+      const miles = readJsonLS('miles', []);
+      if ((Array.isArray(bfLog) && bfLog.length) || (Array.isArray(ml) && ml.length)) {
+        const latestBf = Array.isArray(bfLog) && bfLog.length ? bfLog[bfLog.length - 1] : null;
+        const latestMl = Array.isArray(ml) && ml.length ? ml[ml.length - 1] : null;
+        context.body = {
+          latestBodyFat: latestBf ? { date: latestBf.date, value: latestBf.val } : null,
+          latestMeasurement: latestMl ? { date: latestMl.date, weight: latestMl.wt, waist: latestMl.w, neck: latestMl.n } : null,
+          milestones: Array.isArray(miles) ? miles.slice(0, 5).map((m) => ({ value: m.v, when: m.w, label: clipText(m.l, 50) })) : undefined,
+        };
+      }
+    } catch { /* optional context */ }
+
+    try {
+      const scheds = readJsonLS('scheds', null);
+      if (scheds && typeof scheds === 'object' && Object.keys(scheds).length) {
+        const tracks = {};
+        for (const [track, entries] of Object.entries(scheds).slice(0, 6)) {
+          if (Array.isArray(entries) && entries.length) {
+            tracks[track] = entries.slice(0, 6).map((item) => ({
+              time: clipText(item.t, 30),
+              subject: clipText(item.s, 60),
+            }));
+          }
+        }
+        if (Object.keys(tracks).length) context.timetable = tracks;
+      }
+    } catch { /* optional context */ }
+
+    try {
+      const us = readJsonLS('us', {});
+      const customBooks = readJsonLS('customBooks', []);
+      const usEntries = us && typeof us === 'object' ? Object.entries(us) : [];
+      if (usEntries.length || (Array.isArray(customBooks) && customBooks.length)) {
+        let done = 0;
+        let reading = 0;
+        for (const [, val] of usEntries) {
+          if (String(val).startsWith('done')) done += 1;
+          else if (String(val) && val !== 'p') reading += 1;
+        }
+        context.upscBooks = {
+          title: clipText(readJsonLS('upscTitle', ''), 60) || undefined,
+          trackedCount: usEntries.length,
+          doneCount: done,
+          readingCount: reading,
+          customBooks: Array.isArray(customBooks) ? customBooks.slice(0, 6).map((b) => clipText(b.title, 60)) : undefined,
+        };
+      }
     } catch { /* optional context */ }
 
     try {
@@ -761,7 +1157,7 @@
         total: list.length,
         active: active.length,
         completed: list.filter((course) => status[course.id] === 'done').length,
-        top: active.slice(0, 5).map((course) => String(course.t || '').slice(0, 120)),
+        top: active.slice(0, 5).map((course) => clipText(course.t, 90)),
       };
     } catch { /* optional context */ }
 
@@ -770,7 +1166,7 @@
       const list = Array.isArray(projects) ? projects : [];
       context.projects = {
         total: list.length,
-        recent: list.slice(0, 5).map((project) => String(project.t || project.title || '').slice(0, 120)),
+        recent: list.slice(0, 5).map((project) => clipText(project.t || project.title, 90)),
       };
     } catch { /* optional context */ }
 
@@ -778,23 +1174,59 @@
       const phases = typeof getPhases === 'function' ? getPhases() : readJsonLS('phases', []);
       const list = Array.isArray(phases) ? phases : [];
       context.roadmap = {
+        heading: clipText(readJsonLS('roadHead', ''), 80) || undefined,
         phaseCount: list.length,
-        top: list.slice(0, 5).map((phase) => String(phase.t || phase.title || '').slice(0, 120)),
+        top: list.slice(0, 5).map((phase) => clipText(phase.t || phase.title, 90)),
       };
     } catch { /* optional context */ }
 
     try {
       const plans = readJsonLS('plans', {});
       const highlights = readJsonLS('hl', {});
+      const widgets = readJsonLS('customWidgets', []);
+      const enabledWidgets = Array.isArray(widgets)
+        ? widgets.filter((w) => w && w.enabled !== false).slice(0, 6).map((w) => ({
+            type: w.type,
+            title: clipText(w.title, 60),
+            date: w.date || undefined,
+            note: w.note ? clipText(w.note, 100) : undefined,
+          }))
+        : [];
       context.plans = {
-        today: String(plans[context.today] || '').slice(0, 300),
-        highlight: String(highlights[context.today] || '').slice(0, 160),
+        today: clipText(plans[context.today], 240),
+        highlight: clipText(highlights[context.today], 140),
+        widgets: enabledWidgets.length ? enabledWidgets : undefined,
+      };
+    } catch { /* optional context */ }
+
+    try {
+      const period = readJsonLS('period', null);
+      if (period && period.days && Object.keys(period.days).length) {
+        const recentDays = Object.keys(period.days).sort().slice(-5).map((d) => ({
+          date: d,
+          period: Boolean(period.days[d].p),
+          flow: period.days[d].flow || undefined,
+          symptoms: Array.isArray(period.days[d].sym) ? period.days[d].sym.slice(0, 6) : undefined,
+          note: period.days[d].note ? clipText(period.days[d].note, 100) : undefined,
+        }));
+        context.period = {
+          cycleLength: period.cycle || 28,
+          periodLength: period.plen || 5,
+          recentDays,
+        };
+      }
+    } catch { /* optional context */ }
+
+    try {
+      const activeVw = document.querySelector('.vw.on');
+      context.app = {
+        theme: readJsonLS('theme', 'dark'),
+        activeView: activeVw ? activeVw.id.replace(/^v-/, '') : undefined,
       };
     } catch { /* optional context */ }
 
     return context;
   }
-
   function buildUI() {
     const fab = el('button', {
       class: 'tv-fab',
@@ -922,7 +1354,7 @@
         )),
         el('label', { class: 'tv-check' },
           el('input', { id: 'tvShareContext', type: 'checkbox' }),
-          el('span', { text: 'Share M2028 tasks, habits, focus, courses, projects and roadmap with THALAIVAR' })
+          el('span', { text: 'Share my M2028 data (tasks, habits, notes, drawings, screen time, focus, health and plans) with THALAIVAR' })
         ),
         el('div', { class: 'tv-row' },
           el('button', { type: 'submit', class: 'tv-send', text: 'Save settings' }),
@@ -1471,7 +1903,7 @@
       const delta = typeof data.text === 'string' ? data.text : '';
       if (delta) {
         assistant.content += delta;
-        node.body.textContent = assistant.content;
+        node.body.innerHTML = renderMarkdown(assistant.content);
         scrollToBottom();
       }
       return;
@@ -1535,7 +1967,7 @@
       const name = accountName();
       if (name) body.user = { name };
       if (state.shareContext) {
-        try { body.context = collectContext(); } catch { /* optional */ }
+        try { body.context = await collectContext(); } catch { /* optional */ }
       }
 
       let response;
@@ -1786,6 +2218,7 @@
       accountName,
       accountAccessToken,
       addressName,
+      polishReply,
       renderMarkdown,
       state,
       setEnabled,

@@ -435,7 +435,18 @@ test('tool registry enforces confirmation and audit logging', async () => {
     const tools = await toolsResponse.json();
     const names = tools.tools.map((tool) => tool.name);
     assert.ok(names.includes('get_tasks'));
+    assert.ok(names.includes('get_notes'));
+    assert.ok(names.includes('get_drawing'));
+    assert.ok(names.includes('get_screen_time'));
+    assert.ok(names.includes('get_app_snapshot'));
     assert.ok(names.includes('delete_memory'));
+
+    const notesResult = await api(ctx.base, '/api/tools/get_notes', {
+      method: 'POST',
+      body: JSON.stringify({ context: { notes: { activeCount: 1, recent: [{ title: 'Idea' }] } } }),
+    });
+    assert.equal(notesResult.status, 200);
+    assert.equal((await notesResult.json()).result.activeCount, 1);
 
     const createdResponse = await api(ctx.base, '/api/memories', {
       method: 'POST',
@@ -484,6 +495,33 @@ test('invalid model and invalid conversation are rejected', async () => {
       }),
     });
     assert.equal(badConversation.status, 404);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('markdown headings and asterisks are stripped from stored replies', async () => {
+  const ctx = await startTestServer();
+  ctx.provider.chat = async ({ onToken }) => {
+    const noisy = '#### Plan\n*****\n**Focus** on *Chapter 1*.\n* Start now';
+    await onToken(noisy);
+    return noisy;
+  };
+  try {
+    const response = await api(ctx.base, '/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message: 'Plan?' }),
+    });
+    assert.equal(response.status, 200);
+    await response.text();
+    const list = await (await api(ctx.base, '/api/conversations')).json();
+    const conv = await (await api(ctx.base, `/api/conversations/${list.conversations[0].id}`)).json();
+    const reply = conv.messages[1].content;
+    assert.ok(!reply.includes('#'));
+    assert.ok(!reply.includes('*'));
+    assert.match(reply, /Plan/);
+    assert.match(reply, /Focus on Chapter 1/);
+    assert.match(reply, /- Start now/);
   } finally {
     await ctx.close();
   }

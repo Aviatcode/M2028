@@ -2,67 +2,38 @@
 
 const { ToolError } = require('./errors');
 
+function contextTool(name, key, label) {
+  return {
+    name,
+    description: `Read the current M2028 ${label} snapshot that the user chose to share.`,
+    risk: 'none',
+    requiresConfirmation: false,
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    validate() {
+      return {};
+    },
+    run(_args, { context }) {
+      const value = key ? context && context[key] : context;
+      if (!value || typeof value !== 'object') {
+        throw new ToolError(`No M2028 ${label} context was provided.`, 400, 'no_context');
+      }
+      return value;
+    },
+  };
+}
+
 const TOOL_DEFINITIONS = [
-  {
-    name: 'get_tasks',
-    description: 'Read the current M2028 task snapshot that the user chose to share.',
-    risk: 'none',
-    requiresConfirmation: false,
-    inputSchema: {
-      type: 'object',
-      properties: {},
-      additionalProperties: false,
-    },
-    validate() {
-      return {};
-    },
-    run(_args, { context }) {
-      if (!context || !context.tasks || typeof context.tasks !== 'object') {
-        throw new ToolError('No M2028 task context was provided.', 400, 'no_context');
-      }
-      return context.tasks;
-    },
-  },
-  {
-    name: 'get_habits',
-    description: 'Read the current M2028 habit snapshot that the user chose to share.',
-    risk: 'none',
-    requiresConfirmation: false,
-    inputSchema: {
-      type: 'object',
-      properties: {},
-      additionalProperties: false,
-    },
-    validate() {
-      return {};
-    },
-    run(_args, { context }) {
-      if (!context || !context.habits || typeof context.habits !== 'object') {
-        throw new ToolError('No M2028 habit context was provided.', 400, 'no_context');
-      }
-      return context.habits;
-    },
-  },
-  {
-    name: 'get_focus_stats',
-    description: 'Read the current M2028 focus session snapshot that the user chose to share.',
-    risk: 'none',
-    requiresConfirmation: false,
-    inputSchema: {
-      type: 'object',
-      properties: {},
-      additionalProperties: false,
-    },
-    validate() {
-      return {};
-    },
-    run(_args, { context }) {
-      if (!context || !context.pomodoro || typeof context.pomodoro !== 'object') {
-        throw new ToolError('No M2028 focus context was provided.', 400, 'no_context');
-      }
-      return context.pomodoro;
-    },
-  },
+  contextTool('get_tasks', 'tasks', 'task'),
+  contextTool('get_habits', 'habits', 'habit'),
+  contextTool('get_focus_stats', 'pomodoro', 'focus session'),
+  contextTool('get_notes', 'notes', 'notes'),
+  contextTool('get_drawing', 'draw', 'drawing'),
+  contextTool('get_screen_time', 'screenTime', 'screen time'),
+  contextTool('get_app_snapshot', null, 'full app'),
   {
     name: 'delete_memory',
     description: 'Delete one saved memory. Requires explicit confirmation.',

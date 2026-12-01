@@ -238,6 +238,26 @@ function setCors(req, res, config) {
   return true;
 }
 
+function polishAssistantReply(text) {
+  const raw = String(text || '').replace(/\r\n/g, '\n');
+  const blocks = [];
+  let working = raw.replace(/```[\s\S]*?```/g, (match) => {
+    const token = `\u0000CODE${blocks.length}\u0000`;
+    blocks.push(match);
+    return token;
+  });
+  working = working
+    .replace(/^\s*#{1,6}\s*/gm, '')
+    .replace(/[ \t]+#+\s*$/gm, '')
+    .replace(/#{2,}/g, '')
+    .replace(/^\s*(?:\*{3,}|-{3,}|_{3,})\s*$/gm, '')
+    .replace(/^\s*\*\s+/gm, '- ')
+    .replace(/\*{2,}/g, '')
+    .replace(/(^|[^\w*])\*([^*\n]+)\*(?!\*)/g, '$1$2')
+    .replace(/\n{3,}/g, '\n\n');
+  return working.replace(/\u0000CODE(\d+)\u0000/g, (_m, idx) => blocks[Number(idx)] || '');
+}
+
 function writeEvent(res, event, data) {
   if (res.writableEnded) return false;
   try {
@@ -478,10 +498,11 @@ function createServer({ config, db, provider }) {
         return;
       }
 
+      const cleaned = polishAssistantReply(full);
       const saved = db.addMessage({
         conversationId: conversation.id,
         role: 'assistant',
-        content: full,
+        content: cleaned,
       });
       db.logAudit('chat.complete', {
         conversationId: conversation.id,

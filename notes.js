@@ -727,7 +727,81 @@ async function boot() {
   if (canCloud() && settings().cloudOn) { queueSync(); }
   setTimeout(() => { if (canCloud() && settings().cloudOn) refreshQuota(); }, 2500);
 }
-window.M2028Notes = { ingest, sync, refreshQuota, state: st, open: () => showV('notes') };
-const go = () => boot().catch(e => { console.error('Notes failed to start', e); const r = $('#nt-root'); if (r) r.innerHTML = '<div class="nt-empty">Notes could not open local storage in this browser (private browsing or blocked site data?). Allow site data for this page and reload — nothing has been lost.</div>'; });
+let _bootPromise = null;
+const ensureBoot = () => _bootPromise || (_bootPromise = boot());
+window.M2028Notes = {
+  ingest,
+  sync,
+  refreshQuota,
+  state: st,
+  open: () => showV('notes'),
+  async createNote(opts = {}) {
+    await ensureBoot().catch(() => {});
+    const style = ['none', 'check', 'bullet', 'number'].includes(opts.listStyle) ? opts.listStyle : (Array.isArray(opts.items) && opts.items.length ? 'check' : 'none');
+    const items = Array.isArray(opts.items)
+      ? opts.items.map(t => {
+          const text = String((t && typeof t === 'object' ? (t.text ?? t.title ?? '') : t) || '').trim();
+          return text ? { id: uid(), text, done: Boolean(t && typeof t === 'object' && t.done), due: '' } : null;
+        }).filter(Boolean)
+      : [];
+    const n = mk({
+      title: String(opts.title || '').trim(),
+      body: String(opts.body || '').trim(),
+      listStyle: style,
+      items,
+      pinned: Boolean(opts.pinned),
+      starred: Boolean(opts.starred),
+      folderId: 'inbox',
+    });
+    n.dest = defDest();
+    await save(n);
+    render();
+    return n;
+  },
+  async updateNote(opts = {}) {
+    await ensureBoot().catch(() => {});
+    const q = String(opts.title || '').trim().toLowerCase();
+    const n = opts.id
+      ? byId(opts.id)
+      : st.notes.find(x => !x.trashed && (x.title || '').toLowerCase() === q)
+        || st.notes.find(x => !x.trashed && (x.title || '').toLowerCase().includes(q));
+    if (!n || n.trashed) return null;
+    if (typeof opts.newTitle === 'string' && opts.newTitle.trim()) n.title = opts.newTitle.trim();
+    if (typeof opts.body === 'string') n.body = opts.body;
+    if (typeof opts.appendBody === 'string' && opts.appendBody.trim()) n.body = (n.body ? n.body + '\n' : '') + opts.appendBody.trim();
+    if (Array.isArray(opts.addItems)) {
+      if (n.listStyle === 'none') n.listStyle = 'check';
+      n.items = Array.isArray(n.items) ? n.items : [];
+      for (const itemText of opts.addItems) {
+        const text = String(itemText || '').trim();
+        if (text) n.items.push({ id: uid(), text, done: false, due: '' });
+      }
+    }
+    if (opts.toggleItemText && Array.isArray(n.items)) {
+      const iq = String(opts.toggleItemText).trim().toLowerCase();
+      const hit = n.items.find(i => i.text.toLowerCase() === iq) || n.items.find(i => i.text.toLowerCase().includes(iq));
+      if (hit) hit.done = typeof opts.itemDone === 'boolean' ? opts.itemDone : !hit.done;
+    }
+    if (typeof opts.pinned === 'boolean') n.pinned = opts.pinned;
+    if (typeof opts.starred === 'boolean') n.starred = opts.starred;
+    await save(n);
+    render();
+    return n;
+  },
+  async deleteNote(opts = {}) {
+    await ensureBoot().catch(() => {});
+    const q = String(opts.title || '').trim().toLowerCase();
+    const n = opts.id
+      ? byId(opts.id)
+      : st.notes.find(x => !x.trashed && (x.title || '').toLowerCase() === q)
+        || st.notes.find(x => !x.trashed && (x.title || '').toLowerCase().includes(q));
+    if (!n || n.trashed) return null;
+    n.trashed = true; n.pinned = false;
+    await save(n);
+    render();
+    return n;
+  }
+};
+const go = () => ensureBoot().catch(e => { console.error('Notes failed to start', e); const r = $('#nt-root'); if (r) r.innerHTML = '<div class="nt-empty">Notes could not open local storage in this browser (private browsing or blocked site data?). Allow site data for this page and reload — nothing has been lost.</div>'; });
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
 })();

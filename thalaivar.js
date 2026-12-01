@@ -535,8 +535,14 @@
     }[character]));
   }
 
-  function stripMarkdownNoise(value) {
+  function stripActionTagsClient(value) {
     return String(value || '')
+      .replace(/<thalaivar_actions>[\s\S]*?<\/thalaivar_actions>/gi, '')
+      .replace(/<thalaivar_actions[\s\S]*$/gi, '');
+  }
+
+  function stripMarkdownNoise(value) {
+    return stripActionTagsClient(value)
       .replace(/^\s*#+\s*/gm, '')
       .replace(/[ \t]+#+\s*$/gm, '')
       .replace(/#{2,}/g, '')
@@ -550,7 +556,7 @@
   }
 
   function polishReply(value) {
-    const raw = String(value || '').replace(/\r\n/g, '\n').replace(/[\u0000\u0001]/g, '');
+    const raw = stripActionTagsClient(String(value || '')).replace(/\r\n/g, '\n').replace(/[\u0000\u0001]/g, '');
     const blocks = [];
     let working = raw.replace(/```[\s\S]*?```/g, (match) => {
       const token = `\u0000B${blocks.length}\u0000`;
@@ -569,7 +575,7 @@
   }
 
   function renderMarkdown(value) {
-    const raw = String(value || '').replace(/\r\n/g, '\n').replace(/[\u0000\u0001]/g, '');
+    const raw = stripActionTagsClient(String(value || '')).replace(/\r\n/g, '\n').replace(/[\u0000\u0001]/g, '');
     const blocks = [];
     let working = raw.replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, (_match, code) => {
       const token = `\u0000B${blocks.length}\u0000`;
@@ -707,6 +713,11 @@
     }
     wrap.append(body);
 
+    const actionBox = el('div', { class: 'tv-act-list', hidden: true });
+    if (message.role === 'assistant') {
+      wrap.append(actionBox);
+    }
+
     const actions = el('div', { class: 'tv-msg-actions' });
     if (message.role === 'user') {
       actions.append(smallButton('Remember', () => rememberUserText(message.content)));
@@ -716,7 +727,11 @@
     if (actions.childNodes.length) wrap.append(actions);
 
     dom.messages.append(wrap);
-    return { wrap, body, actions };
+    const nodeRef = { wrap, body, actionBox, actions };
+    if (message.role === 'assistant' && Array.isArray(message.actionItems) && message.actionItems.length) {
+      renderMessageActions(nodeRef, message);
+    }
+    return nodeRef;
   }
 
   function addSystemError(message) {
@@ -752,7 +767,8 @@
     assistant.streaming = false;
     node.body.classList.remove('tv-streaming');
 
-    if (!assistant.content) {
+    const hasActions = Array.isArray(assistant.actionItems) && assistant.actionItems.length > 0;
+    if (!assistant.content && !hasActions) {
       const index = state.messages.indexOf(assistant);
       if (index >= 0) state.messages.splice(index, 1);
       node.wrap.remove();
@@ -761,8 +777,13 @@
 
     node.body.innerHTML = renderMarkdown(assistant.content);
     if (stopped) node.body.append(el('span', { class: 'tv-stopped', text: ' (stopped)' }));
-    node.actions.replaceChildren(smallButton('Copy', () => copyText(polishReply(assistant.content))));
-    if (!node.actions.isConnected) node.wrap.append(node.actions);
+    if (hasActions) renderMessageActions(node, assistant);
+    if (assistant.content) {
+      node.actions.replaceChildren(smallButton('Copy', () => copyText(polishReply(assistant.content))));
+      if (!node.actions.isConnected) node.wrap.append(node.actions);
+    } else {
+      node.actions.replaceChildren();
+    }
     scrollToBottom();
   }
 
@@ -883,8 +904,10 @@
       folders: folders.map((f) => clipText(f && f.name, 40)).filter(Boolean).slice(0, 12),
       recent: sorted.slice(0, 8).map((n) => {
         const entry = {
+          id: clipText(n.id, 60),
           title: clipText(n.title, 80) || 'Untitled',
           folder: n.folderId === 'inbox' ? 'Inbox' : (folderMap[n.folderId] || 'Inbox'),
+          listStyle: n.listStyle || 'none',
           pinned: Boolean(n.pinned),
           starred: Boolean(n.starred),
         };
@@ -1068,6 +1091,7 @@
         overdueCount: pending.filter((task) => task.date && task.date < context.today).length,
         completedToday: list.filter((task) => task && task.done && task.date === context.today).length,
         pending: pending.slice(0, 15).map((task) => ({
+          id: clipText(task.id, 60),
           text: clipText(task.text, 140),
           date: task.date || null,
           time: task.time || null,
@@ -1093,8 +1117,10 @@
         total: list.length,
         doneToday: list.filter((habit) => todayMap[habit.id]).length,
         completionRate7d: slots ? Math.min(100, Math.round((checked / slots) * 100)) : 0,
-        items: list.slice(0, 12).map((habit) => ({
+        items: list.slice(0, 14).map((habit) => ({
+          id: clipText(habit.id, 60),
           label: clipText(habit.label, 60),
+          days: clipText(habit.days || 'daily', 30),
           doneToday: Boolean(todayMap[habit.id]),
         })),
       };
@@ -1115,6 +1141,9 @@
         (sum, session) => sum + (Number(session.dur) || 0),
         0
       );
+      const pomBridge = (typeof window !== 'undefined' && window.M2028Pom && typeof window.M2028Pom.getState === 'function')
+        ? window.M2028Pom.getState()
+        : null;
       const pomLive = readJsonLS('pomLive', null);
       const subjects = readJsonLS('pomSubjects', null);
       const bestStreak = readJsonLS('bestSt', null);
@@ -1123,9 +1152,51 @@
         sessions7d,
         focusMinutesToday: Math.round(focusSecondsToday / 60),
         bestStreak: typeof bestStreak === 'number' ? bestStreak : undefined,
-        subjects: Array.isArray(subjects) ? subjects.map((s) => clipText(s && (s.name || s.t || s), 40)).filter(Boolean).slice(0, 8) : undefined,
-        activeTimer: pomLive && pomLive.run ? { mode: pomLive.mode, subject: pomLive.sub || null } : undefined,
+        subjects: Array.isArray(subjects) ? subjects.map((s) => clipText(s && (s.name || s.t || s.n || s), 40)).filter(Boolean).slice(0, 10) : undefined,
+        timer: pomBridge ? {
+          running: Boolean(pomBridge.run),
+          mode: pomBridge.mode,
+          remainingMinutes: Math.max(0, Math.round((Number(pomBridge.remainingSec) || 0) / 60)),
+          focusMinutes: pomBridge.focusMinutes,
+          breakMinutes: pomBridge.breakMinutes,
+          longBreakMinutes: pomBridge.longBreakMinutes,
+          currentSession: pomBridge.cur,
+          totalSessions: pomBridge.total,
+          subject: pomBridge.subject || null,
+          sound: pomBridge.sound,
+        } : undefined,
+        activeTimer: pomBridge && pomBridge.run
+          ? { mode: pomBridge.mode, subject: pomBridge.subject || null }
+          : (pomLive && pomLive.run ? { mode: pomLive.mode, subject: pomLive.sub || null } : undefined),
       };
+    } catch { /* optional context */ }
+
+    try {
+      if (typeof window !== 'undefined' && window.M2028Money && typeof window.M2028Money.getState === 'function') {
+        const ms = window.M2028Money.getState();
+        context.money = {
+          currency: ms.cur || '₹',
+          shape: ms.shape || 'circle',
+          monthIncome: ms.monthIncome || 0,
+          monthExpense: ms.monthExpense || 0,
+          goals: Array.isArray(ms.goals) ? ms.goals.slice(0, 8).map((g) => ({
+            id: clipText(g.id, 60),
+            name: clipText(g.name, 60),
+            target: g.target,
+            saved: g.saved,
+            pct: g.pct,
+            pinned: Boolean(g.pinned),
+          })) : [],
+          budgets: ms.budgets && typeof ms.budgets === 'object' ? ms.budgets : undefined,
+          recentTx: Array.isArray(ms.recentTx) ? ms.recentTx.slice(-5).map((tx) => ({
+            date: tx.d,
+            type: tx.t === 'i' ? 'income' : 'expense',
+            amount: tx.a,
+            category: clipText(tx.c, 30),
+            note: tx.n ? clipText(tx.n, 50) : undefined,
+          })) : undefined,
+        };
+      }
     } catch { /* optional context */ }
 
     try {
@@ -1159,16 +1230,30 @@
     try {
       const meds = readJsonLS('meds', []);
       const medLog = readJsonLS('medLog', {});
+      const medState = (typeof window !== 'undefined' && window.M2028Meds && typeof window.M2028Meds.getState === 'function')
+        ? window.M2028Meds.getState(context.today)
+        : null;
       if (Array.isArray(meds) && meds.length) {
-        const takenToday = Object.keys(medLog || {}).filter((k) => k.endsWith('@' + context.today) || k.includes(context.today)).length;
+        const takenToday = medState
+          ? medState.dosesToday.filter((d) => d.taken).length
+          : Object.keys(medLog || {}).filter((k) => k.endsWith('@' + context.today) || k.includes(context.today)).length;
         context.medicines = {
           total: meds.length,
           takenTodayCount: takenToday,
           items: meds.slice(0, 8).map((m) => ({
             name: clipText(m.name, 60),
             dose: clipText(m.dose || m.dosage || '', 40) || undefined,
+            stock: typeof m.stock === 'number' ? m.stock : undefined,
             times: Array.isArray(m.times) ? m.times.slice(0, 5) : undefined,
           })),
+          dosesToday: medState && Array.isArray(medState.dosesToday)
+            ? medState.dosesToday.slice(0, 12).map((d) => ({
+                name: clipText(d.name, 50),
+                dose: clipText(d.dose || '', 30) || undefined,
+                time: d.time,
+                taken: Boolean(d.taken),
+              }))
+            : undefined,
         };
       }
     } catch { /* optional context */ }
@@ -1208,19 +1293,32 @@
       const us = readJsonLS('us', {});
       const customBooks = readJsonLS('customBooks', []);
       const usEntries = us && typeof us === 'object' ? Object.entries(us) : [];
-      if (usEntries.length || (Array.isArray(customBooks) && customBooks.length)) {
+      const allBooks = (typeof BOOKS !== 'undefined' && BOOKS ? Object.values(BOOKS).flat() : [])
+        .concat(Array.isArray(customBooks) ? customBooks : []);
+      if (usEntries.length || allBooks.length) {
         let done = 0;
         let reading = 0;
         for (const [, val] of usEntries) {
           if (String(val).startsWith('done')) done += 1;
           else if (String(val) && val !== 'p') reading += 1;
         }
+        const activeOrSample = allBooks
+          .filter((b) => b && b.id)
+          .sort((a, b) => ((us[a.id] && us[a.id] !== 'p') ? 0 : 1) - ((us[b.id] && us[b.id] !== 'p') ? 0 : 1))
+          .slice(0, 10)
+          .map((b) => ({
+            id: b.id,
+            title: clipText(b.t || b.title || b.n, 60),
+            status: us[b.id] || 'p',
+            chapters: Array.isArray(b.chs) ? b.chs.length : 0,
+          }));
         context.upscBooks = {
           title: clipText(readJsonLS('upscTitle', ''), 60) || undefined,
           trackedCount: usEntries.length,
           doneCount: done,
           readingCount: reading,
-          customBooks: Array.isArray(customBooks) ? customBooks.slice(0, 6).map((b) => clipText(b.title, 60)) : undefined,
+          books: activeOrSample.length ? activeOrSample : undefined,
+          customBooks: Array.isArray(customBooks) ? customBooks.slice(0, 6).map((b) => clipText(b.title || b.t, 60)) : undefined,
         };
       }
     } catch { /* optional context */ }
@@ -1235,6 +1333,11 @@
         active: active.length,
         completed: list.filter((course) => status[course.id] === 'done').length,
         top: active.slice(0, 5).map((course) => clipText(course.t, 90)),
+        items: list.slice(0, 10).map((course) => ({
+          id: course.id,
+          title: clipText(course.t, 70),
+          status: status[course.id] || course.st || 'pending',
+        })),
       };
     } catch { /* optional context */ }
 
@@ -1243,7 +1346,11 @@
       const list = Array.isArray(projects) ? projects : [];
       context.projects = {
         total: list.length,
-        recent: list.slice(0, 5).map((project) => clipText(project.t || project.title, 90)),
+        recent: list.slice(0, 6).map((project) => ({
+          name: clipText(project.name || project.t || project.title, 70),
+          status: project.status || 'Planned',
+          diff: project.diff || undefined,
+        })),
       };
     } catch { /* optional context */ }
 
@@ -1262,17 +1369,44 @@
       const highlights = readJsonLS('hl', {});
       const widgets = readJsonLS('customWidgets', []);
       const enabledWidgets = Array.isArray(widgets)
-        ? widgets.filter((w) => w && w.enabled !== false).slice(0, 6).map((w) => ({
-            type: w.type,
-            title: clipText(w.title, 60),
-            date: w.date || undefined,
-            note: w.note ? clipText(w.note, 100) : undefined,
-          }))
+        ? widgets.filter((w) => w && w.enabled !== false)
         : [];
+      const checklists = enabledWidgets
+        .filter((w) => w.type === 'checklist')
+        .slice(0, 6)
+        .map((w) => ({
+          id: clipText(w.id, 60),
+          title: clipText(w.title, 60),
+          items: Array.isArray(w.items)
+            ? w.items.slice(0, 12).map((it) => ({
+                id: clipText(it.id, 60),
+                text: clipText(it.text, 80),
+                done: Boolean(it.done),
+                indent: Number(it.indent) || 0,
+              }))
+            : [],
+        }));
+      const countdowns = enabledWidgets
+        .filter((w) => w.type === 'countdown')
+        .slice(0, 6)
+        .map((w) => ({
+          id: clipText(w.id, 60),
+          title: clipText(w.title, 60),
+          date: w.date || undefined,
+        }));
+      const widgetList = enabledWidgets.slice(0, 6).map((w) => ({
+        id: clipText(w.id, 60),
+        type: w.type,
+        title: clipText(w.title, 60),
+        date: w.date || undefined,
+        note: w.note ? clipText(w.note, 100) : undefined,
+      }));
       context.plans = {
         today: clipText(plans[context.today], 240),
         highlight: clipText(highlights[context.today], 140),
-        widgets: enabledWidgets.length ? enabledWidgets : undefined,
+        checklists: checklists.length ? checklists : undefined,
+        countdowns: countdowns.length ? countdowns : undefined,
+        widgets: widgetList.length ? widgetList : undefined,
       };
     } catch { /* optional context */ }
 
@@ -1296,13 +1430,763 @@
 
     try {
       const activeVw = document.querySelector('.vw.on');
+      const dashCfg = typeof getDashCfg === 'function' ? getDashCfg() : readJsonLS('dashCfg', {});
       context.app = {
         theme: readJsonLS('theme', 'dark'),
         activeView: activeVw ? activeVw.id.replace(/^v-/, '') : undefined,
+        dashboardWidgets: typeof DASH_WIDGETS !== 'undefined' && Array.isArray(DASH_WIDGETS)
+          ? DASH_WIDGETS.map((w) => ({
+              id: w.id,
+              visible: (w.id === 'meds' || w.id === 'goal') ? dashCfg[w.id] === true : dashCfg[w.id] !== false,
+            }))
+          : undefined,
       };
     } catch { /* optional context */ }
 
     return context;
+  }
+
+  function resolveActionDate(value) {
+    if (value === null || value === undefined || value === '') return null;
+    const raw = String(value).trim().toLowerCase();
+    if (raw === 'today') return localDate();
+    if (raw === 'tomorrow') return localDate(new Date(Date.now() + 86400000));
+    return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
+  }
+
+  function matchByQuery(list, { id, query }, labelField) {
+    const arr = Array.isArray(list) ? list.filter(Boolean) : [];
+    if (id) {
+      const exactId = arr.find((item) => String(item.id || '') === String(id));
+      if (exactId) return exactId;
+    }
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return null;
+    const getText = (item) => String(item[labelField] || item.title || item.name || item.label || item.text || item.t || '').trim().toLowerCase();
+    return arr.find((item) => getText(item) === q)
+      || arr.find((item) => getText(item).startsWith(q))
+      || arr.find((item) => getText(item).includes(q))
+      || null;
+  }
+
+  function getAppStoreGo(key, fallback) {
+    if (typeof S !== 'undefined' && S && typeof S.go === 'function') return S.go(key, fallback);
+    return readJsonLS(key, fallback);
+  }
+
+  function setAppStoreVal(key, val) {
+    if (typeof S !== 'undefined' && S && typeof S.s === 'function') S.s(key, val);
+    else lsSet('m_' + key, JSON.stringify(val));
+  }
+
+  function safeTodayKey() {
+    return typeof TK === 'function' ? TK() : localDate();
+  }
+
+  function refreshHabitsUI() {
+    try { if (typeof renderHabits === 'function') renderHabits(); } catch { /* noop */ }
+    try { if (typeof renderDash === 'function') renderDash(); } catch { /* noop */ }
+    try { if (typeof renderCal === 'function') renderCal(); } catch { /* noop */ }
+  }
+
+  function registerCustomWidgetOnDash(widgetId) {
+    try {
+      const cfg = typeof getDashCfg === 'function' ? getDashCfg() : getAppStoreGo('dashCfg', {});
+      if (typeof _dashPutLast === 'function') _dashPutLast(cfg, 'cw:' + widgetId);
+      setAppStoreVal('dashCfg', cfg);
+      if (typeof applyDashCfg === 'function') applyDashCfg();
+      if (typeof renderDash === 'function') renderDash();
+    } catch { /* noop */ }
+  }
+
+  function findChecklistAndItem(p) {
+    const cw = getAppStoreGo('customWidgets', []);
+    const checklists = Array.isArray(cw) ? cw.filter((w) => w && w.type === 'checklist') : [];
+    let widget = (p.listId || p.listTitle)
+      ? matchByQuery(checklists, { id: p.listId, query: p.listTitle }, 'title')
+      : (checklists.length === 1 ? checklists[0] : null);
+
+    let item = null;
+    if (widget && Array.isArray(widget.items) && (p.itemId || p.itemText)) {
+      item = matchByQuery(widget.items, { id: p.itemId, query: p.itemText }, 'text');
+    } else if (!widget && (p.itemId || p.itemText)) {
+      for (const candidate of checklists) {
+        const found = matchByQuery(candidate.items, { id: p.itemId, query: p.itemText }, 'text');
+        if (found) {
+          widget = candidate;
+          item = found;
+          break;
+        }
+      }
+    }
+    return { cw, checklists, widget, item };
+  }
+
+  async function executeM2028Action(action) {
+    if (!action || !action.type) return { ok: false, message: 'Invalid action.' };
+    const type = String(action.type);
+    const p = (action.params && typeof action.params === 'object') ? action.params : {};
+
+    try {
+      switch (type) {
+        case 'start_pomodoro': {
+          if (!window.M2028Pom) return { ok: false, message: 'Pomodoro module unavailable.' };
+          const st = window.M2028Pom.start(p);
+          const mins = Math.max(1, Math.round((st.phaseLengthSec || 0) / 60));
+          return { ok: true, message: `Pomodoro started: ${mins}m ${st.mode}${st.subject ? ' (' + st.subject + ')' : ''}.` };
+        }
+        case 'pause_pomodoro': {
+          if (!window.M2028Pom) return { ok: false, message: 'Pomodoro module unavailable.' };
+          window.M2028Pom.pause();
+          return { ok: true, message: 'Pomodoro paused.' };
+        }
+        case 'resume_pomodoro': {
+          if (!window.M2028Pom) return { ok: false, message: 'Pomodoro module unavailable.' };
+          window.M2028Pom.resume();
+          return { ok: true, message: 'Pomodoro resumed.' };
+        }
+        case 'stop_pomodoro': {
+          if (!window.M2028Pom) return { ok: false, message: 'Pomodoro module unavailable.' };
+          window.M2028Pom.stop();
+          return { ok: true, message: 'Pomodoro reset.' };
+        }
+        case 'edit_pomodoro': {
+          if (!window.M2028Pom) return { ok: false, message: 'Pomodoro module unavailable.' };
+          const st = window.M2028Pom.edit(p);
+          return { ok: true, message: `Pomodoro updated (${st.focusMinutes}m focus / ${st.breakMinutes}m break).` };
+        }
+        case 'add_pomodoro_subject': {
+          if (!window.M2028Pom) return { ok: false, message: 'Pomodoro module unavailable.' };
+          const list = window.M2028Pom.addSubject(p.name);
+          if (!list) return { ok: false, message: 'Could not add subject.' };
+          return { ok: true, message: `Pomodoro subject "${p.name}" ready.` };
+        }
+
+        case 'create_savings_goal': {
+          if (!window.M2028Money) return { ok: false, message: 'Savings module unavailable.' };
+          const created = window.M2028Money.createGoal(p);
+          if (!created) return { ok: false, message: 'Could not create savings goal.' };
+          return { ok: true, message: `Created savings goal "${created.name}" (${created.saved}/${created.target}).` };
+        }
+        case 'update_savings_goal': {
+          if (!window.M2028Money) return { ok: false, message: 'Savings module unavailable.' };
+          const updated = window.M2028Money.updateGoal(p);
+          if (!updated) return { ok: false, message: 'Savings goal not found.' };
+          return { ok: true, message: `Updated "${updated.name}": ${updated.saved}/${updated.target}.` };
+        }
+        case 'delete_savings_goal': {
+          if (!window.M2028Money) return { ok: false, message: 'Savings module unavailable.' };
+          const deleted = window.M2028Money.deleteGoal(p);
+          if (!deleted) return { ok: false, message: 'Savings goal not found.' };
+          return { ok: true, message: `Deleted savings goal "${deleted.name}".` };
+        }
+        case 'add_money_transaction': {
+          if (!window.M2028Money) return { ok: false, message: 'Money module unavailable.' };
+          const tx = window.M2028Money.addTx({ ...p, date: resolveActionDate(p.date) || undefined });
+          if (!tx) return { ok: false, message: 'Could not log transaction.' };
+          return { ok: true, message: `Logged ${tx.t === 'i' ? 'income' : 'expense'} ${tx.a} (${tx.c}).` };
+        }
+        case 'set_budget': {
+          if (!window.M2028Money) return { ok: false, message: 'Money module unavailable.' };
+          const b = window.M2028Money.setBudget(p);
+          if (!b) return { ok: false, message: 'Could not set budget.' };
+          return { ok: true, message: `Budget for ${b.category} set to ${b.amount}.` };
+        }
+
+        case 'tick_habit': {
+          const habits = typeof getHabs === 'function' ? getHabs() : getAppStoreGo('habs', []);
+          const hab = matchByQuery(habits, { id: p.id, query: p.label }, 'label');
+          if (!hab) return { ok: false, message: `Habit "${p.label || p.id}" not found.` };
+          const today = safeTodayKey();
+          const hd = { ...getAppStoreGo('hd', {}) };
+          const dayMap = { ...(hd[today] || {}) };
+          const current = Boolean(dayMap[hab.id]);
+          const desired = p.done === undefined ? !current : Boolean(p.done);
+          if (current !== desired) {
+            dayMap[hab.id] = desired;
+            hd[today] = dayMap;
+            setAppStoreVal('hd', hd);
+            refreshHabitsUI();
+          }
+          return { ok: true, message: `${desired ? 'Ticked' : 'Unchecked'} habit "${hab.label}".` };
+        }
+        case 'add_habit': {
+          const habits = typeof getHabs === 'function' ? [...getHabs()] : [...getAppStoreGo('habs', [])];
+          const existing = matchByQuery(habits, { query: p.label }, 'label');
+          if (existing && existing.label.toLowerCase() === String(p.label).toLowerCase()) {
+            return { ok: true, message: `Habit "${existing.label}" already exists.` };
+          }
+          habits.push({ id: 'h' + Date.now(), label: p.label, days: p.days || 'daily' });
+          setAppStoreVal('habs', habits);
+          refreshHabitsUI();
+          return { ok: true, message: `Added habit "${p.label}".` };
+        }
+        case 'edit_habit': {
+          const habits = typeof getHabs === 'function' ? [...getHabs()] : [...getAppStoreGo('habs', [])];
+          const hab = matchByQuery(habits, { id: p.id, query: p.label }, 'label');
+          if (!hab) return { ok: false, message: `Habit "${p.label || p.id}" not found.` };
+          if (p.newLabel) hab.label = p.newLabel;
+          if (p.days) hab.days = p.days;
+          setAppStoreVal('habs', habits);
+          refreshHabitsUI();
+          return { ok: true, message: `Updated habit "${hab.label}".` };
+        }
+        case 'mark_all_habits_today': {
+          const today = safeTodayKey();
+          const hd = { ...getAppStoreGo('hd', {}) };
+          const dayMap = { ...(hd[today] || {}) };
+          const list = typeof getTHabs === 'function'
+            ? getTHabs()
+            : (typeof getHabs === 'function' ? getHabs() : getAppStoreGo('habs', []));
+          list.forEach((h) => { if (h && h.id) dayMap[h.id] = true; });
+          hd[today] = dayMap;
+          setAppStoreVal('hd', hd);
+          refreshHabitsUI();
+          return { ok: true, message: 'Marked all scheduled habits done today.' };
+        }
+        case 'delete_habit': {
+          const habits = typeof getHabs === 'function' ? [...getHabs()] : [...getAppStoreGo('habs', [])];
+          const hab = matchByQuery(habits, { id: p.id, query: p.label }, 'label');
+          if (!hab) return { ok: false, message: `Habit "${p.label || p.id}" not found.` };
+          setAppStoreVal('habs', habits.filter((x) => x.id !== hab.id));
+          refreshHabitsUI();
+          return { ok: true, message: `Deleted habit "${hab.label}".` };
+        }
+        case 'reset_today_habits': {
+          if (typeof resetToday === 'function') resetToday();
+          return { ok: true, message: "Reset today's habits." };
+        }
+
+        case 'add_task': {
+          const list = typeof getTasks === 'function' ? [...getTasks()] : [...getAppStoreGo('tasks', [])];
+          const dateVal = resolveActionDate(p.date);
+          const item = {
+            id: String(Date.now()) + Math.floor(Math.random() * 100),
+            text: p.text,
+            date: dateVal,
+            time: dateVal && p.time ? p.time : null,
+            done: false,
+            created: new Date().toISOString(),
+          };
+          list.unshift(item);
+          if (typeof saveTasks === 'function') saveTasks(list);
+          else setAppStoreVal('tasks', list);
+          try { if (typeof renderTasks === 'function') renderTasks(); } catch { /* noop */ }
+          return { ok: true, message: `Added task "${item.text}"${item.date ? ' (' + item.date + ')' : ''}.` };
+        }
+        case 'toggle_task': {
+          const list = typeof getTasks === 'function' ? [...getTasks()] : [...getAppStoreGo('tasks', [])];
+          const ordered = p.done === false
+            ? list.slice().sort((a, b) => Number(Boolean(b.done)) - Number(Boolean(a.done)))
+            : list.slice().sort((a, b) => Number(Boolean(a.done)) - Number(Boolean(b.done)));
+          const task = matchByQuery(ordered, { id: p.id, query: p.text }, 'text');
+          if (!task) return { ok: false, message: `Task "${p.text || p.id}" not found.` };
+          const desired = p.done === undefined ? !task.done : Boolean(p.done);
+          if (Boolean(task.done) !== desired) {
+            if (typeof togTask === 'function') togTask(task.id);
+            else {
+              task.done = desired;
+              setAppStoreVal('tasks', list);
+              try { if (typeof renderTasks === 'function') renderTasks(); } catch { /* noop */ }
+            }
+          }
+          return { ok: true, message: `${desired ? 'Completed' : 'Reopened'} task "${task.text}".` };
+        }
+        case 'edit_task': {
+          const list = typeof getTasks === 'function' ? [...getTasks()] : [...getAppStoreGo('tasks', [])];
+          const task = matchByQuery(list, { id: p.id, query: p.text }, 'text');
+          if (!task) return { ok: false, message: `Task "${p.text || p.id}" not found.` };
+          if (p.newText) task.text = p.newText;
+          if (p.date === null) {
+            task.date = null;
+            task.time = null;
+          } else if (p.date !== undefined) {
+            task.date = resolveActionDate(p.date);
+          }
+          if (p.time === null) task.time = null;
+          else if (p.time !== undefined) task.time = task.date ? p.time : null;
+          if (p.done !== undefined) task.done = Boolean(p.done);
+          if (typeof saveTasks === 'function') saveTasks(list);
+          else setAppStoreVal('tasks', list);
+          try { if (typeof renderTasks === 'function') renderTasks(); } catch { /* noop */ }
+          return { ok: true, message: `Updated task "${task.text}".` };
+        }
+        case 'delete_task': {
+          const list = typeof getTasks === 'function' ? getTasks() : getAppStoreGo('tasks', []);
+          const task = matchByQuery(list, { id: p.id, query: p.text }, 'text');
+          if (!task) return { ok: false, message: `Task "${p.text || p.id}" not found.` };
+          if (typeof deleteTaskInline === 'function') deleteTaskInline(task.id);
+          else setAppStoreVal('tasks', list.filter((x) => x.id !== task.id));
+          return { ok: true, message: `Deleted task "${task.text}".` };
+        }
+        case 'clear_done_tasks': {
+          if (typeof clearDone === 'function') clearDone();
+          return { ok: true, message: 'Cleared completed tasks.' };
+        }
+
+        case 'create_list': {
+          const cw = [...getAppStoreGo('customWidgets', [])];
+          const id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+          const mkItem = (it) => {
+            if (typeof newChecklistItem === 'function') {
+              const obj = newChecklistItem(it.text, it.indent || 0);
+              obj.done = Boolean(it.done);
+              return obj;
+            }
+            return {
+              id: 'ci' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+              text: it.text,
+              done: Boolean(it.done),
+              indent: it.indent || 0,
+            };
+          };
+          cw.push({
+            id,
+            type: 'checklist',
+            title: p.title,
+            items: Array.isArray(p.items) ? p.items.map(mkItem) : [],
+            enabled: true,
+          });
+          setAppStoreVal('customWidgets', cw);
+          registerCustomWidgetOnDash(id);
+          return { ok: true, message: `Created checklist "${p.title}".` };
+        }
+        case 'add_list_item': {
+          const { cw, widget } = findChecklistAndItem(p);
+          if (!widget) return { ok: false, message: `Checklist "${p.listTitle || p.listId || 'target'}" not found.` };
+          widget.items = Array.isArray(widget.items) ? widget.items : [];
+          widget.enabled = true;
+          const item = typeof newChecklistItem === 'function'
+            ? newChecklistItem(p.text, p.indent || 0)
+            : { id: 'ci' + Date.now().toString(36), text: p.text, done: false, indent: p.indent || 0 };
+          widget.items.push(item);
+          if (typeof saveAndRerenderChecklist === 'function') saveAndRerenderChecklist(cw, widget.id);
+          else {
+            setAppStoreVal('customWidgets', cw);
+            try { if (typeof renderDash === 'function') renderDash(); } catch { /* noop */ }
+          }
+          return { ok: true, message: `Added "${p.text}" to "${widget.title}".` };
+        }
+        case 'toggle_list_item': {
+          const { cw, widget, item } = findChecklistAndItem(p);
+          if (!widget || !item) return { ok: false, message: `Checklist item "${p.itemText || p.itemId}" not found.` };
+          const desired = p.done === undefined ? !item.done : Boolean(p.done);
+          if (Boolean(item.done) !== desired) {
+            if (typeof toggleChecklistItem === 'function') {
+              toggleChecklistItem(widget.id, item.id);
+            } else {
+              item.done = desired;
+              setAppStoreVal('customWidgets', cw);
+              try { if (typeof renderDash === 'function') renderDash(); } catch { /* noop */ }
+            }
+          }
+          return { ok: true, message: `${desired ? 'Checked' : 'Unchecked'} "${item.text}".` };
+        }
+        case 'edit_list_item': {
+          const { cw, widget, item } = findChecklistAndItem(p);
+          if (!widget || !item) return { ok: false, message: `Checklist item "${p.itemText || p.itemId}" not found.` };
+          item.text = p.newText;
+          if (typeof saveAndRerenderChecklist === 'function') saveAndRerenderChecklist(cw, widget.id);
+          else setAppStoreVal('customWidgets', cw);
+          return { ok: true, message: `Updated checklist item to "${item.text}".` };
+        }
+        case 'delete_list_item': {
+          const { cw, widget, item } = findChecklistAndItem(p);
+          if (!widget || !item) return { ok: false, message: `Checklist item "${p.itemText || p.itemId}" not found.` };
+          widget.items = widget.items.filter((x) => x.id !== item.id);
+          if (typeof saveAndRerenderChecklist === 'function') saveAndRerenderChecklist(cw, widget.id);
+          else setAppStoreVal('customWidgets', cw);
+          return { ok: true, message: `Removed "${item.text}" from "${widget.title}".` };
+        }
+        case 'delete_list': {
+          const { cw, widget } = findChecklistAndItem(p);
+          if (!widget) return { ok: false, message: `Checklist "${p.listTitle || p.listId}" not found.` };
+          setAppStoreVal('customWidgets', cw.filter((w) => w.id !== widget.id));
+          try {
+            if (typeof applyDashCfg === 'function') applyDashCfg();
+            if (typeof renderDash === 'function') renderDash();
+          } catch { /* noop */ }
+          return { ok: true, message: `Deleted checklist "${widget.title}".` };
+        }
+        case 'create_countdown': {
+          const cw = [...getAppStoreGo('customWidgets', [])];
+          const dateVal = resolveActionDate(p.date);
+          if (!dateVal) return { ok: false, message: 'Invalid countdown date.' };
+          const id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+          cw.push({ id, type: 'countdown', title: p.title, date: dateVal, enabled: true });
+          setAppStoreVal('customWidgets', cw);
+          registerCustomWidgetOnDash(id);
+          return { ok: true, message: `Added countdown "${p.title}" (${dateVal}).` };
+        }
+        case 'set_today_plan': {
+          const today = safeTodayKey();
+          if (p.plan !== undefined) {
+            const plans = { ...getAppStoreGo('plans', {}) };
+            plans[today] = p.plan;
+            setAppStoreVal('plans', plans);
+          }
+          if (p.highlight !== undefined) {
+            const hl = { ...getAppStoreGo('hl', {}) };
+            hl[today] = p.highlight;
+            setAppStoreVal('hl', hl);
+          }
+          try { if (typeof renderDash === 'function') renderDash(); } catch { /* noop */ }
+          return { ok: true, message: "Updated today's plan." };
+        }
+        case 'toggle_dashboard_widget': {
+          const cfg = typeof getDashCfg === 'function' ? { ...getDashCfg() } : { ...getAppStoreGo('dashCfg', {}) };
+          const id = String(p.widgetId);
+          const defaultOn = id !== 'meds' && id !== 'goal';
+          const current = defaultOn ? cfg[id] !== false : cfg[id] === true;
+          const next = p.visible === undefined ? !current : Boolean(p.visible);
+          cfg[id] = next;
+          if (id.startsWith('cw:')) {
+            const cwId = id.slice(3);
+            const cw = [...getAppStoreGo('customWidgets', [])];
+            const found = cw.find((w) => w && w.id === cwId);
+            if (found) {
+              found.enabled = next;
+              setAppStoreVal('customWidgets', cw);
+            }
+          }
+          setAppStoreVal('dashCfg', cfg);
+          try {
+            if (typeof applyDashCfg === 'function') applyDashCfg();
+            if (typeof renderDash === 'function') renderDash();
+          } catch { /* noop */ }
+          return { ok: true, message: `${next ? 'Shown' : 'Hidden'} widget "${id}".` };
+        }
+
+        case 'create_note': {
+          if (!window.M2028Notes || typeof window.M2028Notes.createNote !== 'function') {
+            return { ok: false, message: 'Notes module unavailable.' };
+          }
+          const created = await window.M2028Notes.createNote(p);
+          return { ok: true, message: `Created note "${created.title || 'Untitled'}".` };
+        }
+        case 'update_note': {
+          if (!window.M2028Notes || typeof window.M2028Notes.updateNote !== 'function') {
+            return { ok: false, message: 'Notes module unavailable.' };
+          }
+          const updated = await window.M2028Notes.updateNote(p);
+          if (!updated) return { ok: false, message: 'Note not found.' };
+          return { ok: true, message: `Updated note "${updated.title || 'Untitled'}".` };
+        }
+        case 'delete_note': {
+          if (!window.M2028Notes || typeof window.M2028Notes.deleteNote !== 'function') {
+            return { ok: false, message: 'Notes module unavailable.' };
+          }
+          const trashed = await window.M2028Notes.deleteNote(p);
+          if (!trashed) return { ok: false, message: 'Note not found.' };
+          return { ok: true, message: `Moved note "${trashed.title || 'Untitled'}" to trash.` };
+        }
+
+        case 'take_medicine': {
+          if (!window.M2028Meds) return { ok: false, message: 'Medicines module unavailable.' };
+          const res = window.M2028Meds.take({
+            ...p,
+            date: p.date ? (resolveActionDate(p.date) || undefined) : undefined,
+          });
+          if (!res) return { ok: false, message: `Medicine dose "${p.name || 'today'}" not found.` };
+          return { ok: true, message: `${res.taken ? 'Marked' : 'Unmarked'} "${res.name}" (${res.time}).` };
+        }
+        case 'add_medicine': {
+          if (!window.M2028Meds) return { ok: false, message: 'Medicines module unavailable.' };
+          const added = window.M2028Meds.add({
+            ...p,
+            until: p.until ? (resolveActionDate(p.until) || undefined) : undefined,
+          });
+          if (!added) return { ok: false, message: 'Could not add medicine.' };
+          return { ok: true, message: `Added medicine "${added.name}".` };
+        }
+        case 'restock_medicine': {
+          if (!window.M2028Meds) return { ok: false, message: 'Medicines module unavailable.' };
+          const med = window.M2028Meds.restock(p);
+          if (!med) return { ok: false, message: `Medicine "${p.name}" not found.` };
+          return { ok: true, message: `Restocked "${med.name}" (stock ${med.stock}).` };
+        }
+        case 'delete_medicine': {
+          if (!window.M2028Meds) return { ok: false, message: 'Medicines module unavailable.' };
+          const removed = window.M2028Meds.remove(p);
+          if (!removed) return { ok: false, message: `Medicine "${p.name}" not found.` };
+          return { ok: true, message: `Removed medicine "${removed.name}".` };
+        }
+
+        case 'set_course_status': {
+          const courses = typeof getAiCourses === 'function' ? getAiCourses() : getAppStoreGo('aic', []);
+          const course = matchByQuery(courses, { id: p.id, query: p.title }, 't');
+          if (!course) return { ok: false, message: `Course "${p.title || p.id}" not found.` };
+          if (typeof setAi === 'function') {
+            setAi(course.id, p.status);
+          } else {
+            const st = getAppStoreGo('as', {});
+            st[course.id] = p.status;
+            setAppStoreVal('as', st);
+          }
+          return { ok: true, message: `Set "${course.t}" to ${p.status}.` };
+        }
+        case 'toggle_book_chapter': {
+          const builtIn = (typeof BOOKS !== 'undefined' && BOOKS) ? Object.values(BOOKS).flat() : [];
+          const custom = getAppStoreGo('customBooks', []);
+          const allBooks = builtIn.concat(Array.isArray(custom) ? custom : []);
+          const book = matchByQuery(allBooks, { id: p.bookId, query: p.bookTitle }, 't');
+          if (!book) return { ok: false, message: `Book "${p.bookTitle || p.bookId}" not found.` };
+
+          const us = getAppStoreGo('us', {});
+          const stRaw = us[book.id] || 'p';
+          const revInfo = typeof getRevState === 'function' ? getRevState(stRaw) : { rev: 0, reading: false, done: false };
+          if (p.chapter === undefined || p.chapter === null || p.chapter === '') {
+            if (typeof setBook === 'function') {
+              const targetSt = p.done === false ? 'p' : (revInfo.done ? 'done' : (revInfo.reading ? 'done' : 'r'));
+              setBook(book.id, targetSt);
+            } else {
+              us[book.id] = p.done ? 'done' : 'r';
+              setAppStoreVal('us', us);
+              try { if (typeof renderUpsc === 'function') renderUpsc(); } catch { /* noop */ }
+            }
+            return { ok: true, message: `Updated UPSC book "${book.t || book.title}".` };
+          }
+
+          const chapters = Array.isArray(book.chs) ? book.chs : [];
+          if (!chapters.length) return { ok: false, message: 'That book has no chapter list.' };
+          let idx = -1;
+          if (typeof p.chapter === 'number') {
+            idx = p.chapter - 1;
+          } else {
+            const q = String(p.chapter).trim().toLowerCase();
+            const numMatch = q.match(/\d+/);
+            idx = chapters.findIndex((c) => String(c).toLowerCase().includes(q));
+            if (idx < 0 && numMatch) idx = Number(numMatch[0]) - 1;
+          }
+          if (idx < 0 || idx >= chapters.length) return { ok: false, message: `Chapter "${p.chapter}" not found in "${book.t}".` };
+          const r = revInfo.rev > 0 ? revInfo.rev : 1;
+          const chKey = book.id + '_r' + r;
+          const chMap = getAppStoreGo('ch_' + chKey, {});
+          const current = Boolean(chMap[idx]);
+          const desired = p.done === undefined ? !current : Boolean(p.done);
+          if (current !== desired) {
+            if (typeof togCh === 'function') {
+              togCh(book.id, chKey, idx, chapters.length);
+            } else {
+              chMap[idx] = desired;
+              setAppStoreVal('ch_' + chKey, chMap);
+              try { if (typeof renderUpsc === 'function') renderUpsc(); } catch { /* noop */ }
+            }
+          }
+          return { ok: true, message: `${desired ? 'Checked' : 'Unchecked'} "${chapters[idx]}".` };
+        }
+        case 'update_project': {
+          const list = typeof getMyProj === 'function' ? [...getMyProj()] : [...getAppStoreGo('myProj', [])];
+          let proj = matchByQuery(list, { query: p.name }, 'name');
+          if (!proj) {
+            if (!p.createIfMissing) return { ok: false, message: `Project "${p.name}" not found.` };
+            proj = {
+              id: 'p' + Date.now(),
+              name: p.name,
+              desc: p.desc || '',
+              tech: p.tech || '',
+              start: safeTodayKey(),
+              target: resolveActionDate(p.target) || '',
+              status: p.status || 'Planned',
+              diff: p.diff || 'Medium',
+              logs: [],
+            };
+            list.push(proj);
+          } else {
+            if (p.status) proj.status = p.status;
+            if (p.desc) proj.desc = p.desc;
+            if (p.tech) proj.tech = p.tech;
+            if (p.target) proj.target = resolveActionDate(p.target) || proj.target;
+            if (p.diff) proj.diff = p.diff;
+          }
+          if (p.log) {
+            proj.logs = Array.isArray(proj.logs) ? proj.logs : [];
+            proj.logs.push({ date: safeTodayKey(), text: p.log });
+          }
+          if (typeof saveMyProj === 'function') saveMyProj(list);
+          else setAppStoreVal('myProj', list);
+          try { if (typeof renderMyProj === 'function') renderMyProj(); } catch { /* noop */ }
+          try { if (typeof renderDash === 'function') renderDash(); } catch { /* noop */ }
+          return { ok: true, message: `Updated project "${proj.name}".` };
+        }
+        case 'add_schedule_row': {
+          const baseDef = typeof DEF_S !== 'undefined' ? DEF_S : {};
+          const scheds = { ...getAppStoreGo('scheds', baseDef) };
+          if (!Array.isArray(scheds[p.day])) {
+            scheds[p.day] = JSON.parse(JSON.stringify(baseDef[p.day] || []));
+          } else {
+            scheds[p.day] = [...scheds[p.day]];
+          }
+          scheds[p.day].push({ t: p.time, s: p.subject, tag: p.tag || '' });
+          setAppStoreVal('scheds', scheds);
+          try { if (typeof showSched === 'function') showSched(p.day); } catch { /* noop */ }
+          return { ok: true, message: `Added ${p.time} (${p.subject}) to ${p.day.toUpperCase()} timetable.` };
+        }
+        case 'log_body_fat': {
+          const bfLog = [...getAppStoreGo('bfLog', [])];
+          bfLog.push({ date: resolveActionDate(p.date) || safeTodayKey(), val: String(p.value) });
+          setAppStoreVal('bfLog', bfLog);
+          try { if (typeof renderBody === 'function') renderBody(); } catch { /* noop */ }
+          try { if (typeof renderDash === 'function') renderDash(); } catch { /* noop */ }
+          return { ok: true, message: `Logged body fat ${p.value}%.` };
+        }
+        case 'log_body_measurement': {
+          const ml = [...getAppStoreGo('ml', [])];
+          ml.push({
+            date: resolveActionDate(p.date) || safeTodayKey(),
+            w: p.waist !== undefined ? String(p.waist) : '',
+            n: p.neck !== undefined ? String(p.neck) : '',
+            wt: p.weight !== undefined ? String(p.weight) : '',
+          });
+          setAppStoreVal('ml', ml);
+          try { if (typeof renderBody === 'function') renderBody(); } catch { /* noop */ }
+          try { if (typeof renderDash === 'function') renderDash(); } catch { /* noop */ }
+          return { ok: true, message: 'Logged body measurement.' };
+        }
+        case 'log_period_day': {
+          if (!window.M2028Period) return { ok: false, message: 'Period tracker unavailable.' };
+          window.M2028Period.log({
+            ...p,
+            date: p.date ? (resolveActionDate(p.date) || undefined) : undefined,
+          });
+          return { ok: true, message: 'Updated period tracker.' };
+        }
+
+        case 'add_blocked_site': {
+          if (!window.M2028Block) return { ok: false, message: 'Block Sites module unavailable.' };
+          const res = window.M2028Block.addBlock(p.domain);
+          if (!res || !res.ok) {
+            const msg = res && res.reason === 'no_extension'
+              ? 'Install the M2028 browser extension on this device to update Block Sites.'
+              : ((res && res.reason) || 'Could not block site.');
+            return { ok: false, message: msg };
+          }
+          return { ok: true, message: `Added ${res.target} to Block Sites.` };
+        }
+        case 'set_site_limit': {
+          if (!window.M2028Block) return { ok: false, message: 'Block Sites module unavailable.' };
+          const res = window.M2028Block.addLimit(p.domain, p.minutes);
+          if (!res || !res.ok) {
+            const msg = res && res.reason === 'no_extension'
+              ? 'Install the M2028 browser extension on this device to set site limits.'
+              : res && res.reason === 'locked_raise'
+                ? 'Commitment lock is active; wait for cooldown before raising that limit.'
+                : ((res && res.reason) || 'Could not set site limit.');
+            return { ok: false, message: msg };
+          }
+          return { ok: true, message: `Set ${res.target} limit to ${res.minutes}m/day.` };
+        }
+        case 'set_theme': {
+          setAppStoreVal('theme', p.theme);
+          if (typeof paintTheme === 'function') paintTheme(p.theme);
+          return { ok: true, message: `Switched theme to ${p.theme}.` };
+        }
+        case 'open_tab': {
+          if (p.tab === 'tasks' || p.tab === 'habits') {
+            if (typeof gotoTab === 'function') gotoTab(p.tab);
+          } else if (typeof showV === 'function') {
+            showV(p.tab);
+          }
+          if (window.innerWidth <= 680 && dom && dom.panel && !dom.panel.hidden) {
+            closePanel();
+          }
+          return { ok: true, message: `Opened ${p.tab}.` };
+        }
+        default:
+          return { ok: false, message: `Unsupported action "${type}".` };
+      }
+    } catch (error) {
+      return { ok: false, message: (error && error.message) || `Action "${type}" failed.` };
+    }
+  }
+
+  function renderMessageActions(node, message) {
+    if (!node || !node.actionBox) return;
+    const items = Array.isArray(message && message.actionItems) ? message.actionItems : [];
+    if (!items.length) {
+      node.actionBox.hidden = true;
+      node.actionBox.replaceChildren();
+      return;
+    }
+
+    node.actionBox.hidden = false;
+    node.actionBox.replaceChildren(...items.map((item) => {
+      const cls = item.status === 'done'
+        ? 'tv-act-done'
+        : item.status === 'error'
+          ? 'tv-act-err'
+          : item.status === 'confirm'
+            ? 'tv-act-confirm'
+            : item.status === 'cancelled'
+              ? 'tv-act-muted'
+              : 'tv-act-pending';
+      const badgeText = item.status === 'done'
+        ? 'Done'
+        : item.status === 'error'
+          ? 'Failed'
+          : item.status === 'confirm'
+            ? 'Confirm'
+            : item.status === 'cancelled'
+              ? 'Cancelled'
+              : 'Running';
+
+      const row = el('div', { class: 'tv-act-item ' + cls },
+        el('span', { class: 'tv-act-badge', text: badgeText }),
+        el('span', { class: 'tv-act-text', text: item.detail || item.action.label || item.action.type })
+      );
+
+      if (item.status === 'confirm') {
+        const confirmBtn = el('button', {
+          type: 'button',
+          class: 'tv-mini tv-mini-ok',
+          text: 'Confirm',
+          onclick: async () => {
+            confirmBtn.disabled = true;
+            cancelBtn.disabled = true;
+            item.status = 'pending';
+            renderMessageActions(node, message);
+            const result = await executeM2028Action(item.action);
+            item.status = result.ok ? 'done' : 'error';
+            item.detail = result.message || item.action.label;
+            renderMessageActions(node, message);
+            scrollToBottom();
+          },
+        });
+        const cancelBtn = el('button', {
+          type: 'button',
+          class: 'tv-mini',
+          text: 'Cancel',
+          onclick: () => {
+            item.status = 'cancelled';
+            item.detail = item.action.label;
+            renderMessageActions(node, message);
+          },
+        });
+        row.append(el('div', { class: 'tv-act-btns' }, confirmBtn, cancelBtn));
+      }
+
+      return row;
+    }));
+  }
+
+  async function runTurnActions(rawActions, assistant, node) {
+    if (!Array.isArray(rawActions) || !rawActions.length || !assistant) return;
+    assistant.actionItems = rawActions.map((action) => ({
+      action,
+      status: action.requiresConfirmation ? 'confirm' : 'pending',
+      detail: action.label || action.type,
+    }));
+    renderMessageActions(node, assistant);
+    scrollToBottom();
+
+    for (const item of assistant.actionItems) {
+      if (item.status !== 'pending') continue;
+      const res = await executeM2028Action(item.action);
+      item.status = res.ok ? 'done' : 'error';
+      item.detail = res.message || item.action.label;
+      renderMessageActions(node, assistant);
+    }
+    scrollToBottom();
   }
   function buildUI() {
     const fab = el('button', {
@@ -2214,6 +3098,14 @@
       return;
     }
 
+    if (type === 'actions') {
+      if (Array.isArray(data.actions) && data.actions.length) {
+        removeTyping(node);
+        assistant.actionsPromise = runTurnActions(data.actions, assistant, node);
+      }
+      return;
+    }
+
     if (type === 'done') {
       if (data.messageId) assistant.id = data.messageId;
       return;
@@ -2302,6 +3194,10 @@
 
       await consumeStream(response.body, assistant, node, runGeneration, controller);
       if (runGeneration !== generation) return;
+      if (assistant.actionsPromise) {
+        await assistant.actionsPromise;
+        if (runGeneration !== generation) return;
+      }
 
       finalizeAssistant(assistant, node);
     } catch (error) {
@@ -2526,6 +3422,10 @@
     updateQuick();
     updateEnabledUI();
 
+    window.M2028Actions = {
+      execute: executeM2028Action,
+    };
+
     window.M2028Assistant = {
       version: VERSION,
       open: openPanel,
@@ -2537,6 +3437,7 @@
       addressName,
       polishReply,
       renderMarkdown,
+      executeAction: executeM2028Action,
       state,
       setEnabled,
       warmup,

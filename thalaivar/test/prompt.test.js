@@ -136,3 +136,11 @@ test('system prompt forbids Markdown headings and asterisks and includes notes, 
   assert.match(prompt, /System Diagram/);
   assert.match(prompt, /github\.com/);
 });
+
+test('system prompt documents allowlisted M2028 action protocol safely', () => {
+  const prompt = buildSystemPrompt({ personalityPath, context: { today: '2026-12-02' } });
+  assert.match(prompt, /<thalaivar_actions>/);
+  assert.match(prompt, /start_pomodoro/);
+  assert.match(prompt, /create_savings_goal/);
+  assert.match(prompt, /tick_habit/);
+});

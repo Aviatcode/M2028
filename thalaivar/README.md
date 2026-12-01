@@ -1,14 +1,14 @@
 # THALAIVAR
 
-THALAIVAR is a local-first AI companion for M2028. It runs on your own machine, talks to your own Ollama model, and gives M2028 a chat panel that can see the tasks, habits, focus sessions, courses, projects and roadmap you choose to share.
+THALAIVAR is a local-first AI companion for M2028. It runs on your own machine, talks to your own Ollama model, and gives M2028 a chat panel that can read your full app snapshot and actively operate timers, habits, tasks, checklists, savings goals, notes, medicines, study trackers, theme, and navigation when asked.
 
-It is deliberately boring in the right places: no cloud account, no telemetry, no automatic actions, no secrets in the browser.
+It is deliberately boring in the right places: no cloud account, no telemetry, strict allowlisted app actions with confirmation before destructive deletes, and no secrets in the browser.
 
 ## What is in this folder
 
 | Path | Purpose |
 |---|---|
-| `server/` | Zero-dependency Node backend: HTTP API, SSE streaming, SQLite storage, memory, tools, security |
+| `server/` | Zero-dependency Node backend: HTTP API, SSE streaming, SQLite storage, memory, tools, `actions.js` validator, security |
 | `prompts/thalaivar.md` | The personality and behaviour prompt |
 | `scripts/build-model.js` | Builds the Ollama model from the prompt |
 | `test/` | Node test suite for memory, prompt safety and the HTTP server |

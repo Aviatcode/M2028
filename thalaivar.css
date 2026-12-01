@@ -1366,3 +1366,79 @@ body.pink .tv-msg.tv-error .tv-msg-body {
     transition: none;
   }
 }
+
+.tv-act-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.tv-act-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--b2, rgba(255, 255, 255, 0.12));
+  background: var(--s2, rgba(255, 255, 255, 0.04));
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.tv-act-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  background: var(--s3, rgba(255, 255, 255, 0.09));
+  color: var(--tx, #e6e8f2);
+}
+
+.tv-act-done .tv-act-badge {
+  background: rgba(79, 216, 160, 0.16);
+  color: var(--ai, #4fd8a0);
+}
+
+.tv-act-err .tv-act-badge {
+  background: rgba(232, 96, 96, 0.18);
+  color: var(--rd, #e86060);
+}
+
+.tv-act-confirm .tv-act-badge {
+  background: rgba(232, 150, 90, 0.18);
+  color: var(--bd, #e8965a);
+}
+
+.tv-act-text {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--tx, #e6e8f2);
+  word-break: break-word;
+}
+
+.tv-act-muted .tv-act-text {
+  opacity: 0.65;
+}
+
+.tv-act-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.tv-mini-ok {
+  background: rgba(79, 216, 160, 0.16);
+  border-color: rgba(79, 216, 160, 0.4);
+  color: var(--ai, #4fd8a0);
+}
+
+.tv-mini-ok:hover {
+  background: rgba(79, 216, 160, 0.26);
+}

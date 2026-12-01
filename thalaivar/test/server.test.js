@@ -113,8 +113,9 @@ function makeConfig(dbPath) {
 async function startTestServer(overrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thalaivar-server-'));
   const db = openDatabase(path.join(dir, 'test.db'));
-  const provider = new FakeProvider();
-  const config = Object.assign(makeConfig(path.join(dir, 'test.db')), overrides);
+  const { provider: customProvider, ...configOverrides } = overrides || {};
+  const provider = customProvider || new FakeProvider();
+  const config = Object.assign(makeConfig(path.join(dir, 'test.db')), configOverrides);
   const server = createServer({ config, db, provider });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -675,5 +676,99 @@ test('server startup purges expired conversations older than configured retentio
     await new Promise((resolve) => server.close(resolve));
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('actions parser validates allowlisted M2028 actions, flags confirmations, and strips tags from streams', async () => {
+  const {
+    extractActions,
+    stripActionTags,
+    isReadOnlyQuery,
+    createActionStreamFilter,
+  } = require('../server/actions');
+
+  assert.equal(isReadOnlyQuery('Summarise my progress today'), true);
+  assert.equal(isReadOnlyQuery('What am I neglecting?'), true);
+  assert.equal(isReadOnlyQuery('Can you tick Workout?'), false);
+  assert.equal(isReadOnlyQuery('Start 45m Polity pomodoro'), false);
+
+  const repaired = extractActions(
+    'Done.\n<thalaivar_actions>[{"type":"create_list","params":{"title":"Packing","items":["Charger","Passport"]}], {"type":"tick_habit","params":{"label":"Read The Hindu","done":true}}]</thalaivar_actions>'
+  );
+  assert.equal(repaired.actions.length, 2);
+  assert.equal(repaired.actions[0].type, 'create_list');
+  assert.equal(repaired.actions[1].type, 'tick_habit');
+
+  const sample = 'Starting your Polity focus session now.\n'
+    + '<thalaivar_actions>[{"type":"start_pomodoro","params":{"minutes":45,"subject":"Polity"}},'
+    + '{"type":"create_savings_goal","params":{"name":"Laptop","target":120000,"saved":25000}},'
+    + '{"type":"delete_task","params":{"text":"Old task"}},'
+    + '{"type":"evil_shell","params":{"cmd":"whoami"}}]</thalaivar_actions>';
+
+  const extracted = extractActions(sample);
+  assert.equal(extracted.cleanedText, 'Starting your Polity focus session now.');
+  assert.equal(extracted.actions.length, 3);
+  assert.equal(extracted.actions[0].type, 'start_pomodoro');
+  assert.equal(extracted.actions[0].requiresConfirmation, false);
+  assert.deepEqual(extracted.actions[0].params, { minutes: 45, subject: 'Polity' });
+  assert.equal(extracted.actions[1].type, 'create_savings_goal');
+  assert.equal(extracted.actions[2].type, 'delete_task');
+  assert.equal(extracted.actions[2].requiresConfirmation, true);
+
+  assert.equal(stripActionTags('Hi <thalaivar_actions>[{"type":"tick_habit"'), 'Hi');
+
+  const filter = createActionStreamFilter();
+  let streamed = '';
+  for (const ch of ('5 < 10. Done! ' + '<thalaivar_actions>[{"type":"pause_pomodoro"}]</thalaivar_actions>')) {
+    streamed += filter.push(ch);
+  }
+  streamed += filter.flush();
+  assert.equal(streamed, '5 < 10. Done! ');
+
+  class ActionFakeProvider extends FakeProvider {
+    async chat({ onToken }) {
+      const text = 'Done, boss.\n<thalaivar_actions>[{"type":"start_pomodoro","params":{"minutes":30,"subject":"History"}},{"type":"delete_habit","params":{"label":"Film"}}]</thalaivar_actions>';
+      for (const ch of text) await onToken(ch);
+      return { content: text };
+    }
+  }
+
+  const ctx = await startTestServer({ provider: new ActionFakeProvider() });
+  try {
+    const res = await api(ctx.base, '/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message: 'Start 30m History pomodoro and remove Film habit' }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.text();
+    const events = [];
+    for (const block of body.split('\n\n')) {
+      const evLine = block.split('\n').find((l) => l.startsWith('event: '));
+      const dataLine = block.split('\n').find((l) => l.startsWith('data: '));
+      if (evLine && dataLine) {
+        events.push({ event: evLine.slice(7).trim(), data: JSON.parse(dataLine.slice(6)) });
+      }
+    }
+
+    const tokenText = events.filter((e) => e.event === 'token').map((e) => e.data.text).join('');
+    assert.equal(tokenText.trim(), 'Done, boss.');
+    assert.ok(!tokenText.includes('<thalaivar_actions'));
+
+    const actionEvtIdx = events.findIndex((e) => e.event === 'actions');
+    const doneEvtIdx = events.findIndex((e) => e.event === 'done');
+    assert.ok(actionEvtIdx >= 0 && actionEvtIdx < doneEvtIdx);
+    const actionsPayload = events[actionEvtIdx].data.actions;
+    assert.equal(actionsPayload.length, 2);
+    assert.equal(actionsPayload[0].type, 'start_pomodoro');
+    assert.equal(actionsPayload[0].requiresConfirmation, false);
+    assert.equal(actionsPayload[1].type, 'delete_habit');
+    assert.equal(actionsPayload[1].requiresConfirmation, true);
+
+    const convRes = await api(ctx.base, '/api/conversations/' + events[doneEvtIdx].data.conversationId);
+    const convJson = await convRes.json();
+    const assistantMsg = convJson.messages.find((m) => m.role === 'assistant');
+    assert.equal(assistantMsg.content, 'Done, boss.');
+  } finally {
+    await ctx.close();
   }
 });

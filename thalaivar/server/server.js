@@ -18,11 +18,14 @@ const {
 } = require('./memory');
 const { buildSystemPrompt } = require('./prompt');
 const { listTools, executeTool } = require('./tools');
+const { extractActions, stripActionTags, isReadOnlyQuery, createActionStreamFilter } = require('./actions');
 
 const STATIC_FILES = new Set([
   'index.html',
   'thalaivar.js',
   'thalaivar.css',
+  'notes.js',
+  'notes.css',
   'sw.js',
   'app.webmanifest',
   'manifest.json',
@@ -245,7 +248,7 @@ function setCors(req, res, config) {
 }
 
 function polishAssistantReply(text) {
-  const raw = String(text || '').replace(/\r\n/g, '\n');
+  const raw = stripActionTags(String(text || '').replace(/\r\n/g, '\n'));
   const blocks = [];
   let working = raw.replace(/```[\s\S]*?```/g, (match) => {
     const token = `\u0000CODE${blocks.length}\u0000`;
@@ -509,6 +512,8 @@ function createServer({ config, db, provider }) {
     if (heartbeat.unref) heartbeat.unref();
 
     let full = '';
+    const actionFilter = createActionStreamFilter();
+    let streamedVisibleChars = 0;
     try {
       await provider.chat({
         messages,
@@ -517,7 +522,11 @@ function createServer({ config, db, provider }) {
         onToken: async (delta) => {
           if (closed || res.writableEnded) return;
           full += delta;
-          writeEvent(res, 'token', { text: delta });
+          const visible = actionFilter.push(delta);
+          if (visible) {
+            streamedVisibleChars += visible.length;
+            writeEvent(res, 'token', { text: visible });
+          }
         },
       });
 
@@ -526,17 +535,44 @@ function createServer({ config, db, provider }) {
         return;
       }
 
-      const cleaned = polishAssistantReply(full);
+      const trailingVisible = actionFilter.flush();
+      if (trailingVisible) {
+        streamedVisibleChars += trailingVisible.length;
+        writeEvent(res, 'token', { text: trailingVisible });
+      }
+
+      const extracted = extractActions(full);
+      const actions = isReadOnlyQuery(message) ? [] : extracted.actions;
+      let cleaned = polishAssistantReply(extracted.cleanedText);
+      if (!cleaned && actions.length) {
+        cleaned = `Done. ${actions.map((action) => action.label).join('. ')}.`;
+        if (!streamedVisibleChars) {
+          writeEvent(res, 'token', { text: cleaned });
+        }
+      }
+
       const saved = db.addMessage({
         conversationId: conversation.id,
         role: 'assistant',
         content: cleaned,
       });
+      if (actions.length) {
+        db.logAudit('chat.actions', {
+          conversationId: conversation.id,
+          count: actions.length,
+          types: actions.map((action) => action.type),
+        });
+        writeEvent(res, 'actions', {
+          messageId: saved.id,
+          actions,
+        });
+      }
       db.logAudit('chat.complete', {
         conversationId: conversation.id,
         model: selectedModel,
         chars: full.length,
         memories: memories.length,
+        actions: actions.length,
       });
       writeEvent(res, 'done', {
         conversationId: conversation.id,

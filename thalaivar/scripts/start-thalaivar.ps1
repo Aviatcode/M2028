@@ -223,6 +223,27 @@ function Test-TrackedTunnelAlive {
   return $true
 }
 
+function Invoke-HiddenPowerShell([string]$ScriptFile, [switch]$Wait) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = 'powershell.exe'
+  $psi.Arguments = "-NonInteractive -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptFile`""
+  $psi.WorkingDirectory = $backendDir
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+  if ($Wait) {
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $null = $proc.StandardOutput.ReadToEnd()
+    $null = $proc.StandardError.ReadToEnd()
+    $proc.WaitForExit()
+    return $proc.ExitCode
+  }
+  $proc = [System.Diagnostics.Process]::Start($psi)
+  return $proc.Id
+}
+
 function Ensure-Tunnel([switch]$Sync, [switch]$SkipRemoteCheck) {
   $tunnelScript = Join-Path $scriptDir 'start-tunnel.ps1'
   if (-not (Test-Path -LiteralPath $tunnelScript)) { return $true }
@@ -238,16 +259,16 @@ function Ensure-Tunnel([switch]$Sync, [switch]$SkipRemoteCheck) {
   if ($Sync) {
     Write-Log 'Healing THALAIVAR tunnel.'
     try {
-      & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tunnelScript | Out-Null
-      return ($LASTEXITCODE -eq 0)
+      $code = Invoke-HiddenPowerShell -ScriptFile $tunnelScript -Wait
+      return ($code -eq 0)
     } catch {
       Write-Log ("Tunnel sync failed: {0}" -f $_.Exception.Message)
       return $false
     }
   } else {
     Write-Log 'Launching tunnel.'
-    $tunnelProcess = Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$tunnelScript`"" -WindowStyle Hidden -PassThru
-    Write-Log ("Tunnel launcher PID: {0}" -f $tunnelProcess.Id)
+    $launcherPid = Invoke-HiddenPowerShell -ScriptFile $tunnelScript
+    Write-Log ("Tunnel launcher PID: {0}" -f $launcherPid)
     return $true
   }
 }

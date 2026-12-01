@@ -131,6 +131,7 @@ test('system prompt forbids Markdown headings and asterisks and includes notes, 
     },
   });
   assert.match(prompt, /never output #, ##, ###, ####/i);
+  assert.match(prompt, /English like Rajnikanth the actor from south India/i);
   assert.match(prompt, /Physics notes/);
   assert.match(prompt, /System Diagram/);
   assert.match(prompt, /github\.com/);

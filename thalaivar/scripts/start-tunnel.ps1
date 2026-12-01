@@ -109,6 +109,30 @@ function Select-LogPair {
   return @{ Out = $outLog; Err = $errLog }
 }
 
+function Invoke-HiddenGit([string]$GitPath, [string[]]$GitArgs) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $GitPath
+  $escapedArgs = foreach ($arg in $GitArgs) {
+    if ($arg -match '[\s"]') { '"' + ($arg -replace '"', '\"') + '"' } else { $arg }
+  }
+  $psi.Arguments = ($escapedArgs -join ' ')
+  $psi.WorkingDirectory = $repoRoot
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.EnvironmentVariables['GIT_TERMINAL_PROMPT'] = '0'
+  $proc = [System.Diagnostics.Process]::Start($psi)
+  $stdout = $proc.StandardOutput.ReadToEnd()
+  $stderr = $proc.StandardError.ReadToEnd()
+  $proc.WaitForExit()
+  return @{
+    ExitCode = $proc.ExitCode
+    Output = (($stdout + "`n" + $stderr).Trim())
+  }
+}
+
 function Publish-Url([string]$Url) {
   $git = Get-Command git -ErrorAction SilentlyContinue
   if (-not $git) {
@@ -121,30 +145,32 @@ function Publish-Url([string]$Url) {
     updated = (Get-Date).ToUniversalTime().ToString('o')
   } | ConvertTo-Json -Compress
   Set-Content -LiteralPath $jsonPath -Value $payload -Encoding ASCII -NoNewline
-  $hash = (& $git.Source -C $repoRoot hash-object -w $jsonPath 2>&1 | Out-String).Trim()
-  if ($LASTEXITCODE -ne 0 -or -not $hash) { throw ("git hash-object failed: {0}" -f $hash) }
+  $hashRes = Invoke-HiddenGit $git.Source @('-C', $repoRoot, 'hash-object', '-w', $jsonPath)
+  $hash = $hashRes.Output
+  if ($hashRes.ExitCode -ne 0 -or -not $hash) { throw ("git hash-object failed: {0}" -f $hash) }
 
   $indexFile = Join-Path $dataDir ('tunnel-{0}.index' -f [guid]::NewGuid().ToString('N'))
   $previousIndex = $env:GIT_INDEX_FILE
   try {
     $env:GIT_INDEX_FILE = $indexFile
-    $read = (& $git.Source -C $repoRoot read-tree --empty 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) { throw ("git read-tree failed: {0}" -f $read) }
-    $add = (& $git.Source -C $repoRoot update-index --add --cacheinfo 100644 $hash thalaivar-tunnel.json 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) { throw ("git update-index failed: {0}" -f $add) }
-    $tree = (& $git.Source -C $repoRoot write-tree 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or -not $tree) { throw ("git write-tree failed: {0}" -f $tree) }
+    $readRes = Invoke-HiddenGit $git.Source @('-C', $repoRoot, 'read-tree', '--empty')
+    if ($readRes.ExitCode -ne 0) { throw ("git read-tree failed: {0}" -f $readRes.Output) }
+    $addRes = Invoke-HiddenGit $git.Source @('-C', $repoRoot, 'update-index', '--add', '--cacheinfo', '100644', $hash, 'thalaivar-tunnel.json')
+    if ($addRes.ExitCode -ne 0) { throw ("git update-index failed: {0}" -f $addRes.Output) }
+    $treeRes = Invoke-HiddenGit $git.Source @('-C', $repoRoot, 'write-tree')
+    $tree = $treeRes.Output
+    if ($treeRes.ExitCode -ne 0 -or -not $tree) { throw ("git write-tree failed: {0}" -f $tree) }
   } finally {
     if ($null -eq $previousIndex) { Remove-Item Env:GIT_INDEX_FILE -ErrorAction SilentlyContinue }
     else { $env:GIT_INDEX_FILE = $previousIndex }
     Remove-Item -LiteralPath $indexFile -Force -ErrorAction SilentlyContinue
   }
 
-  $commit = (& $git.Source -C $repoRoot -c 'user.name=THALAIVAR' -c 'user.email=thalaivar@localhost' commit-tree $tree -m 'Update THALAIVAR tunnel address' 2>&1 | Out-String).Trim()
-  if ($LASTEXITCODE -ne 0 -or -not $commit) { throw ("git commit-tree failed: {0}" -f $commit) }
-  $env:GIT_TERMINAL_PROMPT = '0'
-  $push = (& $git.Source -C $repoRoot push --force --quiet origin ("{0}:refs/heads/{1}" -f $commit, $tunnelBranch) 2>&1 | Out-String).Trim()
-  if ($LASTEXITCODE -ne 0) { throw ("git push failed: {0}" -f $push) }
+  $commitRes = Invoke-HiddenGit $git.Source @('-C', $repoRoot, '-c', 'user.name=THALAIVAR', '-c', 'user.email=thalaivar@localhost', 'commit-tree', $tree, '-m', 'Update THALAIVAR tunnel address')
+  $commit = $commitRes.Output
+  if ($commitRes.ExitCode -ne 0 -or -not $commit) { throw ("git commit-tree failed: {0}" -f $commit) }
+  $pushRes = Invoke-HiddenGit $git.Source @('-C', $repoRoot, 'push', '--force', '--quiet', 'origin', ("{0}:refs/heads/{1}" -f $commit, $tunnelBranch))
+  if ($pushRes.ExitCode -ne 0) { throw ("git push failed: {0}" -f $pushRes.Output) }
   Set-Content -LiteralPath $publishedFile -Value $Url -Encoding ASCII
   Write-Log 'Tunnel address published.'
 }

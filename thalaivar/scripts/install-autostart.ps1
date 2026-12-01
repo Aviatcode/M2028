@@ -55,7 +55,11 @@ $shortcut.Save()
 Write-Output "Installed autostart shortcut: $shortcutPath"
 
 try {
-  $action = New-ScheduledTaskAction -Execute $powershell -Argument "-NonInteractive -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$startScript`" -Watch" -WorkingDirectory (Split-Path -Parent $PSScriptRoot)
+  if ($wscript -and (Test-Path -LiteralPath $hiddenVbs)) {
+    $action = New-ScheduledTaskAction -Execute $wscript.Source -Argument "`"$hiddenVbs`" /wait" -WorkingDirectory (Split-Path -Parent $PSScriptRoot)
+  } else {
+    $action = New-ScheduledTaskAction -Execute $powershell -Argument "-NonInteractive -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$startScript`" -Watch" -WorkingDirectory (Split-Path -Parent $PSScriptRoot)
+  }
   $logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
   $keepAliveTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
   $triggers = @($logonTrigger, $keepAliveTrigger)

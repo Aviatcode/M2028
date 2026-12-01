@@ -129,8 +129,12 @@ try {
   }
   if ($processes) {
     Write-Log 'Stopping stale cloudflared process.'
-    $processes | Stop-Process -Force
-    Start-Sleep -Seconds 2
+    try {
+      $processes | Stop-Process -Force -ErrorAction Stop
+      Start-Sleep -Seconds 2
+    } catch {
+      Write-Log ("Could not stop stale cloudflared process: {0}" -f $_.Exception.Message)
+    }
   }
 
   $outLog = Join-Path $dataDir 'cloudflared.out.log'

@@ -121,6 +121,16 @@ try {
   } catch {
     Write-Log ("Warmup failed: {0}" -f $_.Exception.Message)
   }
+
+  $tunnelScript = Join-Path $scriptDir 'start-tunnel.ps1'
+  if (Test-Path -LiteralPath $tunnelScript) {
+    Write-Log 'Launching tunnel.'
+    $tunnelProcess = Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$tunnelScript`"" -WindowStyle Hidden -PassThru
+    Write-Log ("Tunnel launcher PID: {0}" -f $tunnelProcess.Id)
+  } else {
+    Write-Log 'Tunnel script not found.'
+  }
+  Write-Log 'Autostart complete.'
   exit 0
 } catch {
   Write-Log ("Autostart error: {0}" -f $_.Exception.Message)

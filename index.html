@@ -958,6 +958,10 @@ html[data-navpos="right"] .sdbar{right:0;border-left:1px solid var(--b)}
 <button type="button" class="btn b-gh set-btn" id="stickerBtn" onclick="toggleStickers()">🌸 Stickers</button>
 </div></div>
 <button class="btn b-gh" style="width:100%;margin-bottom:14px" onclick="window.__back&&delete window.__back.dashCfgMo;closeMo('dashCfgMo');toggleReorderMode()">🧩 Rearrange Widgets</button>
+<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--b);margin-bottom:9px">
+<span style="font-size:13px;color:var(--tx)">THALAIVAR</span>
+<button type="button" class="m2sw" id="cfgThalaivarSwitch" role="switch" aria-checked="true" aria-label="Turn THALAIVAR off" onclick="toggleThalaivarCfg()"><span class="m2k"></span></button>
+</div>
 <div style="font-size:11px;color:var(--m2);margin-bottom:9px">Toggle built-in widgets on/off</div>
 <div id="dashCfgList"></div>
 <div style="margin-top:12px;font-size:11px;color:var(--m2);padding-top:10px;border-top:1px solid var(--b)">Your custom widgets:</div>
@@ -14752,5 +14756,15 @@ html body.journal:not(.x):not(.xx):not(.xxx) .dr-drop{border-color:var(--jpen)}
 })();
 </script>
 <script src="thalaivar.js" defer></script>
+<script id="m2028-thalaivar-cfg">
+(function(){
+ function isOn(){try{return localStorage.getItem("thalaivar_enabled")!=="0"}catch(e){return true}}
+ function paint(){var b=document.getElementById("cfgThalaivarSwitch");if(!b)return;var on=isOn();b.classList.toggle("on",on);b.setAttribute("aria-checked",on?"true":"false");b.setAttribute("aria-label",on?"Turn THALAIVAR off":"Turn THALAIVAR on")}
+ function set(on){var api=window.M2028Assistant;if(api&&typeof api.setEnabled==="function")api.setEnabled(on);else try{localStorage.setItem("thalaivar_enabled",on?"1":"0")}catch(e){}paint()}
+ window.toggleThalaivarCfg=function(){set(!isOn())};
+ window.addEventListener("m2028-thalaivar-enabled",paint);
+ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",paint,{once:true});else paint();
+})();
+</script>
 </body>
 </html>

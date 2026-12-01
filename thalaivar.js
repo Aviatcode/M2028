@@ -8,6 +8,8 @@
   if (window.M2028Assistant) return;
 
   const VERSION = '1.0.0';
+  const TUNNEL_BRANCH = 'tunnel-address';
+  const TUNNEL_FILE = 'thalaivar-tunnel.json';
   const LS = {
     endpoint: 'thalaivar_endpoint',
     token: 'thalaivar_token',
@@ -97,10 +99,85 @@
     return `${year}-${month}-${day}`;
   }
 
+  function cleanName(value) {
+    return String(value || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  }
+
+  function accountName() {
+    try {
+      const user = typeof _user !== 'undefined' ? _user : null;
+      if (!user) return '';
+      const metadata = user.user_metadata && typeof user.user_metadata === 'object'
+        ? user.user_metadata
+        : {};
+      const candidates = [
+        metadata.full_name,
+        metadata.name,
+        metadata.display_name,
+        metadata.preferred_name,
+        metadata.user_name,
+        metadata.given_name,
+      ];
+      for (const candidate of candidates) {
+        const name = cleanName(candidate);
+        if (name) return name;
+      }
+      const email = cleanName(user.email);
+      if (!email) return '';
+      const local = email.split('@')[0].split('+')[0];
+      const words = local.split(/[._\-\s]+/).filter(Boolean);
+      if (!words.length) return '';
+      return cleanName(words
+        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+        .join(' '));
+    } catch {
+      return '';
+    }
+  }
+
+  function addressName() {
+    return accountName() || 'Thalaivar';
+  }
+
   function defaultEndpoint() {
     const local = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
     if (local && location.port === '8787') return location.origin;
     return 'http://127.0.0.1:8787';
+  }
+
+  function tunnelDiscoveryUrl() {
+    if (!/\.github\.io$/i.test(location.hostname)) return '';
+    const owner = location.hostname.split('.')[0];
+    const repo = location.pathname.split('/').filter(Boolean)[0];
+    if (!owner || !repo) return '';
+    return `https://raw.githubusercontent.com/${owner}/${repo}/${TUNNEL_BRANCH}/${TUNNEL_FILE}`;
+  }
+
+  function isTemporaryTunnel(value) {
+    try {
+      return /\.trycloudflare\.com$/i.test(new URL(value).hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  async function discoverEndpoint() {
+    const discovery = tunnelDiscoveryUrl();
+    if (!discovery) return;
+    const stored = normalizeEndpoint(lsGet(LS.endpoint));
+    if (stored && !isTemporaryTunnel(stored)) return;
+    try {
+      const response = await fetch(discovery + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!response.ok) return;
+      const data = await response.json();
+      const discovered = normalizeEndpoint(data && data.url);
+      if (!discovered || !isTemporaryTunnel(discovered) || discovered === stored) return;
+      state.endpoint = discovered;
+      lsSet(LS.endpoint, discovered);
+      if (dom && dom.endpoint) dom.endpoint.value = discovered;
+    } catch {
+      return;
+    }
   }
 
   function normalizeEndpoint(value) {
@@ -302,13 +379,15 @@
       return token;
     });
 
-    working = working.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    working = working.replace(/\*{2,}/g, '');
+    working = working
+      .replace(/^\s{0,3}#{1,6}\s*/gm, '')
+      .replace(/^\s{0,3}(?:\*{3,}|-{3,}|_{3,})\s*$/gm, '');
     working = working.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
     working = working.replace(
       /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
       '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
     );
-    working = working.replace(/^###\s+(.+)$/gm, '<h4>$1</h4>');
 
     const lines = working.split('\n');
     const out = [];
@@ -404,7 +483,7 @@
     dom.messages.replaceChildren(
       el('div', { class: 'tv-empty' },
         el('span', { class: 'tv-orb tv-orb-lg' }),
-        el('h3', { text: 'At your service, sir.' }),
+        el('h3', { text: `At your service, ${addressName()}.` }),
         el('p', { text: 'Ask about your tasks, focus, or what to do next. THALAIVAR can see only the M2028 data you choose to share.' })
       )
     );
@@ -638,9 +717,6 @@
     memoryButton.dataset.view = 'memory';
     const settingsButton = iconButton('settings', 'Settings', () => showView('settings'));
     settingsButton.dataset.view = 'settings';
-    const powerButton = iconButton('power', 'Turn AI off', toggleEnabled);
-    powerButton.id = 'tvPower';
-    powerButton.classList.add('tv-power');
 
     const header = el('header', { class: 'tv-head' },
       el('span', { class: 'tv-orb' }),
@@ -656,7 +732,6 @@
         historyButton,
         memoryButton,
         settingsButton,
-        powerButton,
         iconButton('close', 'Close THALAIVAR', closePanel)
       )
     );
@@ -710,7 +785,7 @@
           id: 'tvMemoryInput',
           rows: '2',
           maxlength: '1000',
-          placeholder: 'Something to remember, sir…',
+          placeholder: 'Something to remember?',
           'aria-label': 'New memory',
         }),
         el('div', { class: 'tv-row' },
@@ -728,10 +803,6 @@
     const settingsView = el('section', { class: 'tv-view', id: 'tvSettingsView', hidden: true },
       el('div', { class: 'tv-viewhead' }, el('h3', { text: 'Connection' })),
       el('form', { class: 'tv-settings-form', id: 'tvSettingsForm' },
-        el('label', { class: 'tv-check' },
-          el('input', { id: 'tvEnabled', type: 'checkbox' }),
-          el('span', { text: 'Turn THALAIVAR on or off' })
-        ),
         field('Server address', el('input', {
           id: 'tvEndpoint',
           type: 'url',
@@ -784,8 +855,6 @@
       fab,
       fabLabel: fab.querySelector('.tv-fab-label'),
       panel,
-      power: panel.querySelector('#tvPower'),
-      enabled: panel.querySelector('#tvEnabled'),
       offNotice: panel.querySelector('#tvOffNotice'),
       offOn: panel.querySelector('#tvOffOn'),
       status: panel.querySelector('#tvStatus'),
@@ -842,9 +911,7 @@
     dom.testBtn.addEventListener('click', testConnection);
     dom.settingsForm.addEventListener('submit', saveSettings);
     dom.memoryForm.addEventListener('submit', saveMemory);
-    dom.power.addEventListener('click', toggleEnabled);
     dom.offOn.addEventListener('click', () => setEnabled(true));
-    dom.enabled.addEventListener('change', () => setEnabled(dom.enabled.checked));
 
     panel.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') closePanel();
@@ -872,12 +939,8 @@
     dom.fab.classList.toggle('tv-off', !on);
     if (dom.fabLabel) dom.fabLabel.textContent = on ? 'THALAIVAR' : 'AI OFF';
     dom.fab.setAttribute('aria-label', on ? 'Open THALAIVAR assistant' : 'Open THALAIVAR (AI is off)');
-    dom.power.classList.toggle('on', on);
-    dom.power.setAttribute('aria-label', on ? 'Turn AI off' : 'Turn AI on');
-    dom.power.title = on ? 'Turn AI off' : 'Turn AI on';
     dom.offNotice.hidden = on;
     dom.form.hidden = !on;
-    dom.enabled.checked = on;
     if (!on) {
       abortStream();
       state.streaming = false;
@@ -911,10 +974,7 @@
     } else {
       toast('THALAIVAR is off.');
     }
-  }
-
-  function toggleEnabled() {
-    setEnabled(!state.enabled);
+    window.dispatchEvent(new CustomEvent('m2028-thalaivar-enabled', { detail: { enabled: next } }));
   }
 
   async function warmup() {
@@ -1052,7 +1112,6 @@
     dom.endpoint.value = state.endpoint;
     dom.token.value = state.token;
     dom.rememberToken.checked = Boolean(lsGet(LS.token));
-    dom.enabled.checked = state.enabled;
     dom.shareContext.checked = state.shareContext;
     setSettingsStatus('');
     loadModels();
@@ -1356,6 +1415,8 @@
         conversationId: state.conversationId || undefined,
         model: state.model || undefined,
       };
+      const name = accountName();
+      if (name) body.user = { name };
       if (state.shareContext) {
         try { body.context = collectContext(); } catch { /* optional */ }
       }
@@ -1546,13 +1607,14 @@
     state.conversationId = lsGet(LS.conversation) || null;
   }
 
-  function init() {
+  async function init() {
     loadSettingsState();
     buildUI();
     updatePrivacy();
     renderEmpty();
     updateQuick();
     updateEnabledUI();
+    await discoverEndpoint();
     if (state.enabled) {
       checkHealth();
       warmup();
@@ -1564,6 +1626,9 @@
       close: closePanel,
       send: sendMessage,
       collectContext,
+      accountName,
+      addressName,
+      renderMarkdown,
       state,
       setEnabled,
       warmup,

@@ -283,7 +283,7 @@ function createServer({ config, db, provider }) {
     const chatLimit = rateLimit(`chat:${clientKey(req)}`, config.chatLimitPerMin);
     if (!chatLimit.ok) {
       res.setHeader('Retry-After', String(chatLimit.retryAfter));
-      throw httpError(429, 'Too many chat requests. Wait a moment, sir.', 'rate_limited');
+      throw httpError(429, 'Too many chat requests. Please wait a moment.', 'rate_limited');
     }
 
     const body = await readJson(req, config.maxBodyBytes);
@@ -338,6 +338,9 @@ function createServer({ config, db, provider }) {
     const context = body.context && typeof body.context === 'object' && !Array.isArray(body.context)
       ? body.context
       : null;
+    const user = body.user && typeof body.user === 'object' && !Array.isArray(body.user)
+      ? body.user
+      : null;
 
     let memories = [];
     if (config.memoryLimit > 0) {
@@ -362,6 +365,7 @@ function createServer({ config, db, provider }) {
       context,
       memories,
       explicitMemory,
+      user,
     });
 
     const messages = [{ role: 'system', content: systemPrompt }, ...history];
@@ -498,7 +502,7 @@ function createServer({ config, db, provider }) {
     const globalLimit = rateLimit(`api:${clientKey(req)}`, config.rateLimitPerMin);
     if (!globalLimit.ok) {
       res.setHeader('Retry-After', String(globalLimit.retryAfter));
-      throw httpError(429, 'Too many requests. Slow down, sir.', 'rate_limited');
+      throw httpError(429, 'Too many requests. Please slow down.', 'rate_limited');
     }
 
     if (req.method === 'GET' && pathname === '/api/health') {
@@ -531,7 +535,7 @@ function createServer({ config, db, provider }) {
       const warmLimit = rateLimit(`warmup:${clientKey(req)}`, 6);
       if (!warmLimit.ok) {
         res.setHeader('Retry-After', String(warmLimit.retryAfter));
-        throw httpError(429, 'Too many warmup requests. Wait a moment, sir.', 'rate_limited');
+        throw httpError(429, 'Too many warmup requests. Please wait a moment.', 'rate_limited');
       }
       const body = await readJson(req, config.maxBodyBytes);
       const requested = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : undefined;

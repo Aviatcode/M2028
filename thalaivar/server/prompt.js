@@ -81,7 +81,7 @@ function formatMemories(memories) {
   return `<memories>\n${lines.join('\n')}\n</memories>`;
 }
 
-function buildSystemPrompt({ personalityPath, context, memories, explicitMemory }) {
+function buildSystemPrompt({ personalityPath, context, memories, explicitMemory, user }) {
   const personality = loadPersonality(personalityPath).trim();
   const parts = [personality];
 
@@ -90,6 +90,16 @@ function buildSystemPrompt({ personalityPath, context, memories, explicitMemory 
     : new Date().toISOString().slice(0, 10);
 
   parts.push(`\n\n## Runtime context\n\nToday's date: ${today}.`);
+
+  const userName = escapeForPrompt(user && user.name, 80);
+  if (userName) {
+    parts.push(
+      `\n\nSigned-in account name: ${userName}. Address the user by this name naturally, ` +
+      'not in every sentence. Never call the user "sir".'
+    );
+  } else {
+    parts.push('\n\nNo account name is available. Address the user as "Thalaivar" naturally. Never call the user "sir".');
+  }
 
   const contextBlock = formatContext(context);
   if (contextBlock) {

@@ -61,7 +61,7 @@ Then open `http://127.0.0.1:8787/`. The backend serves the M2028 app and the API
 
 You can also open the GitHub Pages app and set the backend URL to `http://127.0.0.1:8787` in THALAIVAR settings.
 
-The power button in the THALAIVAR header turns the AI on or off. When it is off, the panel shows an off notice, hides the composer, and sends no chat or model requests; the preference is remembered per device.
+The THALAIVAR switch in Customize turns the AI on or off. When it is off, the panel shows an off notice, hides the composer, and sends no chat or model requests; the preference is remembered per device.
 
 ### Auto-start when the laptop is on
 
@@ -76,8 +76,9 @@ At each sign-in the hidden `scripts/start-thalaivar.ps1` runs:
 1. Starts `ollama serve` if the Ollama API is not already up.
 2. Starts the THALAIVAR backend if `/api/health` is not already healthy.
 3. Calls `POST /api/warmup` so `thalaivar:latest` is loaded into memory for 30 minutes.
+4. Starts the free Cloudflare quick tunnel and publishes its current URL to the `tunnel-address` branch, so the GitHub Pages app can find it automatically.
 
-It reads `thalaivar/.env` for the port, model and API token, and writes logs to `thalaivar/data/autostart.log`. No administrator rights are needed. To remove it:
+It reads `thalaivar/.env` for the port, model and API token, and writes logs to `thalaivar/data/autostart.log` and `thalaivar/data/tunnel.log`. No administrator rights are needed. To remove it:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-autostart.ps1 -Uninstall
@@ -85,7 +86,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-autostart.
 
 THALAIVAR only works while this laptop is powered on and you are signed in; the model runs locally, so it cannot answer when the machine is asleep or off.
 
-The header on/off choice is stored per browser. It stops chat and model requests from that browser but does not remove the Windows shortcut; run the uninstall command above if you want the backend to stop starting at sign-in.
+The Customize on/off choice is stored per browser. It stops chat and model requests from that browser but does not remove the Windows shortcut; run the uninstall command above if you want the backend to stop starting at sign-in.
 
 ### Build or rebuild the model
 

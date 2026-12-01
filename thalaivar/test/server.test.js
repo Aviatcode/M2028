@@ -53,7 +53,7 @@ class FakeProvider {
 
   async chat({ messages, onToken }) {
     this.lastMessages = messages;
-    const text = 'At your service, sir.';
+    const text = 'At your service.';
     for (const character of text) {
       await onToken(character);
     }
@@ -211,6 +211,7 @@ test('streaming chat persists a conversation and sends SSE events', async () => 
       method: 'POST',
       body: JSON.stringify({
         message: 'What should I do next?',
+        user: { name: 'Avikshit' },
         context: { today: '2026-11-27', tasks: { pending: [{ text: 'Revise chapter 4' }] } },
       }),
     });
@@ -232,11 +233,12 @@ test('streaming chat persists a conversation and sends SSE events', async () => 
       .filter((event) => event && event.text)
       .map((event) => event.text)
       .join('');
-    assert.equal(streamed, 'At your service, sir.');
+    assert.equal(streamed, 'At your service.');
 
     const system = ctx.provider.lastMessages[0];
     assert.equal(system.role, 'system');
     assert.match(system.content, /THALAIVAR/);
+    assert.match(system.content, /Signed-in account name: Avikshit/);
     assert.match(system.content, /Revise chapter 4/);
     assert.match(system.content, /untrusted data/i);
 
@@ -250,7 +252,7 @@ test('streaming chat persists a conversation and sends SSE events', async () => 
     assert.equal(conversation.messages.length, 2);
     assert.equal(conversation.messages[0].role, 'user');
     assert.equal(conversation.messages[1].role, 'assistant');
-    assert.equal(conversation.messages[1].content, 'At your service, sir.');
+    assert.equal(conversation.messages[1].content, 'At your service.');
   } finally {
     await ctx.close();
   }

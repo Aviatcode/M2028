@@ -119,22 +119,22 @@ function loadConfig() {
 
   const supabaseUrl = urlEnv('SUPABASE_URL', '');
   const supabaseAnonKey = strEnv('SUPABASE_ANON_KEY', '');
-  const allowedEmails = new Set(
-    strEnv('THALAIVAR_ALLOWED_EMAILS', '')
-      .split(',')
-      .map((email) => email.trim().toLowerCase())
-      .filter(Boolean)
-  );
+  const rawEmails = strEnv('THALAIVAR_ALLOWED_EMAILS', '')
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+  const allowAnyAccount = rawEmails.includes('*');
+  const allowedEmails = new Set(rawEmails.filter((email) => email !== '*'));
   for (const email of allowedEmails) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new Error(`THALAIVAR_ALLOWED_EMAILS contains an invalid email: ${email}`);
     }
   }
-  if (allowedEmails.size > 0 && (!supabaseUrl || !supabaseAnonKey)) {
+  if ((allowAnyAccount || allowedEmails.size > 0) && (!supabaseUrl || !supabaseAnonKey)) {
     throw new Error('SUPABASE_URL and SUPABASE_ANON_KEY are required when THALAIVAR_ALLOWED_EMAILS is set.');
   }
-  const supabase = supabaseUrl && supabaseAnonKey && allowedEmails.size
-    ? { url: supabaseUrl, anonKey: supabaseAnonKey, allowedEmails }
+  const supabase = supabaseUrl && supabaseAnonKey && (allowAnyAccount || allowedEmails.size)
+    ? { url: supabaseUrl, anonKey: supabaseAnonKey, allowedEmails, allowAnyAccount }
     : null;
 
   const openaiBaseUrl = urlEnv('OPENAI_BASE_URL', '');

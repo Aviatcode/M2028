@@ -219,6 +219,12 @@ test('Supabase verifier accepts only allowed account emails, caches checks, and 
     const wrongEmail = await api(ctx.base, '/api/health', { token: 'stranger-token' });
     assert.equal(wrongEmail.status, 401);
 
+    // Wildcard allowAnyAccount accepts any verified Supabase account on this project.
+    ctx.server.thalaivar.config.supabase.allowAnyAccount = true;
+    const anySignedIn = await api(ctx.base, '/api/health', { token: 'stranger-token' });
+    assert.equal(anySignedIn.status, 200);
+    ctx.server.thalaivar.config.supabase.allowAnyAccount = false;
+
     const rejected = await api(ctx.base, '/api/health', { token: 'other-token' });
     assert.equal(rejected.status, 401);
 
@@ -244,6 +250,11 @@ test('loadConfig validates Supabase allowlist configuration', () => {
     process.env.THALAIVAR_ALLOWED_EMAILS = 'Owner@Example.com, second@example.com';
     const loaded = loadConfig();
     assert.deepEqual([...loaded.supabase.allowedEmails], ['owner@example.com', 'second@example.com']);
+    assert.equal(loaded.supabase.allowAnyAccount, false);
+
+    process.env.THALAIVAR_ALLOWED_EMAILS = '*';
+    const loadedWildcard = loadConfig();
+    assert.equal(loadedWildcard.supabase.allowAnyAccount, true);
 
     process.env.THALAIVAR_ALLOWED_EMAILS = 'not-an-email';
     assert.throws(() => loadConfig(), /invalid email/i);

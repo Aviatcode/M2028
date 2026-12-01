@@ -146,9 +146,12 @@ function jwtExpiryMs(token) {
 async function verifySupabaseUser(token, config, cache = new Map()) {
   const supabase = config.supabase;
   if (!supabase || !token || token.length > 8192) return null;
+  const allowUser = (email) => Boolean(
+    supabase.allowAnyAccount || (email && supabase.allowedEmails && supabase.allowedEmails.has(email))
+  );
   const key = crypto.createHash('sha256').update(`${supabase.url}\0${token}`).digest('hex');
   const cached = cache.get(key);
-  if (cached && cached.expiresAt > Date.now() && supabase.allowedEmails.has(cached.user.email)) {
+  if (cached && cached.expiresAt > Date.now() && allowUser(cached.user.email)) {
     return cached.user;
   }
 
@@ -165,7 +168,7 @@ async function verifySupabaseUser(token, config, cache = new Map()) {
     if (!response.ok) return null;
     const user = await response.json();
     const email = String(user && user.email || '').trim().toLowerCase();
-    if (!email || !supabase.allowedEmails.has(email)) return null;
+    if (!user || !user.id || !allowUser(email)) return null;
     const record = { id: user.id || '', email };
     const now = Date.now();
     const expMs = jwtExpiryMs(token);

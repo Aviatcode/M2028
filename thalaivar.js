@@ -157,13 +157,73 @@
     return null;
   }
 
-  async function accountAccessToken() {
-    const stored = readStoredSession();
+  function isTokenExpired(token, session) {
+    const parts = String(token || '').split('.');
+    if (parts.length === 3) {
+      try {
+        const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        const payload = JSON.parse(atob(b64));
+        if (typeof payload.exp === 'number' && Number.isFinite(payload.exp)) {
+          return payload.exp * 1000 <= Date.now() + 15000;
+        }
+      } catch { /* ignore malformed JWT */ }
+    }
+    if (session && typeof session.expires_at === 'number' && Number.isFinite(session.expires_at)) {
+      return session.expires_at * 1000 <= Date.now() + 15000;
+    }
+    return false;
+  }
+
+  function hasAccountSessionHint() {
+    return Boolean(
+      (typeof _user !== 'undefined' && _user)
+      || readStoredSession()
+      || lsGet('m_hadSession') === 'true'
+    );
+  }
+
+  async function ensureSupaReady(timeoutMs = 3500) {
+    if (typeof supa !== 'undefined' && supa && supa.auth) return true;
     try {
-      if (typeof supa !== 'undefined' && supa && supa.auth && supa.auth.getSession) {
-        const result = await supa.auth.getSession();
-        const token = result && result.data && result.data.session && result.data.session.access_token;
-        if (token) return token;
+      if (typeof loadSupa === 'function') {
+        await Promise.race([
+          Promise.resolve(loadSupa()).catch(() => false),
+          new Promise((resolve) => setTimeout(() => resolve(false), timeoutMs)),
+        ]);
+      }
+    } catch { /* ignore */ }
+    return Boolean(typeof supa !== 'undefined' && supa && supa.auth);
+  }
+
+  async function accountAccessToken(options = {}) {
+    const forceRefresh = Boolean(options && options.forceRefresh);
+    const stored = readStoredSession();
+    const needSupa = forceRefresh || (
+      hasAccountSessionHint() && (!stored || !stored.access_token || isTokenExpired(stored.access_token, stored))
+    );
+    if (needSupa) {
+      await ensureSupaReady(3500);
+    }
+    try {
+      if (typeof supa !== 'undefined' && supa && supa.auth) {
+        if (forceRefresh && typeof supa.auth.refreshSession === 'function') {
+          const refreshed = await supa.auth.refreshSession().catch(() => null);
+          const freshToken = refreshed && refreshed.data && refreshed.data.session && refreshed.data.session.access_token;
+          if (freshToken) return freshToken;
+        }
+        if (typeof supa.auth.getSession === 'function') {
+          const result = await supa.auth.getSession();
+          const session = result && result.data && result.data.session;
+          const token = session && session.access_token;
+          if (token) {
+            if (isTokenExpired(token, session) && session.refresh_token && typeof supa.auth.refreshSession === 'function') {
+              const refreshed = await supa.auth.refreshSession().catch(() => null);
+              const freshToken = refreshed && refreshed.data && refreshed.data.session && refreshed.data.session.access_token;
+              if (freshToken) return freshToken;
+            }
+            return token;
+          }
+        }
       }
     } catch { /* fall back to the saved session */ }
     if (stored && stored.access_token && !stored.refresh_token) {
@@ -295,10 +355,20 @@
     const accountToken = await accountAccessToken();
     const primaryToken = accountToken || state.token;
     const baseHeaders = options.headers || {};
-    const response = await fetch(url, {
+    let response = await fetch(url, {
       ...options,
       headers: await authHeaders(baseHeaders, primaryToken),
     });
+    if (response.status === 401 && hasAccountSessionHint()) {
+      const refreshedToken = await accountAccessToken({ forceRefresh: true });
+      if (refreshedToken && refreshedToken !== primaryToken) {
+        lastAccountToken = refreshedToken;
+        response = await fetch(url, {
+          ...options,
+          headers: await authHeaders(baseHeaders, refreshedToken),
+        });
+      }
+    }
     if (response.status === 401 && accountToken && state.token && state.token !== accountToken) {
       return fetch(url, {
         ...options,
@@ -1558,6 +1628,7 @@
     document.body.classList.add('tv-open');
     showView('chat');
     updateEnabledUI();
+    watchAccountAuth(0);
     checkHealth();
     warmup();
     if (state.conversationId && state.messages.length === 0) {
@@ -2172,7 +2243,7 @@
     if (typeof supa !== 'undefined' && supa && supa.auth && typeof supa.auth.onAuthStateChange === 'function') {
       authWatched = true;
       supa.auth.onAuthStateChange((event, session) => {
-        if (event !== 'SIGNED_IN' && event !== 'TOKEN_REFRESHED' && event !== 'SIGNED_OUT') return;
+        if (event !== 'INITIAL_SESSION' && event !== 'SIGNED_IN' && event !== 'TOKEN_REFRESHED' && event !== 'SIGNED_OUT') return;
         const nextToken = (session && session.access_token) || '';
         if (event === 'SIGNED_OUT') {
           syncAfterAccountChange('', false);
@@ -2187,14 +2258,24 @@
       }).catch(() => {});
       return;
     }
+    if (typeof _supaP !== 'undefined' && _supaP && typeof _supaP.then === 'function') {
+      _supaP.then(() => watchAccountAuth(0)).catch(() => {});
+    }
     const delays = [300, 700, 1200, 2000, 3000, 5000];
     if (attempt < delays.length) {
       setTimeout(() => watchAccountAuth(attempt + 1), delays[attempt]);
     }
   }
 
-  function refreshOnResume() {
-    if (!state.enabled || (dom && !dom.panel.hidden && lastHealthOk)) return;
+  async function refreshOnResume() {
+    watchAccountAuth(0);
+    if (!state.enabled) return;
+    const currentToken = await accountAccessToken().catch(() => '');
+    if (currentToken && currentToken !== lastAccountToken) {
+      syncAfterAccountChange(currentToken, !warmedUp);
+      return;
+    }
+    if (dom && !dom.panel.hidden && lastHealthOk) return;
     if (!lastHealthOk || !warmedUp) {
       checkHealth();
       if (!warmedUp) warmup();

@@ -123,7 +123,7 @@ Copy `.env.example` to `thalaivar/.env` and edit it. The server loads that file 
 | `THALAIVAR_API_TOKEN` | empty | Required for any non-loopback bind; optional for signed-in accounts |
 | `SUPABASE_URL` | empty | Supabase project URL for automatic account sign-in |
 | `SUPABASE_ANON_KEY` | empty | Public Supabase anon key; safe in the browser |
-| `THALAIVAR_ALLOWED_EMAILS` | empty | Comma-separated account emails allowed without the access code |
+| `THALAIVAR_ALLOWED_EMAILS` | empty | `*` for any signed-in M2028 account, or comma-separated emails |
 | `THALAIVAR_ALLOWED_ORIGINS` | GitHub Pages + local dev ports | Comma-separated browser origins |
 | `THALAIVAR_SERVE_STATIC` | `1` | Serve the M2028 app from the backend |
 | `THALAIVAR_PROVIDER` | `ollama` | `ollama` or `openai` |

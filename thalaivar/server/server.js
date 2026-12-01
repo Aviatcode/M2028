@@ -130,14 +130,73 @@ function readJson(req, limit) {
   });
 }
 
-function isAuthorized(req, config) {
-  if (!config.apiToken) return true;
+function jwtExpiryMs(token) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3) return 0;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return typeof payload.exp === 'number' && Number.isFinite(payload.exp)
+      ? payload.exp * 1000
+      : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function verifySupabaseUser(token, config, cache = new Map()) {
+  const supabase = config.supabase;
+  if (!supabase || !token || token.length > 8192) return null;
+  const key = crypto.createHash('sha256').update(`${supabase.url}\0${token}`).digest('hex');
+  const cached = cache.get(key);
+  if (cached && cached.expiresAt > Date.now() && supabase.allowedEmails.has(cached.user.email)) {
+    return cached.user;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(`${supabase.url}/auth/v1/user`, {
+      headers: {
+        apikey: supabase.anonKey,
+        Authorization: `Bearer ${token}`,
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+    const user = await response.json();
+    const email = String(user && user.email || '').trim().toLowerCase();
+    if (!email || !supabase.allowedEmails.has(email)) return null;
+    const record = { id: user.id || '', email };
+    const now = Date.now();
+    const expMs = jwtExpiryMs(token);
+    const expiresAt = expMs ? Math.min(now + 10 * 60 * 1000, expMs) : now + 10 * 60 * 1000;
+    if (expiresAt > now) {
+      if (cache.size > 200) cache.clear();
+      cache.set(key, { user: record, expiresAt });
+    }
+    return record;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function isAuthorized(req, config, authCache) {
+  if (!config.apiToken && !config.supabase && !config.verifyUserToken) return true;
   const header = String(req.headers.authorization || '');
   const match = header.match(/^Bearer\s+(.+)$/i);
-  if (!match) return false;
-  const provided = crypto.createHash('sha256').update(match[1]).digest();
-  const expected = crypto.createHash('sha256').update(config.apiToken).digest();
-  return crypto.timingSafeEqual(provided, expected);
+  const token = match ? match[1].trim() : '';
+  if (!token) return false;
+  if (config.apiToken) {
+    const provided = crypto.createHash('sha256').update(token).digest();
+    const expected = crypto.createHash('sha256').update(config.apiToken).digest();
+    if (crypto.timingSafeEqual(provided, expected)) return true;
+  }
+  const verifier = config.verifyUserToken
+    || (config.supabase ? (value) => verifySupabaseUser(value, config, authCache) : null);
+  if (!verifier) return false;
+  return Boolean(await verifier(token));
 }
 
 function clientKey(req) {
@@ -257,6 +316,7 @@ function createServer({ config, db, provider }) {
 
   const rateLimit = createRateLimiter();
   const healthCache = { at: 0, value: null };
+  const authCache = new Map();
 
   async function getHealth() {
     if (healthCache.value && Date.now() - healthCache.at < 8000) {
@@ -494,9 +554,9 @@ function createServer({ config, db, provider }) {
       return;
     }
 
-    if (!isAuthorized(req, config)) {
+    if (!await isAuthorized(req, config, authCache)) {
       res.setHeader('WWW-Authenticate', 'Bearer');
-      throw httpError(401, 'Unauthorized. Set the backend token in THALAIVAR settings.', 'unauthorized');
+      throw httpError(401, 'Unauthorized. Sign in to M2028 or use the THALAIVAR access code.', 'unauthorized');
     }
 
     const globalLimit = rateLimit(`api:${clientKey(req)}`, config.rateLimitPerMin);
@@ -689,6 +749,7 @@ function start() {
     console.log(`Provider: ${config.provider} | Model: ${config.provider === 'openai' ? config.openai.model : config.ollama.model}`);
     console.log(`Database: ${config.dbPath}`);
     console.log(config.apiToken ? 'API token: required' : 'API token: not set (local only)');
+    if (config.supabase) console.log('Supabase sign-in: allowed for configured accounts');
     if (config.serveStatic) console.log(`M2028 app: ${origin}/`);
 
     provider.check().then((health) => {

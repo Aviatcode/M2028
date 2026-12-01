@@ -58,6 +58,8 @@
   let healthTimer = null;
   let generation = 0;
   let warmedUp = false;
+  let authWatched = false;
+  let lastAccountToken = '';
 
   function lsGet(key) {
     try { return localStorage.getItem(key); } catch { return null; }
@@ -139,6 +141,35 @@
     return accountName() || 'Thalaivar';
   }
 
+  function readStoredSession() {
+    try {
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index);
+        if (!key || !key.startsWith('sb-') || !key.endsWith('-auth-token')) continue;
+        const session = JSON.parse(localStorage.getItem(key) || 'null');
+        const current = session && (session.access_token ? session : session.currentSession);
+        if (current && current.access_token) return current;
+      }
+    } catch { /* no saved session */ }
+    return null;
+  }
+
+  async function accountAccessToken() {
+    const stored = readStoredSession();
+    try {
+      if (typeof supa !== 'undefined' && supa && supa.auth && supa.auth.getSession) {
+        const result = await supa.auth.getSession();
+        const token = result && result.data && result.data.session && result.data.session.access_token;
+        if (token) return token;
+      }
+    } catch { /* fall back to the saved session */ }
+    if (stored && stored.access_token && !stored.refresh_token) {
+      return stored.access_token;
+    }
+    const latest = readStoredSession();
+    return latest && latest.access_token ? latest.access_token : '';
+  }
+
   function defaultEndpoint() {
     const local = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
     if (local && location.port === '8787') return location.origin;
@@ -205,21 +236,41 @@
     return error;
   }
 
-  function authHeaders(extra) {
+  async function authHeaders(extra, overrideToken) {
     const headers = Object.assign({}, extra || {});
-    if (state.token) headers.Authorization = 'Bearer ' + state.token;
+    const token = overrideToken !== undefined
+      ? overrideToken
+      : (await accountAccessToken() || state.token);
+    if (token) headers.Authorization = 'Bearer ' + token;
     return headers;
+  }
+
+  async function authFetch(url, options = {}) {
+    const accountToken = await accountAccessToken();
+    const primaryToken = accountToken || state.token;
+    const baseHeaders = options.headers || {};
+    const response = await fetch(url, {
+      ...options,
+      headers: await authHeaders(baseHeaders, primaryToken),
+    });
+    if (response.status === 401 && accountToken && state.token && state.token !== accountToken) {
+      return fetch(url, {
+        ...options,
+        headers: await authHeaders(baseHeaders, state.token),
+      });
+    }
+    return response;
   }
 
   async function apiFetch(path, options = {}) {
     const base = endpoint();
     if (!base) throw makeError('THALAIVAR is not connected on this device yet.', 'no_endpoint');
-    const headers = authHeaders(options.headers || {});
+    const headers = Object.assign({}, options.headers || {});
     if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
 
     let response;
     try {
-      response = await fetch(base + path, {
+      response = await authFetch(base + path, {
         ...options,
         headers,
         cache: 'no-store',
@@ -248,7 +299,7 @@
   function friendlyError(error) {
     if (!error) return 'THALAIVAR had a problem. Please try again.';
     if (error.code === 'unreachable' || error.code === 'no_endpoint') return error.message;
-    if (error.status === 401) return 'This device needs the THALAIVAR access code. Open Settings to connect.';
+    if (error.status === 401) return 'Sign in to M2028 on this device, or use the access code in Settings.';
     if (error.status === 429) return 'THALAIVAR is busy. Please try again in a moment.';
     if (error.code === 'model_missing') return 'THALAIVAR\'s AI is not ready yet. Please try again shortly.';
     if (error.status && error.status < 500) {
@@ -809,10 +860,10 @@
           placeholder: 'https://your-thalaivar-address',
           autocomplete: 'off',
         })),
-        field('Access code', el('input', {
+        field('Access code (optional)', el('input', {
           id: 'tvToken',
           type: 'password',
-          placeholder: 'Paste access code',
+          placeholder: 'Only needed if not signed in',
           autocomplete: 'off',
         })),
         el('label', { class: 'tv-check' },
@@ -834,7 +885,7 @@
         ),
         el('div', { class: 'tv-settings-status', id: 'tvSettingsStatus', role: 'status' })
       ),
-      el('div', { class: 'tv-hint', text: 'Only this device and your THALAIVAR server use the access code. If THALAIVAR is offline, make sure the host device is awake and running, then tap Test connection.' })
+      el('div', { class: 'tv-hint', text: 'Signed-in M2028 accounts connect automatically. The access code is only needed for guests or if you are not signed in. If THALAIVAR is offline, make sure the host device is awake and running, then tap Test connection.' })
     );
 
     const panel = el('div', {
@@ -936,12 +987,14 @@
   function updateEnabledUI() {
     if (!dom) return;
     const on = state.enabled;
-    dom.fab.classList.toggle('tv-off', !on);
-    if (dom.fabLabel) dom.fabLabel.textContent = on ? 'THALAIVAR' : 'AI OFF';
-    dom.fab.setAttribute('aria-label', on ? 'Open THALAIVAR assistant' : 'Open THALAIVAR (AI is off)');
+    dom.fab.classList.remove('tv-off');
+    dom.fab.hidden = !on || !dom.panel.hidden;
+    if (dom.fabLabel) dom.fabLabel.textContent = 'THALAIVAR';
+    dom.fab.setAttribute('aria-label', 'Open THALAIVAR assistant');
     dom.offNotice.hidden = on;
     dom.form.hidden = !on;
     if (!on) {
+      if (!dom.panel.hidden) closePanel();
       abortStream();
       state.streaming = false;
       dom.input.disabled = true;
@@ -953,7 +1006,7 @@
       dom.input.disabled = false;
       dom.send.disabled = state.streaming;
       setStreaming(state.streaming);
-      if (dom.status.classList.contains('tv-status-off')) setStatus('wait', 'Checking…');
+      if (dom.status.classList.contains('tv-status-off')) setStatus('wait', 'Checking...');
     }
   }
 
@@ -1019,17 +1072,13 @@
   }
 
   function openPanel() {
+    if (!state.enabled) return;
     dom.panel.hidden = false;
     dom.fab.hidden = true;
     dom.fab.setAttribute('aria-expanded', 'true');
     document.body.classList.add('tv-open');
     showView('chat');
     updateEnabledUI();
-    if (!state.enabled) {
-      if (!state.messages.length) renderEmpty();
-      setTimeout(() => dom.offOn.focus(), 80);
-      return;
-    }
     checkHealth();
     warmup();
     if (state.conversationId && state.messages.length === 0) {
@@ -1047,7 +1096,7 @@
 
   function closePanel() {
     dom.panel.hidden = true;
-    dom.fab.hidden = false;
+    dom.fab.hidden = !state.enabled;
     dom.fab.setAttribute('aria-expanded', 'false');
     document.body.classList.remove('tv-open');
     if (healthTimer) {
@@ -1064,12 +1113,11 @@
     }
     setStatus('wait', 'Connecting…');
     try {
-      const response = await fetch(base + '/api/health', {
-        headers: authHeaders(),
+      const response = await authFetch(base + '/api/health', {
         cache: 'no-store',
       });
       if (response.status === 401) {
-        setStatus('err', 'Needs access code');
+        setStatus('err', 'Sign in to connect');
         return;
       }
       const data = await response.json().catch(() => null);
@@ -1409,7 +1457,6 @@
     state.abort = controller;
 
     try {
-      const headers = authHeaders({ 'Content-Type': 'application/json' });
       const body = {
         message: text,
         conversationId: state.conversationId || undefined,
@@ -1423,9 +1470,9 @@
 
       let response;
       try {
-        response = await fetch(base + '/api/chat', {
+        response = await authFetch(base + '/api/chat', {
           method: 'POST',
-          headers,
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
           signal: controller.signal,
         });
@@ -1607,6 +1654,43 @@
     state.conversationId = lsGet(LS.conversation) || null;
   }
 
+  function syncAfterAccountChange(nextToken, allowWarmup) {
+    lastAccountToken = nextToken || '';
+    setTimeout(() => {
+      if (dom && !state.messages.length) renderEmpty();
+    }, 50);
+    if (!state.enabled) return;
+    warmedUp = false;
+    checkHealth();
+    if (allowWarmup && lastAccountToken) warmup();
+  }
+
+  function watchAccountAuth(attempt = 0) {
+    if (authWatched) return;
+    if (typeof supa !== 'undefined' && supa && supa.auth && typeof supa.auth.onAuthStateChange === 'function') {
+      authWatched = true;
+      supa.auth.onAuthStateChange((event, session) => {
+        if (event !== 'SIGNED_IN' && event !== 'TOKEN_REFRESHED' && event !== 'SIGNED_OUT') return;
+        const nextToken = (session && session.access_token) || '';
+        if (event === 'SIGNED_OUT') {
+          syncAfterAccountChange('', false);
+        } else if (nextToken && nextToken !== lastAccountToken) {
+          syncAfterAccountChange(nextToken, true);
+        }
+      });
+      accountAccessToken().then((currentToken) => {
+        if (currentToken && currentToken !== lastAccountToken) {
+          syncAfterAccountChange(currentToken, true);
+        }
+      }).catch(() => {});
+      return;
+    }
+    const delays = [300, 700, 1200, 2000, 3000, 5000];
+    if (attempt < delays.length) {
+      setTimeout(() => watchAccountAuth(attempt + 1), delays[attempt]);
+    }
+  }
+
   async function init() {
     loadSettingsState();
     buildUI();
@@ -1615,10 +1699,12 @@
     updateQuick();
     updateEnabledUI();
     await discoverEndpoint();
+    lastAccountToken = await accountAccessToken();
     if (state.enabled) {
       checkHealth();
       warmup();
     }
+    watchAccountAuth();
 
     window.M2028Assistant = {
       version: VERSION,
@@ -1627,6 +1713,7 @@
       send: sendMessage,
       collectContext,
       accountName,
+      accountAccessToken,
       addressName,
       renderMarkdown,
       state,

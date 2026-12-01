@@ -61,7 +61,7 @@ Then open `http://127.0.0.1:8787/`. The backend serves the M2028 app and the API
 
 You can also open the GitHub Pages app and set the backend URL to `http://127.0.0.1:8787` in THALAIVAR settings.
 
-The THALAIVAR switch in Customize turns the AI on or off. When it is off, the panel shows an off notice, hides the composer, and sends no chat or model requests; the preference is remembered per device.
+The THALAIVAR switch in Customize turns the AI on or off. When it is off, the homepage button disappears entirely and no chat or model requests are sent; the preference is remembered per device. Turn it back on from the same Customize switch.
 
 ### Auto-start when the laptop is on
 
@@ -119,7 +119,10 @@ Copy `.env.example` to `thalaivar/.env` and edit it. The server loads that file 
 |---|---|---|
 | `THALAIVAR_HOST` | `127.0.0.1` | Non-loopback bind requires a token |
 | `THALAIVAR_PORT` | `8787` | |
-| `THALAIVAR_API_TOKEN` | empty | Required for any non-loopback bind |
+| `THALAIVAR_API_TOKEN` | empty | Required for any non-loopback bind; optional for signed-in accounts |
+| `SUPABASE_URL` | empty | Supabase project URL for automatic account sign-in |
+| `SUPABASE_ANON_KEY` | empty | Public Supabase anon key; safe in the browser |
+| `THALAIVAR_ALLOWED_EMAILS` | empty | Comma-separated account emails allowed without the access code |
 | `THALAIVAR_ALLOWED_ORIGINS` | GitHub Pages + local dev ports | Comma-separated browser origins |
 | `THALAIVAR_SERVE_STATIC` | `1` | Serve the M2028 app from the backend |
 | `THALAIVAR_PROVIDER` | `ollama` | `ollama` or `openai` |
@@ -148,7 +151,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 ## API
 
-All `/api` routes require `Authorization: Bearer <token>` when `THALAIVAR_API_TOKEN` is set. The browser sends it only to the backend.
+All `/api` routes require `Authorization: Bearer <token>` when authentication is configured. Signed-in M2028 accounts send their Supabase access token automatically; the backend verifies it with Supabase and checks the email against `THALAIVAR_ALLOWED_EMAILS`. Guests or unsigned devices can still use the `THALAIVAR_API_TOKEN` access code from THALAIVAR settings. The browser sends these tokens only to the backend.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -265,11 +268,11 @@ npm run check
 | Symptom | Fix |
 |---|---|
 | `Offline` | Make sure the host device is awake and THALAIVAR is running |
-| `AI off` or the power button is dim | Turn it back on with the header power button; nothing is sent while it is off |
+| THALAIVAR button is missing | Turn it back on with the Customize switch; nothing is sent while it is off |
 | AI does not start after sign-in | Run `scripts/install-autostart.ps1`, then check `data/autostart.log` |
 | `AI is not ready` | Wait for startup, or `ollama pull qwen2.5:3b && npm run build:model` |
 | `AI is starting` | Start Ollama (`ollama serve`) and check `OLLAMA_URL` |
-| `Needs access code` / `401` | Copy `THALAIVAR_API_TOKEN` into THALAIVAR settings |
+| `Sign in to connect` / `401` | Sign in to M2028, add your email to `THALAIVAR_ALLOWED_EMAILS`, or use `THALAIVAR_API_TOKEN` as the access code |
 | CORS `403` | Add the page origin to `THALAIVAR_ALLOWED_ORIGINS` |
 | GitHub Pages cannot reach the backend | Use a tunnel; some browsers block HTTPS-to-HTTP localhost |
 | Old frontend still loads | Bump `VERSION` in `sw.js`, redeploy, reopen twice |
@@ -279,9 +282,9 @@ npm run check
 
 - Conversations, memories and audit entries are stored locally in SQLite.
 - Context sharing is a per-device toggle in THALAIVAR settings.
-- The token is kept in `sessionStorage` unless "Remember this access code" is enabled.
+- Signed-in sessions connect automatically; the manual access code is kept in `sessionStorage` unless "Remember this access code" is enabled.
 - This is a single-user backend. It is not a multi-tenant service.
 - The 3B model is fast and private, but it is not a frontier model. Treat its advice as a draft, not an authority.
 - THALAIVAR cannot act on M2028 or the operating system. It reads the snapshot you share and replies in chat.
 - AI features require the backend and Ollama on this laptop. The rest of M2028 still works offline.
-- THALAIVAR answers only while this laptop is on and you are signed in. The startup shortcut warms the model automatically; the header power button stops all requests when you want it off.
+- THALAIVAR answers only while this laptop is on and you are signed in. The startup shortcut warms the model automatically; the Customize switch hides the assistant and stops all requests when you want it off.

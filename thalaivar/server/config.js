@@ -117,6 +117,26 @@ function loadConfig() {
   const dbPathRaw = strEnv('THALAIVAR_DB_PATH', './data/thalaivar.db');
   const dbPath = path.isAbsolute(dbPathRaw) ? dbPathRaw : path.resolve(ROOT, dbPathRaw);
 
+  const supabaseUrl = urlEnv('SUPABASE_URL', '');
+  const supabaseAnonKey = strEnv('SUPABASE_ANON_KEY', '');
+  const allowedEmails = new Set(
+    strEnv('THALAIVAR_ALLOWED_EMAILS', '')
+      .split(',')
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  for (const email of allowedEmails) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error(`THALAIVAR_ALLOWED_EMAILS contains an invalid email: ${email}`);
+    }
+  }
+  if (allowedEmails.size > 0 && (!supabaseUrl || !supabaseAnonKey)) {
+    throw new Error('SUPABASE_URL and SUPABASE_ANON_KEY are required when THALAIVAR_ALLOWED_EMAILS is set.');
+  }
+  const supabase = supabaseUrl && supabaseAnonKey && allowedEmails.size
+    ? { url: supabaseUrl, anonKey: supabaseAnonKey, allowedEmails }
+    : null;
+
   const openaiBaseUrl = urlEnv('OPENAI_BASE_URL', '');
   const openaiModel = strEnv('OPENAI_MODEL', '');
   if (provider === 'openai') {
@@ -134,6 +154,7 @@ function loadConfig() {
     port,
     isLoopback,
     apiToken,
+    supabase,
     provider,
     serveStatic: boolEnv('THALAIVAR_SERVE_STATIC', true),
     allowedOrigins,

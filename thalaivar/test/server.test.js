@@ -3,10 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 
 const { openDatabase } = require('../server/db');
+const { loadConfig } = require('../server/config');
 const { createServer } = require('../server/server');
 const { ProviderError } = require('../server/errors');
 
@@ -107,11 +109,11 @@ function makeConfig(dbPath) {
   };
 }
 
-async function startTestServer() {
+async function startTestServer(overrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thalaivar-server-'));
   const db = openDatabase(path.join(dir, 'test.db'));
   const provider = new FakeProvider();
-  const config = makeConfig(path.join(dir, 'test.db'));
+  const config = Object.assign(makeConfig(path.join(dir, 'test.db')), overrides);
   const server = createServer({ config, db, provider });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -131,7 +133,8 @@ async function startTestServer() {
 
 async function api(base, pathname, options = {}) {
   const headers = { ...(options.headers || {}) };
-  if (options.auth !== false) headers.Authorization = `Bearer ${TOKEN}`;
+  if (options.token) headers.Authorization = `Bearer ${options.token}`;
+  else if (options.auth !== false) headers.Authorization = `Bearer ${TOKEN}`;
   if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
   return fetch(`${base}${pathname}`, {
     ...options,
@@ -153,6 +156,105 @@ test('health and auth', async () => {
     assert.equal(body.modelAvailable, true);
   } finally {
     await ctx.close();
+  }
+});
+
+test('a signed-in account can connect without the access code', async () => {
+  const ctx = await startTestServer({
+    verifyUserToken: async (token) => (token === 'account-jwt' ? { email: 'owner@example.com' } : null),
+  });
+  try {
+    const accepted = await api(ctx.base, '/api/health', { token: 'account-jwt' });
+    assert.equal(accepted.status, 200);
+
+    const rejected = await api(ctx.base, '/api/health', { token: 'other-jwt' });
+    assert.equal(rejected.status, 401);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('Supabase verifier accepts only allowed account emails, caches checks, and keeps static fallback', async () => {
+  let verifyCalls = 0;
+  const authServer = http.createServer((req, res) => {
+    verifyCalls += 1;
+    if (req.url !== '/auth/v1/user' || req.headers.apikey !== 'anon-key') {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'invalid request' }));
+      return;
+    }
+    if (req.headers.authorization === 'Bearer account-token') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: 'user-1', email: 'Owner@Example.com' }));
+      return;
+    }
+    if (req.headers.authorization === 'Bearer stranger-token') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: 'user-2', email: 'stranger@example.com' }));
+      return;
+    }
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'invalid token' }));
+  });
+  await new Promise((resolve) => authServer.listen(0, '127.0.0.1', resolve));
+  const port = authServer.address().port;
+  const ctx = await startTestServer({
+    apiToken: TOKEN,
+    supabase: {
+      url: `http://127.0.0.1:${port}`,
+      anonKey: 'anon-key',
+      allowedEmails: new Set(['owner@example.com']),
+    },
+  });
+  try {
+    const accepted = await api(ctx.base, '/api/health', { token: 'account-token' });
+    assert.equal(accepted.status, 200);
+    assert.equal(verifyCalls, 1);
+
+    const cached = await api(ctx.base, '/api/health', { token: 'account-token' });
+    assert.equal(cached.status, 200);
+    assert.equal(verifyCalls, 1);
+
+    const wrongEmail = await api(ctx.base, '/api/health', { token: 'stranger-token' });
+    assert.equal(wrongEmail.status, 401);
+
+    const rejected = await api(ctx.base, '/api/health', { token: 'other-token' });
+    assert.equal(rejected.status, 401);
+
+    const fallbackCalls = verifyCalls;
+    const staticFallback = await api(ctx.base, '/api/health', { token: TOKEN });
+    assert.equal(staticFallback.status, 200);
+    assert.equal(verifyCalls, fallbackCalls);
+  } finally {
+    await ctx.close();
+    await new Promise((resolve) => authServer.close(resolve));
+  }
+});
+
+test('loadConfig validates Supabase allowlist configuration', () => {
+  const keys = ['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'THALAIVAR_ALLOWED_EMAILS'];
+  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  try {
+    process.env.SUPABASE_URL = 'https://example.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon-key';
+    process.env.THALAIVAR_ALLOWED_EMAILS = '';
+    assert.equal(loadConfig().supabase, null);
+
+    process.env.THALAIVAR_ALLOWED_EMAILS = 'Owner@Example.com, second@example.com';
+    const loaded = loadConfig();
+    assert.deepEqual([...loaded.supabase.allowedEmails], ['owner@example.com', 'second@example.com']);
+
+    process.env.THALAIVAR_ALLOWED_EMAILS = 'not-an-email';
+    assert.throws(() => loadConfig(), /invalid email/i);
+
+    process.env.THALAIVAR_ALLOWED_EMAILS = 'owner@example.com';
+    process.env.SUPABASE_ANON_KEY = '';
+    assert.throws(() => loadConfig(), /SUPABASE_URL and SUPABASE_ANON_KEY/i);
+  } finally {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
   }
 });
 

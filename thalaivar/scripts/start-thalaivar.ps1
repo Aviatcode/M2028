@@ -15,15 +15,29 @@ $logPath = Join-Path $dataDir 'autostart.log'
 $urlFile = Join-Path $dataDir 'tunnel-url.txt'
 $publishedFile = Join-Path $dataDir 'tunnel-published.txt'
 
-function Write-Log([string]$Message) {
-  if (Test-Path -LiteralPath $logPath) {
-    try {
-      if ((Get-Item -LiteralPath $logPath).Length -gt 262144) {
-        $tail = Get-Content -LiteralPath $logPath -Tail 300
-        Set-Content -LiteralPath $logPath -Value $tail
-      }
-    } catch {}
+function Trim-LogFile([string]$Path, [int]$MaxBytes = 131072, [int]$TailLines = 200) {
+  if (-not (Test-Path -LiteralPath $Path)) { return }
+  try {
+    if ((Get-Item -LiteralPath $Path).Length -gt $MaxBytes) {
+      $tail = Get-Content -LiteralPath $Path -Tail $TailLines
+      Set-Content -LiteralPath $Path -Value $tail
+    }
+  } catch {}
+}
+
+function Prune-DataLogs {
+  Trim-LogFile -Path $logPath -MaxBytes 131072 -TailLines 200
+  Trim-LogFile -Path (Join-Path $dataDir 'tunnel.log') -MaxBytes 131072 -TailLines 200
+  $cutoff = (Get-Date).AddHours(-2)
+  foreach ($pattern in @('backend-*.log', 'ollama-*.log', 'cloudflared-*.log')) {
+    Get-ChildItem -LiteralPath $dataDir -Filter $pattern -ErrorAction SilentlyContinue |
+      Where-Object { $_.LastWriteTime -lt $cutoff } |
+      ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -ErrorAction Stop } catch {} }
   }
+}
+
+function Write-Log([string]$Message) {
+  Trim-LogFile -Path $logPath -MaxBytes 131072 -TailLines 200
   $line = '[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
   Add-Content -LiteralPath $logPath -Value $line
 }
@@ -81,7 +95,11 @@ function Select-StreamLogs([string]$Prefix) {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $outLog = Join-Path $dataDir ("{0}-{1}.out.log" -f $Prefix, $stamp)
     $errLog = Join-Path $dataDir ("{0}-{1}.err.log" -f $Prefix, $stamp)
+  } else {
+    Trim-LogFile -Path $outLog -MaxBytes 262144 -TailLines 200
+    Trim-LogFile -Path $errLog -MaxBytes 262144 -TailLines 200
   }
+  Prune-DataLogs
   return @{ Out = $outLog; Err = $errLog }
 }
 
@@ -177,15 +195,17 @@ function Invoke-Warmup {
   }
 }
 
-function Ensure-Tunnel([switch]$Sync) {
+function Ensure-Tunnel([switch]$Sync, [switch]$SkipRemoteCheck) {
   $tunnelScript = Join-Path $scriptDir 'start-tunnel.ps1'
   if (-not (Test-Path -LiteralPath $tunnelScript)) { return $true }
 
   $existingUrl = Read-Trimmed $urlFile
   $publishedUrl = Read-Trimmed $publishedFile
   $cf = Get-Process -Name cloudflared -ErrorAction SilentlyContinue
-  if ($cf -and $existingUrl -and ($publishedUrl -eq $existingUrl) -and (Test-Tunnel $existingUrl)) {
-    return $true
+  if ($cf -and $existingUrl -and ($publishedUrl -eq $existingUrl)) {
+    if ($SkipRemoteCheck -or (Test-Tunnel $existingUrl)) {
+      return $true
+    }
   }
 
   if ($Sync) {
@@ -239,14 +259,18 @@ if ($Watch) {
 
   try {
     Write-Log 'Starting THALAIVAR watchdog.'
+    Prune-DataLogs
     $nextTunnelAt = [DateTime]::MinValue
+    $nextTunnelProbeAt = [DateTime]::MinValue
+    $nextPruneAt = (Get-Date).AddMinutes(60)
     $tunnelFails = 0
     if (Ensure-Ollama) {
       $backend = Ensure-Backend
       if ($backend.Ok) {
-        Invoke-Warmup
+        if ($backend.Started) { Invoke-Warmup }
         if (Ensure-Tunnel -Sync) {
           $tunnelFails = 0
+          $nextTunnelProbeAt = (Get-Date).AddSeconds(300)
         } else {
           $tunnelFails = 1
           $nextTunnelAt = (Get-Date).AddSeconds(120)
@@ -259,7 +283,7 @@ if ($Watch) {
 
     while ($true) {
       try {
-        $evt = Wait-Event -Timeout 60
+        $evt = Wait-Event -Timeout 120
         $woke = $false
         if ($evt) {
           $events = @(Get-Event -ErrorAction SilentlyContinue)
@@ -276,20 +300,31 @@ if ($Watch) {
             continue
           }
           $nextTunnelAt = [DateTime]::MinValue
+          $nextTunnelProbeAt = [DateTime]::MinValue
           Start-Sleep -Seconds 3
+        }
+        $now = Get-Date
+        if ($now -ge $nextPruneAt) {
+          Prune-DataLogs
+          $nextPruneAt = $now.AddMinutes(60)
         }
         if (Ensure-Ollama) {
           $backend = Ensure-Backend
           if ($backend.Ok) {
             if ($backend.Started) { Invoke-Warmup }
-            if ((Get-Date) -ge $nextTunnelAt) {
-              if (Ensure-Tunnel -Sync) {
+            if ($now -ge $nextTunnelAt) {
+              $probeDue = ($now -ge $nextTunnelProbeAt)
+              if (Ensure-Tunnel -Sync -SkipRemoteCheck:(-not $probeDue)) {
                 $tunnelFails = 0
                 $nextTunnelAt = [DateTime]::MinValue
+                if ($probeDue) {
+                  $nextTunnelProbeAt = $now.AddSeconds(300)
+                }
               } else {
                 $tunnelFails = [Math]::Min(4, $tunnelFails + 1)
                 $delay = [Math]::Min(300, 60 * $tunnelFails)
-                $nextTunnelAt = (Get-Date).AddSeconds($delay)
+                $nextTunnelAt = $now.AddSeconds($delay)
+                $nextTunnelProbeAt = [DateTime]::MinValue
               }
             }
           }
@@ -317,7 +352,7 @@ try {
   if (-not $backend.Ok) { exit 1 }
   Write-Log 'Backend is healthy.'
 
-  Invoke-Warmup
+  if ($backend.Started) { Invoke-Warmup }
   Ensure-Tunnel
   if (-not $Once) {
     Start-WatchdogIfNeeded

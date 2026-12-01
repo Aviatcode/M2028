@@ -77,9 +77,9 @@ At each sign-in the hidden `scripts/start-thalaivar.ps1` watchdog starts and kee
 2. Starts the THALAIVAR backend if `/api/health` is not already healthy.
 3. Calls `POST /api/warmup` so `thalaivar:latest` is loaded into memory for 30 minutes.
 4. Starts the free Cloudflare quick tunnel and publishes its current URL to the `tunnel-address` branch, so the GitHub Pages app can find it automatically.
-5. Continues monitoring in the background and automatically heals Ollama, the backend, or the tunnel after laptop sleep/wake or Wi-Fi reconnects.
+5. Continues monitoring cleanly in the background (120-second local check, 5-minute remote tunnel probe) and automatically heals Ollama, the backend, or the tunnel after laptop sleep/wake or Wi-Fi reconnects without overloading free-tier resources.
 
-It reads `thalaivar/.env` for the port, model and API token, and writes logs to `thalaivar/data/autostart.log` and `thalaivar/data/tunnel.log`. No administrator rights are needed. To remove it:
+It reads `thalaivar/.env` for the port, model and API token, caps `thalaivar/data/autostart.log` and `thalaivar/data/tunnel.log` at 128 KB, and prunes stale rotated logs older than 2 hours. No administrator rights are needed. To remove it:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-autostart.ps1 -Uninstall
@@ -134,7 +134,8 @@ Copy `.env.example` to `thalaivar/.env` and edit it. The server loads that file 
 | `OPENAI_API_KEY` | empty | Server-side only |
 | `OPENAI_MODEL` | empty | Required when provider is `openai` |
 | `OPENAI_EMBED_MODEL` | empty | Optional; keyword retrieval is the fallback |
-| `THALAIVAR_DB_PATH` | `./data/thalaivar.db` | Created automatically |
+| `THALAIVAR_DB_PATH` | `./data/thalaivar.db` | Local SQLite store for chats, memories and audit log |
+| `THALAIVAR_CHAT_RETENTION_DAYS` | `90` | Automatically deletes chats older than this many days |
 | `THALAIVAR_MAX_MESSAGE_CHARS` | `8000` | |
 | `THALAIVAR_HISTORY_LIMIT` | `20` | Messages sent back to the model |
 | `THALAIVAR_MEMORY_LIMIT` | `8` | Memories injected per request; `0` disables |
@@ -189,8 +190,10 @@ curl -N http://127.0.0.1:8787/api/chat \
   -d '{"message":"What am I neglecting?"}'
 ```
 
-## Memory
+## Memory and Storage
 
+- Chat history (`conversations` and `messages`), saved memories, and audit entries are stored in the local SQLite database (`thalaivar/data/thalaivar.db` by default).
+- Chats inactive for more than 90 days (`THALAIVAR_CHAT_RETENTION_DAYS`) are automatically deleted on server startup and every 6 hours while running; SQLite WAL growth is capped at 1 MB and checkpointed, and old audit entries are trimmed.
 - Memories are saved only when you explicitly save them, or when you start a chat message with `remember ...`.
 - New memories are checked against existing ones using normalized text and embedding similarity; near-duplicates are rejected.
 - Retrieval uses embeddings with a keyword fallback.

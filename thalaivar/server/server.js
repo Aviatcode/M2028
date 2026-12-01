@@ -337,6 +337,28 @@ function createServer({ config, db, provider }) {
   const rateLimit = createRateLimiter();
   const healthCache = { at: 0, value: null };
   const authCache = new Map();
+  const maintenanceIntervalMs = 6 * 60 * 60 * 1000;
+
+  function runMaintenance() {
+    const cutoffAt = Date.now();
+    for (const [key, entry] of authCache.entries()) {
+      if (!entry || entry.expiresAt <= cutoffAt) authCache.delete(key);
+    }
+    if (typeof db.pruneExpiredData === 'function') {
+      try {
+        const result = db.pruneExpiredData({ chatRetentionDays: config.chatRetentionDays });
+        if (result && (result.deletedConversations > 0 || result.deletedAudit > 0)) {
+          db.logAudit('maintenance.prune', result);
+        }
+      } catch {
+        // Maintenance runs best-effort without disrupting requests.
+      }
+    }
+  }
+
+  runMaintenance();
+  const maintenanceTimer = setInterval(runMaintenance, maintenanceIntervalMs);
+  maintenanceTimer.unref();
 
   async function getHealth() {
     if (healthCache.value && Date.now() - healthCache.at < 8000) {
@@ -745,6 +767,10 @@ function createServer({ config, db, provider }) {
     if (socket.writable) {
       socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
     }
+  });
+
+  server.on('close', () => {
+    clearInterval(maintenanceTimer);
   });
 
   server.thalaivar = { config, db, provider };

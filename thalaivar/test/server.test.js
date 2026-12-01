@@ -95,6 +95,7 @@ function makeConfig(dbPath) {
     embedTimeoutMs: 5000,
     rateLimitPerMin: 1000,
     chatLimitPerMin: 1000,
+    chatRetentionDays: 90,
     ollama: {
       baseUrl: 'http://127.0.0.1:11434',
       model: 'fake-model',
@@ -579,5 +580,78 @@ test('static M2028 app is served without authentication', async () => {
     await share.text();
   } finally {
     await ctx.close();
+  }
+});
+
+test('pruneExpiredData deletes chats and messages older than 90 days and trims audit entries', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thalaivar-retention-'));
+  const dbPath = path.join(dir, 'test.db');
+  const db = openDatabase(dbPath);
+  try {
+    const nowMs = Date.now();
+    const expired = db.createConversation('Old chat');
+    db.addMessage({ conversationId: expired.id, role: 'user', content: 'Ancient prompt' });
+    db.addMessage({ conversationId: expired.id, role: 'assistant', content: 'Ancient reply' });
+
+    const recent = db.createConversation('Recent chat');
+    db.addMessage({ conversationId: recent.id, role: 'user', content: 'Recent prompt' });
+
+    const cutoffOld = nowMs - 91 * 86_400_000;
+    db.raw.prepare('UPDATE conversations SET updated_at = ?, created_at = ? WHERE id = ?').run(cutoffOld, cutoffOld, expired.id);
+
+    for (let i = 0; i < 65; i += 1) {
+      db.logAudit('test.entry', { i });
+    }
+    const oldestAudit = db.listAudit(100).at(-1);
+    db.raw.prepare('UPDATE audit_log SET created_at = ? WHERE id = ?').run(cutoffOld, oldestAudit.id);
+
+    const summary = db.pruneExpiredData({
+      chatRetentionDays: 90,
+      maxAuditRows: 50,
+      referenceTime: nowMs,
+    });
+
+    assert.equal(summary.deletedConversations, 1);
+    assert.ok(summary.deletedAudit >= 15);
+    assert.equal(db.getConversation(expired.id), null);
+    assert.equal(
+      db.raw.prepare('SELECT COUNT(*) AS count FROM messages WHERE conversation_id = ?').get(expired.id).count,
+      0
+    );
+
+    const kept = db.getConversation(recent.id);
+    assert.ok(kept);
+    assert.equal(db.getMessages(recent.id).length, 1);
+    assert.equal(db.listAudit(100).length, 50);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('server startup purges expired conversations older than configured retention days', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thalaivar-startup-purge-'));
+  const dbPath = path.join(dir, 'test.db');
+  const db = openDatabase(dbPath);
+  const provider = new FakeProvider();
+  const expired = db.createConversation('Expired chat');
+  db.addMessage({ conversationId: expired.id, role: 'user', content: 'Expired message' });
+  const active = db.createConversation('Active chat');
+  db.addMessage({ conversationId: active.id, role: 'user', content: 'Active message' });
+
+  const oldTs = Date.now() - 95 * 86_400_000;
+  db.raw.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(oldTs, expired.id);
+
+  const server = createServer({ config: makeConfig(dbPath), db, provider });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const list = await (await api(base, '/api/conversations')).json();
+    assert.equal(list.conversations.length, 1);
+    assert.equal(list.conversations[0].id, active.id);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

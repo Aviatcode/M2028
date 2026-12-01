@@ -168,6 +168,7 @@ function loadConfig() {
     embedTimeoutMs: intEnv('THALAIVAR_EMBED_TIMEOUT_MS', 20000, 1000, 120000),
     rateLimitPerMin: intEnv('THALAIVAR_RATE_LIMIT_PER_MIN', 60, 1, 1000),
     chatLimitPerMin: intEnv('THALAIVAR_CHAT_LIMIT_PER_MIN', 15, 1, 1000),
+    chatRetentionDays: intEnv('THALAIVAR_CHAT_RETENTION_DAYS', 90, 1, 3650),
     ollama: {
       baseUrl: urlEnv('OLLAMA_URL', 'http://127.0.0.1:11434'),
       model: strEnv('OLLAMA_MODEL', 'thalaivar') || 'thalaivar',

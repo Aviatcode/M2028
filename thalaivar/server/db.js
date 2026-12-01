@@ -24,6 +24,7 @@ function openDatabase(dbPath) {
 
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA journal_size_limit = 1048576;
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 5000;
 
@@ -211,7 +212,44 @@ function openDatabase(dbPath) {
       ).all(limit);
     },
 
+    pruneExpiredData({ chatRetentionDays = 90, auditRetentionDays = chatRetentionDays, maxAuditRows = 500, referenceTime = now() } = {}) {
+      const chatCutoff = referenceTime - Math.max(1, Number(chatRetentionDays) || 90) * 86_400_000;
+      const auditCutoff = referenceTime - Math.max(1, Number(auditRetentionDays) || 90) * 86_400_000;
+      const auditCap = Math.max(50, Number(maxAuditRows) || 500);
+
+      const deletedConversations = db.prepare(
+        'DELETE FROM conversations WHERE updated_at < ?'
+      ).run(chatCutoff).changes;
+
+      const deletedAuditByAge = db.prepare(
+        'DELETE FROM audit_log WHERE created_at < ?'
+      ).run(auditCutoff).changes;
+
+      const deletedAuditByCap = db.prepare(
+        'DELETE FROM audit_log WHERE id NOT IN (SELECT id FROM audit_log ORDER BY id DESC LIMIT ?)'
+      ).run(auditCap).changes;
+
+      try {
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+        if (deletedConversations > 0) {
+          db.exec('VACUUM;');
+        }
+      } catch {
+        // Ignore checkpoint/vacuum errors if another connection holds a lock.
+      }
+
+      return {
+        deletedConversations,
+        deletedAudit: deletedAuditByAge + deletedAuditByCap,
+      };
+    },
+
     close() {
+      try {
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      } catch {
+        // Ignore checkpoint errors during shutdown.
+      }
       try {
         db.close();
       } catch {

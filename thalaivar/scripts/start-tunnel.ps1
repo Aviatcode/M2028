@@ -14,6 +14,14 @@ $publishedFile = Join-Path $dataDir 'tunnel-published.txt'
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 
 function Write-Log([string]$Message) {
+  if (Test-Path -LiteralPath $logPath) {
+    try {
+      if ((Get-Item -LiteralPath $logPath).Length -gt 131072) {
+        $tail = Get-Content -LiteralPath $logPath -Tail 200
+        Set-Content -LiteralPath $logPath -Value $tail
+      }
+    } catch {}
+  }
   $line = '[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
   Add-Content -LiteralPath $logPath -Value $line
 }
@@ -93,7 +101,7 @@ function Select-LogPair {
     $errLog = Join-Path $dataDir ("cloudflared-{0}.err.log" -f $stamp)
   }
   Get-ChildItem -LiteralPath $dataDir -Filter 'cloudflared-*.log' -ErrorAction SilentlyContinue |
-    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
+    Where-Object { $_.LastWriteTime -lt (Get-Date).AddHours(-2) } |
     ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -ErrorAction Stop } catch {} }
   return @{ Out = $outLog; Err = $errLog }
 }

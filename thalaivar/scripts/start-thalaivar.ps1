@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
   [int]$Port = 0,
-  [string]$Model = ''
+  [string]$Model = '',
+  [switch]$Watch,
+  [switch]$Once
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,8 +12,18 @@ $backendDir = Split-Path -Parent $scriptDir
 $dataDir = Join-Path $backendDir 'data'
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 $logPath = Join-Path $dataDir 'autostart.log'
+$urlFile = Join-Path $dataDir 'tunnel-url.txt'
+$publishedFile = Join-Path $dataDir 'tunnel-published.txt'
 
 function Write-Log([string]$Message) {
+  if (Test-Path -LiteralPath $logPath) {
+    try {
+      if ((Get-Item -LiteralPath $logPath).Length -gt 262144) {
+        $tail = Get-Content -LiteralPath $logPath -Tail 300
+        Set-Content -LiteralPath $logPath -Value $tail
+      }
+    } catch {}
+  }
   $line = '[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
   Add-Content -LiteralPath $logPath -Value $line
 }
@@ -45,6 +57,34 @@ if (-not $Model) {
 }
 $apiToken = [string]$envValues['THALAIVAR_API_TOKEN']
 
+function Read-Trimmed([string]$Path) {
+  if (Test-Path -LiteralPath $Path) {
+    return (Get-Content -LiteralPath $Path -Raw).Trim()
+  }
+  return ''
+}
+
+function Select-StreamLogs([string]$Prefix) {
+  $outLog = Join-Path $dataDir ("{0}.out.log" -f $Prefix)
+  $errLog = Join-Path $dataDir ("{0}.err.log" -f $Prefix)
+  $locked = $false
+  foreach ($path in @($outLog, $errLog)) {
+    if (Test-Path -LiteralPath $path) {
+      try {
+        [System.IO.File]::Open($path, 'Open', 'ReadWrite', 'None').Dispose()
+      } catch {
+        $locked = $true
+      }
+    }
+  }
+  if ($locked) {
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $outLog = Join-Path $dataDir ("{0}-{1}.out.log" -f $Prefix, $stamp)
+    $errLog = Join-Path $dataDir ("{0}-{1}.err.log" -f $Prefix, $stamp)
+  }
+  return @{ Out = $outLog; Err = $errLog }
+}
+
 function Test-Ollama {
   try {
     $response = Invoke-WebRequest -Uri 'http://127.0.0.1:11434/api/tags' -UseBasicParsing -TimeoutSec 3
@@ -65,53 +105,67 @@ function Test-Backend {
   }
 }
 
-try {
-  Write-Log 'Starting THALAIVAR autostart.'
-
-  if (-not (Test-Ollama)) {
-    $ollama = Get-Command ollama -ErrorAction SilentlyContinue
-    if (-not $ollama) {
-      Write-Log 'Ollama command not found. Install Ollama first.'
-      exit 1
-    }
-    Write-Log 'Ollama API is down; starting "ollama serve".'
-    Start-Process -FilePath $ollama.Source -ArgumentList 'serve' -WindowStyle Hidden `
-      -RedirectStandardOutput (Join-Path $dataDir 'ollama.out.log') `
-      -RedirectStandardError (Join-Path $dataDir 'ollama.err.log')
-    for ($i = 0; $i -lt 30; $i++) {
-      Start-Sleep -Seconds 2
-      if (Test-Ollama) { break }
-    }
+function Test-Tunnel([string]$Url) {
+  if (-not $Url) { return $false }
+  $headers = @{}
+  if ($apiToken) { $headers['Authorization'] = "Bearer $apiToken" }
+  for ($attempt = 0; $attempt -lt 2; $attempt++) {
+    try {
+      $response = Invoke-WebRequest -Uri ("{0}/api/health" -f $Url.TrimEnd('/')) -UseBasicParsing -Headers $headers -TimeoutSec 6
+      if ($response.StatusCode -eq 200) { return $true }
+    } catch {}
+    if ($attempt -eq 0) { Start-Sleep -Seconds 2 }
   }
+  return $false
+}
 
-  if (-not (Test-Ollama)) {
-    Write-Log 'Ollama did not become reachable.'
-    exit 1
+function Ensure-Ollama {
+  if (Test-Ollama) { return $true }
+  $ollama = Get-Command ollama -ErrorAction SilentlyContinue
+  if (-not $ollama) {
+    Write-Log 'Ollama command not found. Install Ollama first.'
+    return $false
   }
-  Write-Log 'Ollama is reachable.'
-
-  if (-not (Test-Backend)) {
-    $node = Get-Command node -ErrorAction SilentlyContinue
-    if (-not $node) {
-      Write-Log 'Node.js was not found on PATH.'
-      exit 1
-    }
-    Write-Log 'Starting THALAIVAR backend.'
-    Start-Process -FilePath $node.Source -ArgumentList 'server/server.js' -WorkingDirectory $backendDir -WindowStyle Hidden `
-      -RedirectStandardOutput (Join-Path $dataDir 'backend.out.log') `
-      -RedirectStandardError (Join-Path $dataDir 'backend.err.log')
-    for ($i = 0; $i -lt 30; $i++) {
-      Start-Sleep -Seconds 1
-      if (Test-Backend) { break }
+  $logs = Select-StreamLogs 'ollama'
+  Write-Log 'Ollama API is down; starting "ollama serve".'
+  Start-Process -FilePath $ollama.Source -ArgumentList 'serve' -WindowStyle Hidden `
+    -RedirectStandardOutput $logs.Out `
+    -RedirectStandardError $logs.Err
+  for ($i = 0; $i -lt 30; $i++) {
+    Start-Sleep -Seconds 2
+    if (Test-Ollama) {
+      Write-Log 'Ollama is reachable.'
+      return $true
     }
   }
+  Write-Log 'Ollama did not become reachable.'
+  return $false
+}
 
-  if (-not (Test-Backend)) {
-    Write-Log 'THALAIVAR backend did not become healthy.'
-    exit 1
+function Ensure-Backend {
+  if (Test-Backend) { return @{ Ok = $true; Started = $false } }
+  $node = Get-Command node -ErrorAction SilentlyContinue
+  if (-not $node) {
+    Write-Log 'Node.js was not found on PATH.'
+    return @{ Ok = $false; Started = $false }
   }
-  Write-Log 'Backend is healthy.'
+  $logs = Select-StreamLogs 'backend'
+  Write-Log 'Starting THALAIVAR backend.'
+  Start-Process -FilePath $node.Source -ArgumentList 'server/server.js' -WorkingDirectory $backendDir -WindowStyle Hidden `
+    -RedirectStandardOutput $logs.Out `
+    -RedirectStandardError $logs.Err
+  for ($i = 0; $i -lt 30; $i++) {
+    Start-Sleep -Seconds 1
+    if (Test-Backend) {
+      Write-Log 'Backend is healthy.'
+      return @{ Ok = $true; Started = $true }
+    }
+  }
+  Write-Log 'THALAIVAR backend did not become healthy.'
+  return @{ Ok = $false; Started = $false }
+}
 
+function Invoke-Warmup {
   $headers = @{}
   if ($apiToken) { $headers['Authorization'] = "Bearer $apiToken" }
   $body = @{ model = $Model } | ConvertTo-Json -Compress
@@ -121,14 +175,132 @@ try {
   } catch {
     Write-Log ("Warmup failed: {0}" -f $_.Exception.Message)
   }
+}
 
+function Ensure-Tunnel([switch]$Sync) {
   $tunnelScript = Join-Path $scriptDir 'start-tunnel.ps1'
-  if (Test-Path -LiteralPath $tunnelScript) {
+  if (-not (Test-Path -LiteralPath $tunnelScript)) { return }
+
+  $existingUrl = Read-Trimmed $urlFile
+  $publishedUrl = Read-Trimmed $publishedFile
+  $cf = Get-Process -Name cloudflared -ErrorAction SilentlyContinue
+  if ($cf -and $existingUrl -and ($publishedUrl -eq $existingUrl) -and (Test-Tunnel $existingUrl)) {
+    return
+  }
+
+  if ($Sync) {
+    Write-Log 'Healing THALAIVAR tunnel.'
+    try {
+      & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tunnelScript
+    } catch {
+      Write-Log ("Tunnel sync failed: {0}" -f $_.Exception.Message)
+    }
+  } else {
     Write-Log 'Launching tunnel.'
     $tunnelProcess = Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$tunnelScript`"" -WindowStyle Hidden -PassThru
     Write-Log ("Tunnel launcher PID: {0}" -f $tunnelProcess.Id)
-  } else {
-    Write-Log 'Tunnel script not found.'
+  }
+}
+
+function Start-WatchdogIfNeeded {
+  $mutexName = 'Local\M2028_THALAIVAR_WATCHDOG'
+  $existing = $null
+  try {
+    $existing = [System.Threading.Mutex]::OpenExisting($mutexName)
+    $existing.Dispose()
+    return
+  } catch {
+    # Not running yet.
+  }
+
+  $vbs = Join-Path $scriptDir 'start-hidden.vbs'
+  if (Test-Path -LiteralPath $vbs) {
+    $wscript = Get-Command wscript.exe -ErrorAction SilentlyContinue
+    if ($wscript) {
+      Start-Process -FilePath $wscript.Source -ArgumentList "`"$vbs`"" -WindowStyle Hidden | Out-Null
+      Write-Log 'Watchdog started (hidden).'
+      return
+    }
+  }
+  Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Watch" -WindowStyle Hidden | Out-Null
+  Write-Log 'Watchdog started.'
+}
+
+if ($Watch) {
+  $createdNew = $false
+  $mutex = New-Object System.Threading.Mutex($true, 'Local\M2028_THALAIVAR_WATCHDOG', [ref]$createdNew)
+  if (-not $createdNew) {
+    $mutex.Dispose()
+    exit 0
+  }
+
+  try {
+    Write-Log 'Starting THALAIVAR watchdog.'
+    if (Ensure-Ollama) {
+      $backend = Ensure-Backend
+      if ($backend.Ok) {
+        Invoke-Warmup
+        Ensure-Tunnel -Sync
+      }
+    }
+
+    try { Register-ObjectEvent -InputObject ([Microsoft.Win32.SystemEvents]) -EventName PowerModeChanged -SourceIdentifier 'TvPower' | Out-Null } catch {}
+    try { Register-ObjectEvent -InputObject ([System.Net.NetworkInformation.NetworkChange]) -EventName NetworkAvailabilityChanged -SourceIdentifier 'TvNet' | Out-Null } catch {}
+
+    while ($true) {
+      try {
+        $evt = Wait-Event -Timeout 60
+        $woke = $false
+        if ($evt) {
+          $events = @(Get-Event -ErrorAction SilentlyContinue)
+          $events | Remove-Event -ErrorAction SilentlyContinue
+          foreach ($item in $events) {
+            if ($item.SourceIdentifier -eq 'TvPower' -and $item.SourceEventArgs.Mode -eq [Microsoft.Win32.PowerModes]::Resume) {
+              $woke = $true
+            } elseif ($item.SourceIdentifier -eq 'TvNet' -and $item.SourceEventArgs.IsAvailable) {
+              $woke = $true
+            }
+          }
+          if (-not $woke) {
+            Start-Sleep -Seconds 5
+            continue
+          }
+          Start-Sleep -Seconds 3
+        }
+        if (Ensure-Ollama) {
+          $backend = Ensure-Backend
+          if ($backend.Ok) {
+            if ($backend.Started) { Invoke-Warmup }
+            Ensure-Tunnel -Sync
+          }
+        }
+      } catch {
+        Write-Log ("Watchdog cycle error: {0}" -f $_.Exception.Message)
+        Start-Sleep -Seconds 15
+      }
+    }
+  } finally {
+    try { Get-EventSubscriber | Unregister-Event -Force -ErrorAction SilentlyContinue } catch {}
+    try { Get-Event | Remove-Event -ErrorAction SilentlyContinue } catch {}
+    try { $mutex.ReleaseMutex() } catch {}
+    try { $mutex.Dispose() } catch {}
+  }
+  exit 0
+}
+
+try {
+  Write-Log 'Starting THALAIVAR autostart.'
+  if (-not (Ensure-Ollama)) { exit 1 }
+  Write-Log 'Ollama is reachable.'
+
+  $backend = Ensure-Backend
+  if (-not $backend.Ok) { exit 1 }
+  Write-Log 'Backend is healthy.'
+
+  Invoke-Warmup
+  Ensure-Tunnel
+  if (-not $Once) {
+    Start-WatchdogIfNeeded
   }
   Write-Log 'Autostart complete.'
   exit 0

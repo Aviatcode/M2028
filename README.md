@@ -178,14 +178,14 @@ Tested with the real `background.js` and `content.js` running together: a popup 
 
 THALAIVAR is an optional local-first AI companion built into M2028. The UI ships with the app; the model and backend run on your own machine.
 
-* **Frontend:** `thalaivar.js` + `thalaivar.css`, loaded from `index.html` and cached by `sw.js` (v22).
+* **Frontend:** `thalaivar.js` + `thalaivar.css`, loaded from `index.html` and cached by `sw.js` (v23).
 * **Backend:** `thalaivar/` — a zero-dependency Node server with SSE streaming, SQLite memory, and an allowlisted tool registry.
 * **Model:** `thalaivar:latest`, a custom Ollama model built from `qwen2.5:3b` via `thalaivar/scripts/build-model.js`. `thalaivar-base:latest` is the untouched backup.
 * **Tuning limits:** the personality, M2028 knowledge and safety rules live in `thalaivar/prompts/thalaivar.md` and the Modelfile. Weight-level fine-tuning is not used because it does not fit safely in 4 GB VRAM.
 * **Privacy:** conversations, memories and audit entries stay in local SQLite. The browser never receives provider credentials. Context sharing is a per-device toggle.
 * **Security:** signed-in accounts connect with their Supabase session and an email allowlist; guests can still use the access code. Loopback bind by default, CORS allowlist, rate limits, no shell/file/browser/OS tools.
 * **On/off:** the Customize switch stops chat and model requests and remembers the choice per device. When off, the THALAIVAR button is hidden from the homepage until it is turned back on.
-* **Auto-start:** `thalaivar/scripts/install-autostart.ps1` creates a Windows sign-in shortcut that starts Ollama, the backend, warms the model, and starts the free tunnel. THALAIVAR only works while the laptop is on and signed in.
+* **Auto-start:** `thalaivar/scripts/install-autostart.ps1` sets up Windows sign-in autostart and a background watchdog that keeps Ollama, the backend, and the free tunnel running (and recovers after sleep or network drops). THALAIVAR only works while the laptop is on and signed in.
 
 Quick start:
 

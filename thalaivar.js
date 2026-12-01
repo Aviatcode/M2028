@@ -60,6 +60,9 @@
   let warmedUp = false;
   let authWatched = false;
   let lastAccountToken = '';
+  let lastApiDiscoveryAt = 0;
+  let discoveringPromise = null;
+  let lastHealthOk = false;
 
   function lsGet(key) {
     try { return localStorage.getItem(key); } catch { return null; }
@@ -176,12 +179,26 @@
     return 'http://127.0.0.1:8787';
   }
 
-  function tunnelDiscoveryUrl() {
-    if (!/\.github\.io$/i.test(location.hostname)) return '';
+  function tunnelRepoInfo() {
+    if (!/\.github\.io$/i.test(location.hostname)) return null;
     const owner = location.hostname.split('.')[0];
     const repo = location.pathname.split('/').filter(Boolean)[0];
-    if (!owner || !repo) return '';
-    return `https://raw.githubusercontent.com/${owner}/${repo}/${TUNNEL_BRANCH}/${TUNNEL_FILE}`;
+    if (!owner || !repo) return null;
+    return { owner, repo };
+  }
+
+  function tunnelDiscoveryUrl() {
+    const info = tunnelRepoInfo();
+    return info
+      ? `https://raw.githubusercontent.com/${info.owner}/${info.repo}/${TUNNEL_BRANCH}/${TUNNEL_FILE}`
+      : '';
+  }
+
+  function apiDiscoveryUrl() {
+    const info = tunnelRepoInfo();
+    return info
+      ? `https://api.github.com/repos/${info.owner}/${info.repo}/contents/${TUNNEL_FILE}?ref=${TUNNEL_BRANCH}`
+      : '';
   }
 
   function isTemporaryTunnel(value) {
@@ -192,22 +209,50 @@
     }
   }
 
-  async function discoverEndpoint() {
-    const discovery = tunnelDiscoveryUrl();
-    if (!discovery) return;
-    const stored = normalizeEndpoint(lsGet(LS.endpoint));
-    if (stored && !isTemporaryTunnel(stored)) return;
+  function applyDiscoveredEndpoint(discovered, stored) {
+    if (!discovered || !isTemporaryTunnel(discovered) || discovered === stored) return false;
+    state.endpoint = discovered;
+    lsSet(LS.endpoint, discovered);
+    if (dom && dom.endpoint) dom.endpoint.value = discovered;
+    return true;
+  }
+
+  async function fetchDiscoveryJson(url, headers) {
     try {
-      const response = await fetch(discovery + '?t=' + Date.now(), { cache: 'no-store' });
-      if (!response.ok) return;
+      const response = await fetch(url, { headers: headers || {}, cache: 'no-store' });
+      if (!response.ok) return '';
       const data = await response.json();
-      const discovered = normalizeEndpoint(data && data.url);
-      if (!discovered || !isTemporaryTunnel(discovered) || discovered === stored) return;
-      state.endpoint = discovered;
-      lsSet(LS.endpoint, discovered);
-      if (dom && dom.endpoint) dom.endpoint.value = discovered;
+      return normalizeEndpoint(data && data.url);
     } catch {
-      return;
+      return '';
+    }
+  }
+
+  async function discoverEndpoint({ allowApiFallback = false } = {}) {
+    if (discoveringPromise) return discoveringPromise;
+    discoveringPromise = (async () => {
+      const discovery = tunnelDiscoveryUrl();
+      if (!discovery) return false;
+      const stored = normalizeEndpoint(lsGet(LS.endpoint)) || normalizeEndpoint(state.endpoint);
+      if (stored && !isTemporaryTunnel(stored)) return false;
+
+      const rawUrl = await fetchDiscoveryJson(discovery + '?t=' + Date.now());
+      if (applyDiscoveredEndpoint(rawUrl, stored)) return true;
+
+      if (allowApiFallback && Date.now() - lastApiDiscoveryAt > 30000) {
+        const apiUrl = apiDiscoveryUrl();
+        if (apiUrl) {
+          lastApiDiscoveryAt = Date.now();
+          const freshUrl = await fetchDiscoveryJson(apiUrl, { Accept: 'application/vnd.github.raw' });
+          if (applyDiscoveredEndpoint(freshUrl, stored)) return true;
+        }
+      }
+      return false;
+    })();
+    try {
+      return await discoveringPromise;
+    } finally {
+      discoveringPromise = null;
     }
   }
 
@@ -754,6 +799,7 @@
       class: 'tv-fab',
       id: 'tvFab',
       type: 'button',
+      hidden: !state.enabled,
       'aria-label': 'Open THALAIVAR assistant',
       'aria-expanded': 'false',
     },
@@ -1105,9 +1151,10 @@
     }
   }
 
-  async function checkHealth() {
+  async function checkHealth(allowRediscover = true) {
     const base = endpoint();
     if (!base) {
+      lastHealthOk = false;
       setStatus('err', 'Not connected');
       return;
     }
@@ -1117,24 +1164,46 @@
         cache: 'no-store',
       });
       if (response.status === 401) {
+        lastHealthOk = false;
         setStatus('err', 'Sign in to connect');
         return;
       }
       const data = await response.json().catch(() => null);
       if (!response.ok) {
+        lastHealthOk = false;
+        if (allowRediscover && isTemporaryTunnel(base) && (response.status >= 500 || response.status === 404)) {
+          const updated = await discoverEndpoint({ allowApiFallback: true });
+          if (updated) {
+            await checkHealth(false);
+            if (state.enabled && !warmedUp) warmup();
+            return;
+          }
+        }
         setStatus('err', 'Offline');
         return;
       }
       if (!data || !data.ok) {
+        lastHealthOk = false;
         setStatus('warn', 'AI is starting');
         return;
       }
       if (!data.modelAvailable) {
+        lastHealthOk = false;
         setStatus('warn', 'AI is not ready');
         return;
       }
+      lastHealthOk = true;
       setStatus('ok', 'Online');
     } catch {
+      lastHealthOk = false;
+      if (allowRediscover && isTemporaryTunnel(base)) {
+        const updated = await discoverEndpoint({ allowApiFallback: true });
+        if (updated) {
+          await checkHealth(false);
+          if (state.enabled && !warmedUp) warmup();
+          return;
+        }
+      }
       setStatus('err', 'Offline');
     }
   }
@@ -1691,6 +1760,14 @@
     }
   }
 
+  function refreshOnResume() {
+    if (!state.enabled || (dom && !dom.panel.hidden && lastHealthOk)) return;
+    if (!lastHealthOk || !warmedUp) {
+      checkHealth();
+      if (!warmedUp) warmup();
+    }
+  }
+
   async function init() {
     loadSettingsState();
     buildUI();
@@ -1698,13 +1775,6 @@
     renderEmpty();
     updateQuick();
     updateEnabledUI();
-    await discoverEndpoint();
-    lastAccountToken = await accountAccessToken();
-    if (state.enabled) {
-      checkHealth();
-      warmup();
-    }
-    watchAccountAuth();
 
     window.M2028Assistant = {
       version: VERSION,
@@ -1721,6 +1791,25 @@
       warmup,
       refreshHealth: checkHealth,
     };
+
+    window.addEventListener('storage', (event) => {
+      if (event.key === LS.enabled) {
+        setEnabled(event.newValue !== '0');
+      }
+    });
+    window.addEventListener('online', refreshOnResume);
+    window.addEventListener('focus', refreshOnResume);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshOnResume();
+    });
+
+    await discoverEndpoint();
+    lastAccountToken = await accountAccessToken();
+    if (state.enabled) {
+      checkHealth();
+      warmup();
+    }
+    watchAccountAuth();
   }
 
   if (document.readyState === 'loading') {

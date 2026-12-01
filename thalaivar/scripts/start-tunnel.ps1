@@ -9,6 +9,7 @@ $dataDir = Join-Path $backendDir 'data'
 $tunnelBranch = 'tunnel-address'
 $logPath = Join-Path $dataDir 'tunnel.log'
 $urlFile = Join-Path $dataDir 'tunnel-url.txt'
+$publishedFile = Join-Path $dataDir 'tunnel-published.txt'
 
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 
@@ -66,11 +67,35 @@ function Test-Tunnel([string]$Url) {
   }
 }
 
-function Get-ExistingUrl {
-  if (Test-Path -LiteralPath $urlFile) {
-    return (Get-Content -LiteralPath $urlFile -Raw).Trim()
+function Read-Trimmed([string]$Path) {
+  if (Test-Path -LiteralPath $Path) {
+    return (Get-Content -LiteralPath $Path -Raw).Trim()
   }
   return ''
+}
+
+function Select-LogPair {
+  $outLog = Join-Path $dataDir 'cloudflared.out.log'
+  $errLog = Join-Path $dataDir 'cloudflared.err.log'
+  $locked = $false
+  foreach ($path in @($outLog, $errLog)) {
+    if (Test-Path -LiteralPath $path) {
+      try {
+        Remove-Item -LiteralPath $path -ErrorAction Stop
+      } catch {
+        $locked = $true
+      }
+    }
+  }
+  if ($locked) {
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $outLog = Join-Path $dataDir ("cloudflared-{0}.out.log" -f $stamp)
+    $errLog = Join-Path $dataDir ("cloudflared-{0}.err.log" -f $stamp)
+  }
+  Get-ChildItem -LiteralPath $dataDir -Filter 'cloudflared-*.log' -ErrorAction SilentlyContinue |
+    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
+    ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -ErrorAction Stop } catch {} }
+  return @{ Out = $outLog; Err = $errLog }
 }
 
 function Publish-Url([string]$Url) {
@@ -109,24 +134,29 @@ function Publish-Url([string]$Url) {
   $env:GIT_TERMINAL_PROMPT = '0'
   $push = (& $git.Source -C $repoRoot push --force --quiet origin ("{0}:refs/heads/{1}" -f $commit, $tunnelBranch) 2>&1 | Out-String).Trim()
   if ($LASTEXITCODE -ne 0) { throw ("git push failed: {0}" -f $push) }
+  Set-Content -LiteralPath $publishedFile -Value $Url -Encoding ASCII
   Write-Log 'Tunnel address published.'
 }
 
 try {
-  Write-Log 'Checking THALAIVAR tunnel.'
   $cloudflared = Find-Cloudflared
   if (-not $cloudflared) {
     Write-Log 'cloudflared was not found.'
     exit 1
   }
 
-  $existingUrl = Get-ExistingUrl
+  $existingUrl = Read-Trimmed $urlFile
+  $publishedUrl = Read-Trimmed $publishedFile
   $processes = Get-Process -Name cloudflared -ErrorAction SilentlyContinue
   if ($processes -and (Test-Tunnel $existingUrl)) {
-    Write-Log ("Reusing tunnel: {0}" -f $existingUrl)
-    try { Publish-Url $existingUrl } catch { Write-Log ("Tunnel address publish failed: {0}" -f $_.Exception.Message) }
+    if ($publishedUrl -ne $existingUrl) {
+      Write-Log ("Publishing existing healthy tunnel: {0}" -f $existingUrl)
+      try { Publish-Url $existingUrl } catch { Write-Log ("Tunnel address publish failed: {0}" -f $_.Exception.Message) }
+    }
     exit 0
   }
+
+  Write-Log 'Checking THALAIVAR tunnel.'
   if ($processes) {
     Write-Log 'Stopping stale cloudflared process.'
     try {
@@ -137,19 +167,16 @@ try {
     }
   }
 
-  $outLog = Join-Path $dataDir 'cloudflared.out.log'
-  $errLog = Join-Path $dataDir 'cloudflared.err.log'
-  Remove-Item -LiteralPath $outLog -ErrorAction SilentlyContinue
-  Remove-Item -LiteralPath $errLog -ErrorAction SilentlyContinue
+  $logs = Select-LogPair
   Write-Log 'Starting cloudflared quick tunnel.'
-  $process = Start-Process -FilePath $cloudflared -ArgumentList @('tunnel', '--url', ("http://127.0.0.1:{0}" -f $port), '--no-autoupdate') -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru
+  $process = Start-Process -FilePath $cloudflared -ArgumentList @('tunnel', '--url', ("http://127.0.0.1:{0}" -f $port), '--no-autoupdate') -WindowStyle Hidden -RedirectStandardOutput $logs.Out -RedirectStandardError $logs.Err -PassThru
   Write-Log ("cloudflared PID: {0}" -f $process.Id)
 
   $url = ''
   for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Seconds 1
-    if (Test-Path -LiteralPath $errLog) {
-      $match = Select-String -LiteralPath $errLog -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' | Select-Object -Last 1
+    if (Test-Path -LiteralPath $logs.Err) {
+      $match = Select-String -LiteralPath $logs.Err -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' | Select-Object -Last 1
       if ($match) {
         $url = $match.Matches[0].Value
         break

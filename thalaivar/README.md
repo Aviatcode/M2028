@@ -71,12 +71,13 @@ The browser cannot start local programs, so Windows starts them at sign-in inste
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-autostart.ps1
 ```
 
-At each sign-in the hidden `scripts/start-thalaivar.ps1` runs:
+At each sign-in the hidden `scripts/start-thalaivar.ps1` watchdog starts and keeps THALAIVAR healthy in the background:
 
 1. Starts `ollama serve` if the Ollama API is not already up.
 2. Starts the THALAIVAR backend if `/api/health` is not already healthy.
 3. Calls `POST /api/warmup` so `thalaivar:latest` is loaded into memory for 30 minutes.
 4. Starts the free Cloudflare quick tunnel and publishes its current URL to the `tunnel-address` branch, so the GitHub Pages app can find it automatically.
+5. Continues monitoring in the background and automatically heals Ollama, the backend, or the tunnel after laptop sleep/wake or Wi-Fi reconnects.
 
 It reads `thalaivar/.env` for the port, model and API token, and writes logs to `thalaivar/data/autostart.log` and `thalaivar/data/tunnel.log`. No administrator rights are needed. To remove it:
 

@@ -5,8 +5,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $startScript = Join-Path $PSScriptRoot 'start-thalaivar.ps1'
+$hiddenVbs = Join-Path $PSScriptRoot 'start-hidden.vbs'
 $startup = [Environment]::GetFolderPath('Startup')
 $shortcutPath = Join-Path $startup 'THALAIVAR AI.lnk'
+$taskName = 'THALAIVAR AI'
 
 if ($Uninstall) {
   if (Test-Path -LiteralPath $shortcutPath) {
@@ -15,6 +17,16 @@ if ($Uninstall) {
   } else {
     Write-Output 'Autostart shortcut was not installed.'
   }
+  try {
+    $existingTask = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    if ($existingTask) {
+      try { Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue } catch {}
+      Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction Stop
+      Write-Output "Removed scheduled task: $taskName"
+    }
+  } catch {
+    Write-Warning ("Could not remove scheduled task '{0}': {1}" -f $taskName, $_.Exception.Message)
+  }
   exit 0
 }
 
@@ -22,14 +34,43 @@ if (-not (Test-Path -LiteralPath $startScript)) {
   throw "Start script not found: $startScript"
 }
 
+$wscript = Get-Command wscript.exe -ErrorAction SilentlyContinue
+$powershell = (Get-Command powershell.exe).Source
+
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($shortcutPath)
-$shortcut.TargetPath = (Get-Command powershell.exe).Source
-$shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$startScript`""
+if ($wscript -and (Test-Path -LiteralPath $hiddenVbs)) {
+  $shortcut.TargetPath = $wscript.Source
+  $shortcut.Arguments = "`"$hiddenVbs`""
+  $shortcut.WindowStyle = 1
+} else {
+  $shortcut.TargetPath = $powershell
+  $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$startScript`" -Watch"
+  $shortcut.WindowStyle = 7
+}
 $shortcut.WorkingDirectory = Split-Path -Parent $PSScriptRoot
-$shortcut.WindowStyle = 7
-$shortcut.Description = 'Start THALAIVAR backend and warm the local Ollama model'
+$shortcut.Description = 'Keep THALAIVAR AI backend, Ollama, and tunnel running automatically'
 $shortcut.Save()
 
 Write-Output "Installed autostart shortcut: $shortcutPath"
-Write-Output 'It runs at Windows sign-in. THALAIVAR only works while this laptop is on and signed in.'
+
+try {
+  $action = New-ScheduledTaskAction -Execute $powershell -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$startScript`" -Watch" -WorkingDirectory (Split-Path -Parent $PSScriptRoot)
+  $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+  $settings = New-ScheduledTaskSettingsSet `
+    -AllowStartIfOnBatteries `
+    -DontStopIfGoingOnBatteries `
+    -DontStopOnIdleEnd `
+    -Hidden `
+    -StartWhenAvailable `
+    -ExecutionTimeLimit ([TimeSpan]::Zero) `
+    -RestartCount 3 `
+    -RestartInterval (New-TimeSpan -Minutes 1) `
+    -MultipleInstances IgnoreNew
+  Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Description 'Keep THALAIVAR AI running whenever signed in (auto-heals after sleep or network changes)' -Force | Out-Null
+  Write-Output "Installed scheduled task: $taskName"
+} catch {
+  Write-Warning ("Could not register scheduled task '{0}' ({1}); Startup shortcut remains active." -f $taskName, $_.Exception.Message)
+}
+
+Write-Output 'THALAIVAR will start at Windows sign-in and automatically keep Ollama, the backend, and the tunnel healthy while your laptop is on.'

@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 
-const MAX_CONTEXT_CHARS = 14000;
+const MAX_CONTEXT_CHARS = 7500;
 const MAX_MEMORY_CHARS = 400;
 
 const personalityCache = { mtime: 0, text: '' };

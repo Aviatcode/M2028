@@ -918,7 +918,7 @@
       activeCount: active.length,
       archivedCount,
       folders: folders.map((f) => clipText(f && f.name, 40)).filter(Boolean).slice(0, 12),
-      recent: sorted.slice(0, 8).map((n) => {
+      recent: sorted.slice(0, 6).map((n) => {
         const entry = {
           id: clipText(n.id, 60),
           title: clipText(n.title, 80) || 'Untitled',
@@ -927,7 +927,7 @@
           pinned: Boolean(n.pinned),
           starred: Boolean(n.starred),
         };
-        const body = clipText(n.body, 180);
+        const body = clipText(n.body, 120);
         if (body) entry.body = body;
         if (Array.isArray(n.items) && n.items.length) {
           entry.checklist = n.items.slice(0, 6).map((item) => ({
@@ -1106,9 +1106,9 @@
         dueTodayCount: pending.filter((task) => task.date === context.today).length,
         overdueCount: pending.filter((task) => task.date && task.date < context.today).length,
         completedToday: list.filter((task) => task && task.done && task.date === context.today).length,
-        pending: pending.slice(0, 15).map((task) => ({
+        pending: pending.slice(0, 12).map((task) => ({
           id: clipText(task.id, 60),
-          text: clipText(task.text, 140),
+          text: clipText(task.text, 100),
           date: task.date || null,
           time: task.time || null,
           overdue: Boolean(task.date && task.date < context.today),

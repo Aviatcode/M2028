@@ -162,7 +162,7 @@ function loadConfig() {
     personalityPath,
     maxBodyBytes: intEnv('THALAIVAR_MAX_BODY_BYTES', 256 * 1024, 1024, 2 * 1024 * 1024),
     maxMessageChars: intEnv('THALAIVAR_MAX_MESSAGE_CHARS', 8000, 100, 32000),
-    historyLimit: intEnv('THALAIVAR_HISTORY_LIMIT', 20, 1, 100),
+    historyLimit: intEnv('THALAIVAR_HISTORY_LIMIT', 12, 1, 100),
     memoryLimit: intEnv('THALAIVAR_MEMORY_LIMIT', 8, 0, 20),
     requestTimeoutMs: intEnv('THALAIVAR_REQUEST_TIMEOUT_MS', 180000, 5000, 600000),
     embedTimeoutMs: intEnv('THALAIVAR_EMBED_TIMEOUT_MS', 20000, 1000, 120000),

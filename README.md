@@ -178,7 +178,7 @@ Tested with the real `background.js` and `content.js` running together: a popup 
 
 THALAIVAR is an optional local-first AI companion built into M2028. The UI ships with the app; the model and backend run on your own machine.
 
-* **Frontend:** `thalaivar.js` + `thalaivar.css`, loaded from `index.html` and cached by `sw.js` (v31).
+* **Frontend:** `thalaivar.js` + `thalaivar.css`, loaded from `index.html` and cached by `sw.js` (v32).
 * **Backend:** `thalaivar/` — a zero-dependency Node server with SSE streaming, SQLite memory, and an allowlisted tool & M2028 action registry (`actions.js`).
 * **Interactive control:** THALAIVAR can directly start/edit/pause Pomodoro timers, manage savings goals & transactions, tick/add habits, edit tasks & custom checklists, create/edit notes, log medicines/body/period data, switch tabs/theme, and queue 1-tap Confirm prompts for destructive deletes.
 * **Model:** `thalaivar:latest`, a custom Ollama model built from `qwen2.5:3b` via `thalaivar/scripts/build-model.js`. `thalaivar-base:latest` is the untouched backup.

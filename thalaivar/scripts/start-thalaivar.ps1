@@ -140,6 +140,13 @@ function Test-Tunnel([string]$Url) {
 
 function Ensure-Ollama {
   if (Test-Ollama) { return $true }
+  for ($w = 0; $w -lt 60; $w++) {
+    $setupProcs = @(Get-Process -Name 'OllamaSetup*' -ErrorAction SilentlyContinue)
+    if ($setupProcs.Count -eq 0) { break }
+    if ($w -eq 0) { Write-Log 'Waiting for OllamaSetup upgrade to finish before starting Ollama.' }
+    Start-Sleep -Seconds 2
+  }
+  if (Test-Ollama) { return $true }
   $ollama = Get-Command ollama -ErrorAction SilentlyContinue
   if (-not $ollama) {
     Write-Log 'Ollama command not found. Install Ollama first.'

@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const { ProviderError } = require('./errors');
 
 const MODEL_NAME = /^[a-zA-Z0-9._:/-]{1,120}$/;
@@ -94,6 +95,7 @@ class OllamaProvider {
     this.baseUrl = config.ollama.baseUrl;
     this.model = config.ollama.model;
     this.embedModel = config.ollama.embedModel;
+    this.personalityPath = config.personalityPath || '';
     this.requestTimeoutMs = config.requestTimeoutMs;
     this.embedTimeoutMs = config.embedTimeoutMs;
     this._modelCache = null;
@@ -167,17 +169,37 @@ class OllamaProvider {
 
   async warmup(model) {
     const selected = await this.resolveModel(model || this.model);
-    await requestJson(`${this.baseUrl}/api/generate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: selected,
-        prompt: 'warmup',
-        stream: false,
-        keep_alive: '30m',
-        options: { num_predict: 1 },
-      }),
-    }, { timeoutMs: this.requestTimeoutMs, label: 'Ollama warmup' });
+    let personality = '';
+    if (this.personalityPath) {
+      try {
+        personality = fs.readFileSync(this.personalityPath, 'utf8').trim();
+      } catch { /* fallback to generate warmup */ }
+    }
+    if (personality) {
+      await requestJson(`${this.baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: selected,
+          messages: [{ role: 'system', content: personality }],
+          stream: false,
+          keep_alive: '30m',
+          options: { num_ctx: 4096, num_predict: 1 },
+        }),
+      }, { timeoutMs: this.requestTimeoutMs, label: 'Ollama warmup' });
+    } else {
+      await requestJson(`${this.baseUrl}/api/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: selected,
+          prompt: 'warmup',
+          stream: false,
+          keep_alive: '30m',
+          options: { num_ctx: 4096, num_predict: 1 },
+        }),
+      }, { timeoutMs: this.requestTimeoutMs, label: 'Ollama warmup' });
+    }
     return { ok: true, provider: 'ollama', model: selected, loaded: true };
   }
 
@@ -192,8 +214,8 @@ class OllamaProvider {
         temperature: 0.65,
         top_p: 0.9,
         repeat_penalty: 1.08,
-        num_ctx: 8192,
-        num_predict: 1024,
+        num_ctx: 4096,
+        num_predict: 420,
       },
     };
 
@@ -291,7 +313,12 @@ class OllamaProvider {
       const data = await requestJson(`${this.baseUrl}/api/embed`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: this.embedModel, input }),
+        body: JSON.stringify({
+          model: this.embedModel,
+          input,
+          keep_alive: '2m',
+          options: { num_gpu: 0 },
+        }),
       }, { timeoutMs: this.embedTimeoutMs, label: 'Ollama embeddings' });
       const vector = Array.isArray(data.embeddings) ? data.embeddings[0] : null;
       return validateVector(vector);
@@ -301,7 +328,12 @@ class OllamaProvider {
           const data = await requestJson(`${this.baseUrl}/api/embeddings`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: this.embedModel, prompt: input }),
+            body: JSON.stringify({
+              model: this.embedModel,
+              prompt: input,
+              keep_alive: '2m',
+              options: { num_gpu: 0 },
+            }),
           }, { timeoutMs: this.embedTimeoutMs, label: 'Ollama embeddings' });
           return validateVector(data.embedding);
         } catch (fallbackError) {

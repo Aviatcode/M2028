@@ -213,16 +213,18 @@ async function retrieveMemories({ db, provider, query, limit = 8 }) {
   const text = String(query || '').trim();
   if (text.length < 2 || limit <= 0) return [];
 
-  const queryTokens = tokenize(text);
-  let queryEmbedding = null;
-  try {
-    queryEmbedding = await provider.embed(text);
-  } catch {
-    queryEmbedding = null;
-  }
-
   const rows = db.listMemoryRows();
   if (!rows.length) return [];
+
+  const queryTokens = tokenize(text);
+  let queryEmbedding = null;
+  if (rows.some((row) => Boolean(row.embedding))) {
+    try {
+      queryEmbedding = await provider.embed(text);
+    } catch {
+      queryEmbedding = null;
+    }
+  }
 
   const scored = [];
   for (const row of rows) {

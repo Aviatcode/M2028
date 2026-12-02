@@ -54,8 +54,8 @@ function main() {
     'PARAMETER temperature 0.65',
     'PARAMETER top_p 0.9',
     'PARAMETER repeat_penalty 1.08',
-    'PARAMETER num_ctx 8192',
-    'PARAMETER num_predict 1024',
+    'PARAMETER num_ctx 4096',
+    'PARAMETER num_predict 420',
     '',
   ].join('\n');
 

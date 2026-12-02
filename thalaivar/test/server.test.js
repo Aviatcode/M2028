@@ -860,3 +860,61 @@ test('actions parser ignores boolean setSaved, maps 3B aliases, and server recov
     await ctx.close();
   }
 });
+
+test('actions parser handles natural dates, 12h times, dynamic confirmation, and full M2028 domains', () => {
+  const {
+    extractActions,
+    hasActionIntent,
+    buildActionRecoveryMessages,
+  } = require('../server/actions');
+
+  const parsed = extractActions(
+    '<thalaivar_actions>'
+    + '[{"type":"create_countdown","params":{"title":"Exam","date":"25 Dec 2027"}},'
+    + '{"type":"add_task","params":{"text":"Mock test","date":"in 3 days","time":"6:30 pm"}},'
+    + '{"type":"start_countdown","params":{"minutes":15}},'
+    + '{"type":"start_countdown","params":{"title":"Launch","date":"2027-01-15"}},'
+    + '{"type":"manage_recurring_transaction","params":{"action":"add","amount":1200,"type":"expense","category":"Bills","note":"WiFi","day":5}},'
+    + '{"type":"manage_recurring_transaction","params":{"action":"delete","note":"WiFi"}},'
+    + '{"type":"manage_body_milestone","params":{"action":"add","value":14.5,"when":"Dec 2027","label":"Cut"}},'
+    + '{"type":"manage_body_milestone","params":{"action":"delete","value":14.5}}]'
+    + '</thalaivar_actions>'
+  );
+
+  assert.equal(parsed.actions.length, 8);
+  assert.equal(parsed.actions[0].type, 'create_countdown');
+  assert.equal(parsed.actions[0].params.date, '2027-12-25');
+  assert.equal(parsed.actions[1].type, 'add_task');
+  assert.match(parsed.actions[1].params.date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(parsed.actions[1].params.time, '18:30');
+  assert.equal(parsed.actions[2].type, 'start_countdown_timer');
+  assert.equal(parsed.actions[2].params.minutes, 15);
+  assert.equal(parsed.actions[3].type, 'create_countdown');
+  assert.equal(parsed.actions[4].requiresConfirmation, false);
+  assert.equal(parsed.actions[5].requiresConfirmation, true);
+  assert.equal(parsed.actions[6].requiresConfirmation, false);
+  assert.equal(parsed.actions[7].requiresConfirmation, true);
+
+  const uiParsed = extractActions(
+    '<thalaivar_actions>[{"type":"customize_ui","params":{"navPosition":"left","stickers":false,"journalPaper":"dots","openModal":"scorecard"}}]</thalaivar_actions>'
+  );
+  assert.equal(uiParsed.actions.length, 1);
+  assert.deepEqual(uiParsed.actions[0].params, {
+    navPosition: 'left',
+    stickers: false,
+    journalPaper: 'dots',
+    openModal: 'scorecard',
+  });
+
+  assert.equal(hasActionIntent('Create a countdown for GATE on May 24'), true);
+  assert.equal(hasActionIntent('Start a 10 minute countdown timer'), true);
+  assert.equal(hasActionIntent('Move sidebar to the left'), true);
+  assert.equal(hasActionIntent('Add roadmap phase Deploy with items Docker and CI'), true);
+
+  const rec = buildActionRecoveryMessages({
+    message: 'Create a countdown for GATE on 2027-02-05',
+    context: { today: '2026-12-02', plans: { countdowns: [] } },
+  });
+  assert.match(rec[0].content, /create_countdown/);
+  assert.match(rec[0].content, /start_countdown_timer/);
+});

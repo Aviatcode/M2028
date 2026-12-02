@@ -735,6 +735,30 @@ window.M2028Notes = {
   refreshQuota,
   state: st,
   open: () => showV('notes'),
+  async ensureFolder(name) {
+    const clean = String(name || '').trim().slice(0, 60);
+    if (!clean || clean.toLowerCase() === 'inbox') return 'inbox';
+    let hit = st.folders.find(f => f.name.toLowerCase() === clean.toLowerCase());
+    if (!hit) {
+      hit = { id: uid(), name: clean, created: Date.now(), updated: Date.now() };
+      st.folders.push(hit);
+      await idb.put('folders', hit);
+      if (canCloud() && settings().cloudOn) queueSync();
+    }
+    return hit.id;
+  },
+  async ensureLabel(name) {
+    const clean = String(name || '').trim().slice(0, 40);
+    if (!clean) return null;
+    let hit = st.labels.find(l => l.name.toLowerCase() === clean.toLowerCase());
+    if (!hit) {
+      hit = { id: uid(), name: clean, created: Date.now(), updated: Date.now() };
+      st.labels.push(hit);
+      await idb.put('labels', hit);
+      if (canCloud() && settings().cloudOn) queueSync();
+    }
+    return hit.id;
+  },
   async createNote(opts = {}) {
     await ensureBoot().catch(() => {});
     const style = ['none', 'check', 'bullet', 'number'].includes(opts.listStyle) ? opts.listStyle : (Array.isArray(opts.items) && opts.items.length ? 'check' : 'none');
@@ -744,6 +768,14 @@ window.M2028Notes = {
           return text ? { id: uid(), text, done: Boolean(t && typeof t === 'object' && t.done), due: '' } : null;
         }).filter(Boolean)
       : [];
+    const folderId = opts.folder ? await this.ensureFolder(opts.folder) : 'inbox';
+    const labelIds = [];
+    if (Array.isArray(opts.labels)) {
+      for (const l of opts.labels) {
+        const lid = await this.ensureLabel(l);
+        if (lid && !labelIds.includes(lid)) labelIds.push(lid);
+      }
+    }
     const n = mk({
       title: String(opts.title || '').trim(),
       body: String(opts.body || '').trim(),
@@ -751,7 +783,8 @@ window.M2028Notes = {
       items,
       pinned: Boolean(opts.pinned),
       starred: Boolean(opts.starred),
-      folderId: 'inbox',
+      folderId,
+      labels: labelIds,
     });
     n.dest = defDest();
     await save(n);
@@ -761,11 +794,14 @@ window.M2028Notes = {
   async updateNote(opts = {}) {
     await ensureBoot().catch(() => {});
     const q = String(opts.title || '').trim().toLowerCase();
+    const pool = opts.trashed === false ? st.notes : st.notes.filter(x => !x.trashed);
     const n = opts.id
       ? byId(opts.id)
-      : st.notes.find(x => !x.trashed && (x.title || '').toLowerCase() === q)
-        || st.notes.find(x => !x.trashed && (x.title || '').toLowerCase().includes(q));
-    if (!n || n.trashed) return null;
+      : pool.find(x => (x.title || '').toLowerCase() === q)
+        || pool.find(x => (x.title || '').toLowerCase().includes(q));
+    if (!n) return null;
+    if (opts.trashed === false) n.trashed = false;
+    else if (n.trashed) return null;
     if (typeof opts.newTitle === 'string' && opts.newTitle.trim()) n.title = opts.newTitle.trim();
     if (typeof opts.body === 'string') n.body = opts.body;
     if (typeof opts.appendBody === 'string' && opts.appendBody.trim()) n.body = (n.body ? n.body + '\n' : '') + opts.appendBody.trim();
@@ -784,6 +820,20 @@ window.M2028Notes = {
     }
     if (typeof opts.pinned === 'boolean') n.pinned = opts.pinned;
     if (typeof opts.starred === 'boolean') n.starred = opts.starred;
+    if (typeof opts.archived === 'boolean') {
+      n.archived = opts.archived;
+      if (n.archived) n.pinned = false;
+    }
+    if (typeof opts.folder === 'string' && opts.folder.trim()) {
+      n.folderId = await this.ensureFolder(opts.folder);
+    }
+    if (Array.isArray(opts.addLabels)) {
+      n.labels = Array.isArray(n.labels) ? n.labels : [];
+      for (const l of opts.addLabels) {
+        const lid = await this.ensureLabel(l);
+        if (lid && !n.labels.includes(lid)) n.labels.push(lid);
+      }
+    }
     await save(n);
     render();
     return n;

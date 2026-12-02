@@ -40,22 +40,82 @@ function toBool(value) {
   return undefined;
 }
 
+const MONTHS_MAP = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+};
+
+function formatLocalIsoDate(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 function normDate(value) {
   if (value === null) return null;
-  const s = clipStr(value, 24).toLowerCase();
+  const s = clipStr(value, 40).toLowerCase();
   if (!s) return undefined;
   if (s === 'today' || s === 'tomorrow') return s;
+  if (s === 'yesterday') {
+    const dt = new Date();
+    dt.setDate(dt.getDate() - 1);
+    return formatLocalIsoDate(dt);
+  }
   if (ISO_DATE_RE.test(s)) return s;
+
+  const relMatch = /^(?:in\s+)?\+?(\d{1,4})\s*(?:d|day|days)(?:\s+from\s+now)?$/.exec(s);
+  if (relMatch) {
+    const dt = new Date();
+    dt.setDate(dt.getDate() + Number(relMatch[1]));
+    return formatLocalIsoDate(dt);
+  }
+
+  const mdyMatch = /^([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?$/.exec(s);
+  const dmyMatch = /^(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)(?:,?\s*(\d{4}))?$/.exec(s);
+  const picked = mdyMatch
+    ? { mon: MONTHS_MAP[mdyMatch[1]], day: Number(mdyMatch[2]), year: mdyMatch[3] ? Number(mdyMatch[3]) : null }
+    : dmyMatch
+      ? { mon: MONTHS_MAP[dmyMatch[2]], day: Number(dmyMatch[1]), year: dmyMatch[3] ? Number(dmyMatch[3]) : null }
+      : null;
+  if (picked && picked.mon && picked.day >= 1 && picked.day <= 31) {
+    const now = new Date();
+    let yr = picked.year || now.getFullYear();
+    let dt = new Date(yr, picked.mon - 1, picked.day);
+    if (!picked.year) {
+      const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      if (dt < todayMidnight) dt = new Date(yr + 1, picked.mon - 1, picked.day);
+    }
+    if (dt.getMonth() === picked.mon - 1 && dt.getDate() === picked.day) {
+      return formatLocalIsoDate(dt);
+    }
+  }
   return undefined;
 }
 
 function normTime(value) {
   if (value === null) return null;
-  const s = clipStr(value, 16);
+  const s = clipStr(value, 24).toLowerCase().replace(/\./g, '');
   if (!s) return undefined;
-  const m = TIME_24_RE.exec(s);
-  if (!m) return undefined;
-  return `${String(Number(m[1])).padStart(2, '0')}:${m[2]}`;
+  const m24 = TIME_24_RE.exec(s);
+  if (m24) return `${String(Number(m24[1])).padStart(2, '0')}:${m24[2]}`;
+  const m12 = /^(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(am|pm)$/.exec(s);
+  if (!m12) return undefined;
+  let hh = Number(m12[1]);
+  const mm = m12[2] || '00';
+  if (m12[3] === 'pm' && hh < 12) hh += 12;
+  if (m12[3] === 'am' && hh === 12) hh = 0;
+  return `${String(hh).padStart(2, '0')}:${mm}`;
 }
 
 function normPomMode(value) {
@@ -143,6 +203,12 @@ const VALID_SCHED_DAYS = new Set(['mwf', 'tth', 'sat', 'sun']);
 const VALID_SCHED_TAGS = new Set(['', 'ai', 'upsc', 'body', 'habit', 'college']);
 const VALID_NOTE_STYLES = new Set(['none', 'check', 'bullet', 'number']);
 const VALID_GOAL_SHAPES = new Set(['circle', 'bucket']);
+const VALID_NAV_POS = new Set(['top', 'bottom', 'left', 'right']);
+const VALID_JOURNAL_PAPERS = new Set(['plain', 'dots', 'grid', 'lines', 'quote1', 'quote2']);
+const VALID_MODALS = new Set([
+  'customize', 'colors', 'wallpaper', 'scorecard', 'streak',
+  'recap', 'profile', 'account', 'plan', 'habits', 'hub', 'pomodoro_subjects',
+]);
 
 const ACTION_SPECS = {
   start_pomodoro: {
@@ -226,6 +292,82 @@ const ACTION_SPECS = {
       return name ? { name } : null;
     },
     describe: (p) => `Add Pomodoro subject "${p.name}"`,
+  },
+
+  delete_pomodoro_subject: {
+    requiresConfirmation: true,
+    normalize(p) {
+      const id = clipStr(p.id, 60);
+      const name = clipStr(p.name ?? p.subject, 40);
+      if (!id && !name) return null;
+      return { ...(id ? { id } : {}), ...(name ? { name } : {}) };
+    },
+    describe: (p) => `Delete Pomodoro subject "${p.name || p.id}"`,
+  },
+
+  control_nsdr: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const raw = clipStr(p.action ?? p.state, 16).toLowerCase();
+      const action = raw === 'stop' ? 'pause' : (['play', 'pause', 'toggle', 'restart'].includes(raw) ? raw : 'toggle');
+      return { action };
+    },
+    describe: (p) => `${p.action === 'pause' ? 'Pause' : p.action === 'restart' ? 'Restart' : p.action === 'play' ? 'Play' : 'Toggle'} Susurrus NSDR audio`,
+  },
+
+  start_countdown_timer: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const seconds = toIntInRange(p.seconds, 5, 43200);
+      const minutes = toFiniteNumber(p.minutes ?? p.duration);
+      const open = toBool(p.open);
+      const out = {};
+      if (seconds !== null) out.seconds = seconds;
+      else if (minutes !== null && minutes > 0 && minutes <= 720) {
+        out.minutes = Math.round(minutes * 100) / 100;
+      } else {
+        out.minutes = 25;
+      }
+      if (open !== undefined) out.open = open;
+      return out;
+    },
+    describe: (p) => p.seconds ? `Start ${p.seconds}s countdown timer` : `Start ${p.minutes}m countdown timer`,
+  },
+
+  control_countdown_timer: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const raw = clipStr(p.action ?? p.state, 16).toLowerCase();
+      const action = raw === 'stop' ? 'reset' : (['start', 'pause', 'resume', 'reset'].includes(raw) ? raw : 'pause');
+      const out = { action };
+      const minutes = toFiniteNumber(p.minutes);
+      const seconds = toIntInRange(p.seconds, 5, 43200);
+      if (seconds !== null) out.seconds = seconds;
+      else if (minutes !== null && minutes > 0 && minutes <= 720) out.minutes = Math.round(minutes * 100) / 100;
+      return out;
+    },
+    describe: (p) => `${p.action.charAt(0).toUpperCase() + p.action.slice(1)} countdown timer`,
+  },
+
+  control_stopwatch: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const raw = clipStr(p.action ?? p.state, 16).toLowerCase();
+      const action = raw === 'stop' ? 'pause' : (['start', 'pause', 'resume', 'lap', 'reset'].includes(raw) ? raw : 'start');
+      return { action };
+    },
+    describe: (p) => `${p.action.charAt(0).toUpperCase() + p.action.slice(1)} stopwatch`,
+  },
+
+  set_hub_notes: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const text = clipBody(p.text ?? p.note ?? p.content, 3000);
+      if (!text) return null;
+      const append = toBool(p.append);
+      return { text, ...(append !== undefined ? { append } : {}) };
+    },
+    describe: () => 'Update Hub scratchpad notes',
   },
 
   create_savings_goal: {
@@ -336,6 +478,66 @@ const ACTION_SPECS = {
     describe: (p) => `Set ${p.category} monthly budget to ${p.amount}`,
   },
 
+  delete_money_transaction: {
+    requiresConfirmation: true,
+    normalize(p) {
+      const id = clipStr(p.id, 60);
+      const note = clipStr(p.note ?? p.desc ?? p.text, 120);
+      const category = clipStr(p.category, 40);
+      const amount = toFiniteNumber(p.amount);
+      const date = normDate(p.date);
+      if (!id && !note && !category && amount === null) return null;
+      return {
+        ...(id ? { id } : {}),
+        ...(note ? { note } : {}),
+        ...(category ? { category } : {}),
+        ...(amount !== null && amount > 0 ? { amount: Math.round(amount * 100) / 100 } : {}),
+        ...(date ? { date } : {}),
+      };
+    },
+    describe: (p) => `Delete transaction${p.note ? ` "${p.note}"` : p.amount ? ` (${p.amount})` : ''}`,
+  },
+
+  manage_recurring_transaction: {
+    requiresConfirmation: (p) => p.action === 'delete',
+    normalize(p) {
+      const rawAct = clipStr(p.action, 16).toLowerCase();
+      const action = rawAct === 'remove' || rawAct === 'delete' || rawAct === 'stop' ? 'delete' : 'add';
+      if (action === 'delete') {
+        const id = clipStr(p.id, 60);
+        const note = clipStr(p.note ?? p.name ?? p.category, 80);
+        if (!id && !note) return null;
+        return { action, ...(id ? { id } : {}), ...(note ? { note } : {}) };
+      }
+      const amount = toFiniteNumber(p.amount);
+      if (amount === null || amount <= 0 || amount > 1e10) return null;
+      const rawType = clipStr(p.type, 16).toLowerCase();
+      const type = rawType === 'income' ? 'income' : 'expense';
+      const category = clipStr(p.category, 40) || 'Other';
+      const note = clipStr(p.note ?? p.name, 80);
+      const day = toIntInRange(p.day, 1, 31) || 1;
+      return { action, amount: Math.round(amount * 100) / 100, type, category, ...(note ? { note } : {}), day };
+    },
+    describe: (p) => p.action === 'delete'
+      ? `Stop recurring transaction "${p.note || p.id}"`
+      : `Add recurring ${p.type} ${p.amount} (${p.note || p.category}) on day ${p.day}`,
+  },
+
+  set_money_settings: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const currency = clipStr(p.currency, 6);
+      const goalShape = clipStr(p.goalShape ?? p.shape, 16).toLowerCase();
+      const addCategory = clipStr(p.addCategory ?? p.category, 28);
+      const out = {};
+      if (currency) out.currency = currency;
+      if (VALID_GOAL_SHAPES.has(goalShape)) out.goalShape = goalShape;
+      if (addCategory) out.addCategory = addCategory;
+      return Object.keys(out).length ? out : null;
+    },
+    describe: () => 'Update Money settings',
+  },
+
   tick_habit: {
     requiresConfirmation: false,
     normalize(p) {
@@ -343,10 +545,12 @@ const ACTION_SPECS = {
       const label = clipStr(p.label ?? p.name ?? p.title, 80);
       if (!id && !label) return null;
       const done = toBool(p.done);
+      const date = normDate(p.date);
       return {
         ...(id ? { id } : {}),
         ...(label ? { label } : {}),
         ...(done !== undefined ? { done } : {}),
+        ...(date ? { date } : {}),
       };
     },
     describe: (p) => `${p.done === false ? 'Uncheck' : 'Tick'} habit "${p.label || p.id}"`,
@@ -359,7 +563,8 @@ const ACTION_SPECS = {
       if (!label) return null;
       const rawDays = clipStr(p.days, 40).toLowerCase();
       const days = rawDays || 'daily';
-      return { label, days };
+      const time = normTime(p.time);
+      return { label, days, ...(time ? { time } : {}) };
     },
     describe: (p) => `Add habit "${p.label}"`,
   },
@@ -371,12 +576,14 @@ const ACTION_SPECS = {
       const label = clipStr(p.label ?? p.name, 80);
       const newLabel = clipStr(p.newLabel, 80);
       const days = clipStr(p.days, 40).toLowerCase();
-      if ((!id && !label) || (!newLabel && !days)) return null;
+      const time = p.time === null ? null : normTime(p.time);
+      if ((!id && !label) || (!newLabel && !days && time === undefined)) return null;
       return {
         ...(id ? { id } : {}),
         ...(label ? { label } : {}),
         ...(newLabel ? { newLabel } : {}),
         ...(days ? { days } : {}),
+        ...(time !== undefined ? { time } : {}),
       };
     },
     describe: (p) => `Update habit "${p.label || p.id}"`,
@@ -581,9 +788,100 @@ const ACTION_SPECS = {
       const title = clipStr(p.title ?? p.name, 80);
       const date = normDate(p.date);
       if (!title || !date) return null;
-      return { title, date };
+      const rawTab = clipStr(p.tab, 24).toLowerCase();
+      const tab = VALID_TABS.has(rawTab) ? rawTab : TAB_ALIASES[rawTab];
+      return { title, date, ...(tab ? { tab } : {}) };
     },
     describe: (p) => `Add countdown "${p.title}" (${p.date})`,
+  },
+
+  update_countdown: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const id = clipStr(p.id, 60);
+      const title = clipStr(p.title ?? p.name, 80);
+      const newTitle = clipStr(p.newTitle, 80);
+      const date = normDate(p.date);
+      if ((!id && !title) && !date && !newTitle) return null;
+      if (!newTitle && !date) return null;
+      return {
+        ...(id ? { id } : {}),
+        ...(title ? { title } : {}),
+        ...(newTitle ? { newTitle } : {}),
+        ...(date ? { date } : {}),
+      };
+    },
+    describe: (p) => `Update countdown "${p.title || p.newTitle || p.id || ''}"`,
+  },
+
+  delete_countdown: {
+    requiresConfirmation: true,
+    normalize(p) {
+      const id = clipStr(p.id, 60);
+      const title = clipStr(p.title ?? p.name, 80);
+      return { ...(id ? { id } : {}), ...(title ? { title } : {}) };
+    },
+    describe: (p) => `Delete countdown "${p.title || p.id || 'countdown'}"`,
+  },
+
+  save_dashboard_note: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const id = clipStr(p.id, 60);
+      const title = clipStr(p.title ?? p.name, 80);
+      const newTitle = clipStr(p.newTitle, 80);
+      const note = p.note !== undefined ? clipBody(p.note, 3000) : (p.text !== undefined ? clipBody(p.text, 3000) : undefined);
+      const append = toBool(p.append);
+      const rawTab = clipStr(p.tab, 24).toLowerCase();
+      const tab = VALID_TABS.has(rawTab) ? rawTab : TAB_ALIASES[rawTab];
+      if (!id && !title && note === undefined) return null;
+      return {
+        ...(id ? { id } : {}),
+        ...(title ? { title } : {}),
+        ...(newTitle ? { newTitle } : {}),
+        ...(note !== undefined ? { note } : {}),
+        ...(append !== undefined ? { append } : {}),
+        ...(tab ? { tab } : {}),
+      };
+    },
+    describe: (p) => `Save dashboard note "${p.title || p.newTitle || 'Quick Note'}"`,
+  },
+
+  create_links_widget: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const title = clipStr(p.title ?? p.name, 80);
+      if (!title || !Array.isArray(p.links)) return null;
+      const links = [];
+      for (const l of p.links.slice(0, 20)) {
+        if (!l || typeof l !== 'object') continue;
+        const label = clipStr(l.label ?? l.title ?? l.name, 60);
+        if (!label) continue;
+        const rawUrl = clipStr(l.url, 300);
+        const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+        const rawTab = clipStr(l.tab, 24).toLowerCase();
+        const tab = VALID_TABS.has(rawTab) ? rawTab : TAB_ALIASES[rawTab];
+        if (!url && !tab) continue;
+        const freq = l.freq === 'daily' || l.freq === 'weekly' ? l.freq : undefined;
+        links.push({ label, ...(url ? { url } : { tab }), ...(freq ? { freq } : {}) });
+      }
+      if (!links.length) return null;
+      const rawTab = clipStr(p.tab, 24).toLowerCase();
+      const tab = VALID_TABS.has(rawTab) ? rawTab : TAB_ALIASES[rawTab];
+      return { title, links, ...(tab ? { tab } : {}) };
+    },
+    describe: (p) => `Create links card "${p.title}" (${p.links.length} links)`,
+  },
+
+  delete_dashboard_widget: {
+    requiresConfirmation: true,
+    normalize(p) {
+      const id = clipStr(p.id, 60);
+      const title = clipStr(p.title ?? p.name, 80);
+      if (!id && !title) return null;
+      return { ...(id ? { id } : {}), ...(title ? { title } : {}) };
+    },
+    describe: (p) => `Delete dashboard widget "${p.title || p.id}"`,
   },
 
   set_today_plan: {
@@ -591,10 +889,12 @@ const ACTION_SPECS = {
     normalize(p) {
       const plan = p.plan !== undefined ? clipBody(p.plan, 800) : undefined;
       const highlight = p.highlight !== undefined ? clipBody(p.highlight, 800) : undefined;
+      const appendPlan = toBool(p.appendPlan ?? p.append);
       if (plan === undefined && highlight === undefined) return null;
       return {
         ...(plan !== undefined ? { plan } : {}),
         ...(highlight !== undefined ? { highlight } : {}),
+        ...(appendPlan !== undefined ? { appendPlan } : {}),
       };
     },
     describe: () => "Update today's plan",
@@ -626,6 +926,12 @@ const ACTION_SPECS = {
         ...(listStyle ? { listStyle } : {}),
         ...(items.length ? { items } : {}),
       };
+      const folder = clipStr(p.folder, 60);
+      if (folder) out.folder = folder;
+      if (Array.isArray(p.labels)) {
+        const labels = p.labels.map((l) => clipStr(l, 40)).filter(Boolean).slice(0, 10);
+        if (labels.length) out.labels = labels;
+      }
       const pinned = toBool(p.pinned);
       const starred = toBool(p.starred);
       if (pinned !== undefined) out.pinned = pinned;
@@ -654,14 +960,26 @@ const ACTION_SPECS = {
       if (toggleItemText) out.toggleItemText = toggleItemText;
       const itemDone = toBool(p.itemDone);
       if (itemDone !== undefined) out.itemDone = itemDone;
+      const folder = clipStr(p.folder, 60);
+      if (folder) out.folder = folder;
+      if (Array.isArray(p.addLabels)) {
+        const addLabels = p.addLabels.map((l) => clipStr(l, 40)).filter(Boolean).slice(0, 10);
+        if (addLabels.length) out.addLabels = addLabels;
+      }
       const pinned = toBool(p.pinned);
-      if (pinned !== undefined) out.pinned = pinned;
       const starred = toBool(p.starred);
+      const archived = toBool(p.archived);
+      const trashed = toBool(p.trashed);
+      if (pinned !== undefined) out.pinned = pinned;
       if (starred !== undefined) out.starred = starred;
+      if (archived !== undefined) out.archived = archived;
+      if (trashed === false) out.trashed = false;
 
       const hasMutation = out.newTitle || out.body !== undefined || out.appendBody !== undefined
         || (out.addItems && out.addItems.length) || out.toggleItemText
-        || out.pinned !== undefined || out.starred !== undefined;
+        || out.folder || (out.addLabels && out.addLabels.length)
+        || out.pinned !== undefined || out.starred !== undefined
+        || out.archived !== undefined || out.trashed === false;
       return hasMutation ? out : null;
     },
     describe: (p) => `Update note "${p.title || p.newTitle || p.id || 'selected note'}"`,
@@ -723,6 +1041,32 @@ const ACTION_SPECS = {
     describe: (p) => `Add medicine "${p.name}"`,
   },
 
+  edit_medicine: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const id = clipStr(p.id, 60);
+      const name = clipStr(p.name, 80);
+      if (!id && !name) return null;
+      const out = { ...(id ? { id } : {}), ...(name ? { name } : {}) };
+      const newName = clipStr(p.newName, 80);
+      if (newName) out.newName = newName;
+      if (p.dose !== undefined) out.dose = clipStr(p.dose, 40);
+      if (Array.isArray(p.times)) {
+        const times = p.times.map(normTime).filter(Boolean).slice(0, 6);
+        if (times.length) out.times = times;
+      }
+      if (p.days !== undefined) out.days = clipStr(p.days, 40);
+      const stock = toIntInRange(p.stock, 0, 10000);
+      if (stock !== null) out.stock = stock;
+      if (p.until !== undefined) out.until = p.until === null ? '' : (normDate(p.until) || '');
+      if (p.notes !== undefined) out.notes = clipStr(p.notes, 200);
+      const hasMutation = out.newName || out.dose !== undefined || out.times || out.days !== undefined
+        || out.stock !== undefined || out.until !== undefined || out.notes !== undefined;
+      return hasMutation ? out : null;
+    },
+    describe: (p) => `Update medicine "${p.name || p.id}"`,
+  },
+
   restock_medicine: {
     requiresConfirmation: false,
     normalize(p) {
@@ -749,10 +1093,86 @@ const ACTION_SPECS = {
       const id = clipStr(p.id, 60);
       const title = clipStr(p.title ?? p.name, 100);
       const status = clipStr(p.status, 16).toLowerCase();
+      const progress = toIntInRange(p.progress ?? p.pr, 0, 100);
       if ((!id && !title) || !VALID_COURSE_STATUS.has(status)) return null;
-      return { ...(id ? { id } : {}), ...(title ? { title } : {}), status };
+      return {
+        ...(id ? { id } : {}),
+        ...(title ? { title } : {}),
+        status,
+        ...(progress !== null ? { progress } : {}),
+      };
     },
     describe: (p) => `Set course "${p.title || p.id}" to ${p.status}`,
+  },
+
+  add_course: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const title = clipStr(p.title ?? p.name, 120);
+      if (!title) return null;
+      const statusRaw = clipStr(p.status, 16).toLowerCase();
+      const status = VALID_COURSE_STATUS.has(statusRaw) ? statusRaw : 'pending';
+      const progress = toIntInRange(p.progress ?? p.pr, 0, 100);
+      const when = clipStr(p.when ?? p.w, 60);
+      const duration = clipStr(p.duration ?? p.c, 60);
+      const rawLink = clipStr(p.link, 200);
+      const link = /^https?:\/\//i.test(rawLink) ? rawLink : '';
+      const notes = clipStr(p.notes ?? p.nt, 300);
+      return {
+        title,
+        status,
+        ...(progress !== null ? { progress } : {}),
+        ...(when ? { when } : {}),
+        ...(duration ? { duration } : {}),
+        ...(link ? { link } : {}),
+        ...(notes ? { notes } : {}),
+      };
+    },
+    describe: (p) => `Add course "${p.title}"`,
+  },
+
+  edit_course: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const id = clipStr(p.id, 60);
+      const title = clipStr(p.title ?? p.name, 120);
+      const newTitle = clipStr(p.newTitle, 120);
+      if (!id && !title) return null;
+      const statusRaw = clipStr(p.status, 16).toLowerCase();
+      const status = VALID_COURSE_STATUS.has(statusRaw) ? statusRaw : undefined;
+      const progress = toIntInRange(p.progress ?? p.pr, 0, 100);
+      const when = p.when !== undefined ? clipStr(p.when, 60) : undefined;
+      const duration = p.duration !== undefined ? clipStr(p.duration, 60) : undefined;
+      const rawLink = clipStr(p.link, 200);
+      const link = p.link !== undefined ? (/^https?:\/\//i.test(rawLink) ? rawLink : '') : undefined;
+      const notes = p.notes !== undefined ? clipStr(p.notes, 300) : undefined;
+      if (!newTitle && !status && progress === null && when === undefined && duration === undefined && link === undefined && notes === undefined) {
+        return null;
+      }
+      return {
+        ...(id ? { id } : {}),
+        ...(title ? { title } : {}),
+        ...(newTitle ? { newTitle } : {}),
+        ...(status ? { status } : {}),
+        ...(progress !== null ? { progress } : {}),
+        ...(when !== undefined ? { when } : {}),
+        ...(duration !== undefined ? { duration } : {}),
+        ...(link !== undefined ? { link } : {}),
+        ...(notes !== undefined ? { notes } : {}),
+      };
+    },
+    describe: (p) => `Update course "${p.title || p.newTitle || p.id}"`,
+  },
+
+  delete_course: {
+    requiresConfirmation: true,
+    normalize(p) {
+      const id = clipStr(p.id, 60);
+      const title = clipStr(p.title ?? p.name, 120);
+      if (!id && !title) return null;
+      return { ...(id ? { id } : {}), ...(title ? { title } : {}) };
+    },
+    describe: (p) => `Delete course "${p.title || p.id}"`,
   },
 
   toggle_book_chapter: {
@@ -764,14 +1184,61 @@ const ACTION_SPECS = {
       const chNum = toIntInRange(p.chapter, 1, 200);
       const chStr = chNum === null ? clipStr(p.chapter, 80) : chNum;
       const done = toBool(p.done);
+      const statusRaw = clipStr(p.status, 16).toLowerCase();
+      const status = ['pending', 'reading', 'done'].includes(statusRaw) ? statusRaw : undefined;
+      const nextRevision = toBool(p.nextRevision ?? p.nextRev);
       return {
         ...(bookId ? { bookId } : {}),
         ...(bookTitle ? { bookTitle } : {}),
         ...(chStr ? { chapter: chStr } : {}),
         ...(done !== undefined ? { done } : {}),
+        ...(status ? { status } : {}),
+        ...(nextRevision !== undefined ? { nextRevision } : {}),
       };
     },
-    describe: (p) => `Update UPSC book chapter${p.bookTitle ? ` (${p.bookTitle})` : ''}`,
+    describe: (p) => `Update book${p.bookTitle ? ` "${p.bookTitle}"` : ''}`,
+  },
+
+  add_book: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const title = clipStr(p.title ?? p.bookTitle ?? p.name, 120);
+      if (!title) return null;
+      const author = clipStr(p.author, 80);
+      const subject = clipStr(p.subject, 60);
+      const notes = clipStr(p.notes, 300);
+      const chapters = Array.isArray(p.chapters)
+        ? p.chapters.map((c) => clipStr(c, 120)).filter(Boolean).slice(0, 60)
+        : undefined;
+      return {
+        title,
+        ...(author ? { author } : {}),
+        ...(subject ? { subject } : {}),
+        ...(notes ? { notes } : {}),
+        ...(chapters && chapters.length ? { chapters } : {}),
+      };
+    },
+    describe: (p) => `Add book "${p.title}"`,
+  },
+
+  delete_book: {
+    requiresConfirmation: true,
+    normalize(p) {
+      const bookId = clipStr(p.bookId ?? p.id, 60);
+      const bookTitle = clipStr(p.bookTitle ?? p.title ?? p.name, 120);
+      if (!bookId && !bookTitle) return null;
+      return { ...(bookId ? { bookId } : {}), ...(bookTitle ? { bookTitle } : {}) };
+    },
+    describe: (p) => `Remove book "${p.bookTitle || p.bookId}"`,
+  },
+
+  edit_upsc_title: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const title = clipStr(p.title, 80);
+      return title ? { title } : null;
+    },
+    describe: (p) => `Rename book tracker to "${p.title}"`,
   },
 
   update_project: {
@@ -799,6 +1266,67 @@ const ACTION_SPECS = {
     describe: (p) => `Update project "${p.name}"`,
   },
 
+  delete_project: {
+    requiresConfirmation: true,
+    normalize(p) {
+      const id = clipStr(p.id, 60);
+      const name = clipStr(p.name ?? p.title, 80);
+      if (!id && !name) return null;
+      return { ...(id ? { id } : {}), ...(name ? { name } : {}) };
+    },
+    describe: (p) => `Delete project "${p.name || p.id}"`,
+  },
+
+  add_roadmap_phase: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const title = clipStr(p.title ?? p.name, 80);
+      if (!title) return null;
+      const dates = clipStr(p.dates ?? p.d, 60);
+      const color = clipStr(p.color ?? p.c, 32);
+      const items = Array.isArray(p.items) ? p.items.map((x) => clipStr(x, 120)).filter(Boolean).slice(0, 25) : undefined;
+      return {
+        title,
+        ...(dates ? { dates } : {}),
+        ...(color ? { color } : {}),
+        ...(items && items.length ? { items } : {}),
+      };
+    },
+    describe: (p) => `Add roadmap phase "${p.title}"`,
+  },
+
+  update_roadmap_phase: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const title = clipStr(p.title ?? p.name, 80);
+      if (!title) return null;
+      const newTitle = clipStr(p.newTitle, 80);
+      const dates = p.dates !== undefined ? clipStr(p.dates, 60) : undefined;
+      const color = p.color ? clipStr(p.color, 32) : undefined;
+      const items = Array.isArray(p.items) ? p.items.map((x) => clipStr(x, 120)).filter(Boolean).slice(0, 25) : undefined;
+      const addItems = Array.isArray(p.addItems) ? p.addItems.map((x) => clipStr(x, 120)).filter(Boolean).slice(0, 20) : undefined;
+      if (!newTitle && dates === undefined && !color && !items && !addItems) return null;
+      return {
+        title,
+        ...(newTitle ? { newTitle } : {}),
+        ...(dates !== undefined ? { dates } : {}),
+        ...(color ? { color } : {}),
+        ...(items ? { items } : {}),
+        ...(addItems ? { addItems } : {}),
+      };
+    },
+    describe: (p) => `Update roadmap phase "${p.title}"`,
+  },
+
+  delete_roadmap_phase: {
+    requiresConfirmation: true,
+    normalize(p) {
+      const title = clipStr(p.title ?? p.name, 80);
+      return title ? { title } : null;
+    },
+    describe: (p) => `Delete roadmap phase "${p.title}"`,
+  },
+
   add_schedule_row: {
     requiresConfirmation: false,
     normalize(p) {
@@ -815,6 +1343,40 @@ const ACTION_SPECS = {
       };
     },
     describe: (p) => `Add ${p.day.toUpperCase()} timetable slot (${p.time}: ${p.subject})`,
+  },
+
+  edit_schedule_row: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const day = clipStr(p.day, 16).toLowerCase();
+      const matchSubject = clipStr(p.matchSubject ?? p.oldSubject, 100);
+      const matchTime = clipStr(p.matchTime ?? p.oldTime, 40);
+      const time = clipStr(p.time, 40);
+      const subject = clipStr(p.subject ?? p.activity, 100);
+      const rawTag = p.tag !== undefined ? clipStr(p.tag, 24).toLowerCase() : undefined;
+      if (!VALID_SCHED_DAYS.has(day) || (!matchSubject && !matchTime) || (!time && !subject && rawTag === undefined)) return null;
+      return {
+        day,
+        ...(matchSubject ? { matchSubject } : {}),
+        ...(matchTime ? { matchTime } : {}),
+        ...(time ? { time } : {}),
+        ...(subject ? { subject } : {}),
+        ...(rawTag !== undefined ? { tag: VALID_SCHED_TAGS.has(rawTag) ? rawTag : '' } : {}),
+      };
+    },
+    describe: (p) => `Update ${p.day.toUpperCase()} timetable slot`,
+  },
+
+  delete_schedule_row: {
+    requiresConfirmation: true,
+    normalize(p) {
+      const day = clipStr(p.day, 16).toLowerCase();
+      const subject = clipStr(p.subject ?? p.activity, 100);
+      const time = clipStr(p.time, 40);
+      if (!VALID_SCHED_DAYS.has(day) || (!subject && !time)) return null;
+      return { day, ...(subject ? { subject } : {}), ...(time ? { time } : {}) };
+    },
+    describe: (p) => `Remove ${p.day.toUpperCase()} timetable slot "${p.subject || p.time}"`,
   },
 
   log_body_fat: {
@@ -843,6 +1405,35 @@ const ACTION_SPECS = {
       return (out.weight !== undefined || out.waist !== undefined || out.neck !== undefined) ? out : null;
     },
     describe: () => 'Log body measurement',
+  },
+
+  manage_body_milestone: {
+    requiresConfirmation: (p) => p.action === 'delete',
+    normalize(p) {
+      const rawAct = clipStr(p.action, 16).toLowerCase();
+      const action = ['add', 'update', 'delete'].includes(rawAct) ? rawAct : 'add';
+      const value = toFiniteNumber(p.value ?? p.bf);
+      const label = clipStr(p.label, 80);
+      const when = clipStr(p.when, 40);
+      if (action === 'delete') {
+        if (value === null && !label) return null;
+        return { action, ...(value !== null ? { value: Math.round(value * 10) / 10 } : {}), ...(label ? { label } : {}) };
+      }
+      if (value === null || value < 3 || value > 70) return null;
+      return { action, value: Math.round(value * 10) / 10, ...(when ? { when } : {}), ...(label ? { label } : {}) };
+    },
+    describe: (p) => `${p.action === 'delete' ? 'Delete' : p.action === 'update' ? 'Update' : 'Add'} body milestone (${p.value || p.label})`,
+  },
+
+  delete_body_log: {
+    requiresConfirmation: true,
+    normalize(p) {
+      const raw = clipStr(p.kind, 24).toLowerCase();
+      const kind = raw.includes('meas') || raw.includes('weight') ? 'measurement' : 'bodyfat';
+      const date = normDate(p.date);
+      return { kind, ...(date ? { date } : {}) };
+    },
+    describe: (p) => `Delete ${p.kind} log${p.date ? ` (${p.date})` : ''}`,
   },
 
   log_period_day: {
@@ -909,6 +1500,35 @@ const ACTION_SPECS = {
     },
     describe: (p) => `Open ${p.tab} section`,
   },
+
+  customize_ui: {
+    requiresConfirmation: false,
+    normalize(p) {
+      const out = {};
+      const navPos = clipStr(p.navPosition ?? p.navPos ?? p.position, 16).toLowerCase();
+      if (VALID_NAV_POS.has(navPos)) out.navPosition = navPos;
+      const stickers = toBool(p.stickers);
+      if (stickers !== undefined) out.stickers = stickers;
+      const paper = clipStr(p.journalPaper ?? p.paper, 24).toLowerCase();
+      if (VALID_JOURNAL_PAPERS.has(paper)) out.journalPaper = paper;
+      const colorPreset = clipStr(p.colorPreset ?? p.preset, 40);
+      if (colorPreset) out.colorPreset = colorPreset;
+      const resetColors = toBool(p.resetColors);
+      if (resetColors !== undefined) out.resetColors = resetColors;
+      const resolveTab = (v) => {
+        const raw = clipStr(v, 24).toLowerCase().replace(/[\s-]+/g, '_');
+        return VALID_TABS.has(raw) ? raw : TAB_ALIASES[raw];
+      };
+      const navShow = resolveTab(p.navShow ?? p.showTab);
+      const navHide = resolveTab(p.navHide ?? p.hideTab);
+      if (navShow) out.navShow = navShow;
+      if (navHide && navHide !== 'dash') out.navHide = navHide;
+      const rawModal = clipStr(p.openModal ?? p.modal, 32).toLowerCase().replace(/[\s-]+/g, '_');
+      if (VALID_MODALS.has(rawModal)) out.openModal = rawModal;
+      return Object.keys(out).length ? out : null;
+    },
+    describe: () => 'Update M2028 appearance / UI',
+  },
 };
 
 function stripActionTags(rawText) {
@@ -950,20 +1570,80 @@ const ACTION_ALIASES = {
   resume_timer: { type: 'resume_pomodoro' },
   stop_timer: { type: 'stop_pomodoro' },
   reset_pomodoro: { type: 'stop_pomodoro' },
+  add_subject: { type: 'add_pomodoro_subject' },
+  create_subject: { type: 'add_pomodoro_subject' },
+  remove_pomodoro_subject: { type: 'delete_pomodoro_subject' },
+  remove_subject: { type: 'delete_pomodoro_subject' },
+  delete_subject: { type: 'delete_pomodoro_subject' },
+  play_nsdr: { type: 'control_nsdr', defaults: { action: 'play' } },
+  pause_nsdr: { type: 'control_nsdr', defaults: { action: 'pause' } },
+  stop_nsdr: { type: 'control_nsdr', defaults: { action: 'pause' } },
+  nsdr: { type: 'control_nsdr', defaults: { action: 'toggle' } },
+  add_countdown: { type: 'create_countdown' },
+  set_countdown: { type: 'create_countdown' },
+  new_countdown: { type: 'create_countdown' },
+  edit_countdown: { type: 'update_countdown' },
+  remove_countdown: { type: 'delete_countdown' },
+  set_countdown_timer: { type: 'start_countdown_timer' },
+  start_timer_countdown: { type: 'start_countdown_timer' },
+  pause_countdown: { type: 'control_countdown_timer', defaults: { action: 'pause' } },
+  pause_countdown_timer: { type: 'control_countdown_timer', defaults: { action: 'pause' } },
+  resume_countdown_timer: { type: 'control_countdown_timer', defaults: { action: 'resume' } },
+  reset_countdown_timer: { type: 'control_countdown_timer', defaults: { action: 'reset' } },
+  stop_countdown_timer: { type: 'control_countdown_timer', defaults: { action: 'reset' } },
+  start_stopwatch: { type: 'control_stopwatch', defaults: { action: 'start' } },
+  pause_stopwatch: { type: 'control_stopwatch', defaults: { action: 'pause' } },
+  stop_stopwatch: { type: 'control_stopwatch', defaults: { action: 'pause' } },
+  lap_stopwatch: { type: 'control_stopwatch', defaults: { action: 'lap' } },
+  reset_stopwatch: { type: 'control_stopwatch', defaults: { action: 'reset' } },
+  create_dashboard_note: { type: 'save_dashboard_note' },
+  add_dashboard_note: { type: 'save_dashboard_note' },
+  update_dashboard_note: { type: 'save_dashboard_note' },
   add_checklist: { type: 'create_list' },
   create_checklist: { type: 'create_list' },
   new_list: { type: 'create_list' },
   new_note: { type: 'create_note' },
   add_note: { type: 'create_note' },
   edit_note: { type: 'update_note' },
+  archive_note: { type: 'update_note', defaults: { archived: true } },
+  restore_note: { type: 'update_note', defaults: { trashed: false } },
   add_transaction: { type: 'add_money_transaction' },
   log_transaction: { type: 'add_money_transaction' },
   add_expense: { type: 'add_money_transaction', defaults: { type: 'expense' } },
   log_expense: { type: 'add_money_transaction', defaults: { type: 'expense' } },
   add_income: { type: 'add_money_transaction', defaults: { type: 'income' } },
   log_income: { type: 'add_money_transaction', defaults: { type: 'income' } },
+  delete_transaction: { type: 'delete_money_transaction' },
+  remove_transaction: { type: 'delete_money_transaction' },
+  add_recurring: { type: 'manage_recurring_transaction', defaults: { action: 'add' } },
+  add_recurring_transaction: { type: 'manage_recurring_transaction', defaults: { action: 'add' } },
+  delete_recurring_transaction: { type: 'manage_recurring_transaction', defaults: { action: 'delete' } },
+  set_currency: { type: 'set_money_settings' },
+  set_goal_shape: { type: 'set_money_settings' },
+  add_custom_book: { type: 'add_book' },
+  create_book: { type: 'add_book' },
+  remove_book: { type: 'delete_book' },
+  create_course: { type: 'add_course' },
+  update_course: { type: 'edit_course' },
+  remove_course: { type: 'delete_course' },
+  add_project: { type: 'update_project', defaults: { createIfMissing: true } },
+  create_project: { type: 'update_project', defaults: { createIfMissing: true } },
+  remove_project: { type: 'delete_project' },
+  add_phase: { type: 'add_roadmap_phase' },
+  create_phase: { type: 'add_roadmap_phase' },
+  update_phase: { type: 'update_roadmap_phase' },
+  edit_phase: { type: 'update_roadmap_phase' },
+  delete_phase: { type: 'delete_roadmap_phase' },
+  update_schedule_row: { type: 'edit_schedule_row' },
+  remove_schedule_row: { type: 'delete_schedule_row' },
+  add_body_milestone: { type: 'manage_body_milestone', defaults: { action: 'add' } },
+  delete_body_milestone: { type: 'manage_body_milestone', defaults: { action: 'delete' } },
   switch_theme: { type: 'set_theme' },
   change_theme: { type: 'set_theme' },
+  set_nav_position: { type: 'customize_ui' },
+  set_stickers: { type: 'customize_ui' },
+  set_journal_paper: { type: 'customize_ui' },
+  open_modal: { type: 'customize_ui' },
   navigate: { type: 'open_tab' },
   go_to_tab: { type: 'open_tab' },
   switch_tab: { type: 'open_tab' },
@@ -973,7 +1653,11 @@ function validateActionItem(rawItem, index) {
   if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) return null;
   const rawType = clipStr(rawItem.type ?? rawItem.action, 48).toLowerCase();
   const alias = ACTION_ALIASES[rawType];
-  const type = alias ? alias.type : rawType;
+  let type = alias ? alias.type : rawType;
+  if (!ACTION_SPECS[type] && (rawType === 'countdown' || rawType === 'start_countdown')) {
+    const bag = (rawItem.params && typeof rawItem.params === 'object') ? rawItem.params : rawItem;
+    type = (bag.date || bag.title) && !bag.minutes && !bag.seconds ? 'create_countdown' : 'start_countdown_timer';
+  }
   const spec = ACTION_SPECS[type];
   if (!spec) return null;
 
@@ -993,12 +1677,16 @@ function validateActionItem(rawItem, index) {
   const normalized = spec.normalize(rawParams);
   if (!normalized) return null;
 
+  const needsConfirm = typeof spec.requiresConfirmation === 'function'
+    ? Boolean(spec.requiresConfirmation(normalized))
+    : Boolean(spec.requiresConfirmation);
+
   return {
     id: `act_${index + 1}`,
     type,
     params: normalized,
     label: spec.describe(normalized),
-    requiresConfirmation: Boolean(spec.requiresConfirmation),
+    requiresConfirmation: needsConfirm,
   };
 }
 
@@ -1174,7 +1862,7 @@ function createActionStreamFilter() {
 function isReadOnlyQuery(userMessage) {
   const text = String(userMessage || '').trim();
   if (!text) return false;
-  const hasActionVerb = /\b(start|pause|resume|stop|end|reset|edit|change|update|modify|adjust|set|add|create|make|put|deposit|tick|check|uncheck|mark|complete|finish|toggle|reopen|delete|remove|clear|trash|log|record|take|took|restock|block|limit|switch|open|hide|show|pin|unpin|star|unstar|rename|extend|shorten|increase|decrease|top\s*up|spend|spent|bought|paid)\b/i.test(text);
+  const hasActionVerb = /\b(start|pause|resume|stop|end|reset|edit|change|update|modify|adjust|set|add|create|make|put|deposit|tick|check|uncheck|mark|complete|finish|toggle|reopen|delete|remove|clear|trash|archive|restore|log|record|take|took|restock|block|limit|switch|open|hide|show|pin|unpin|star|unstar|rename|extend|shorten|increase|decrease|top\s*up|spend|spent|bought|paid|play|lap|move)\b/i.test(text);
   if (hasActionVerb) return false;
   return /^\s*(summarise|summarize|summary|review|weekly\s+review|plan\s+(?:my|the)\s+day|what|why|how|which|who|where|when|tell\s+me|explain|compare|am\s+i|are\s+there|do\s+i\s+have|status)\b/i.test(text)
     || /\?\s*$/.test(text);
@@ -1183,10 +1871,11 @@ function isReadOnlyQuery(userMessage) {
 function hasActionIntent(userMessage) {
   const text = String(userMessage || '').trim();
   if (!text || /^\s*remember\b/i.test(text) || isReadOnlyQuery(text)) return false;
-  return /\b(start|pause|resume|stop|reset|edit|change|update|modify|adjust|set|add|create|make|put|deposit|tick|check|uncheck|mark|complete|finish|toggle|reopen|delete|remove|clear|trash|log|record|take|took|restock|block|limit|switch|open|rename|extend|shorten|increase|decrease|top\s*up|spend|spent|bought|paid|pomodoro|savings|goal)\b/i.test(text);
+  return /\b(start|pause|resume|stop|reset|edit|change|update|modify|adjust|set|add|create|make|put|deposit|tick|check|uncheck|mark|complete|finish|toggle|reopen|delete|remove|clear|trash|archive|restore|log|record|take|took|restock|block|limit|switch|open|hide|show|pin|unpin|star|unstar|rename|extend|shorten|increase|decrease|top\s*up|spend|spent|bought|paid|play|lap|move|pomodoro|countdown|timer|stopwatch|nsdr|susurrus|savings|goal|budget|recurring|habit|task|checklist|note|medicine|book|chapter|course|project|roadmap|phase|timetable|schedule|body\s*fat|weight|waist|neck|milestone|period|theme|wallpaper|sticker|paper|nav|sidebar|modal|scorecard|recap|hub)\b/i.test(text);
 }
 
 function buildActionRecoveryMessages({ message, context }) {
+  const text = String(message || '').toLowerCase();
   const miniCtx = {};
   if (context && typeof context === 'object') {
     if (context.today) miniCtx.today = context.today;
@@ -1200,10 +1889,14 @@ function buildActionRecoveryMessages({ message, context }) {
       miniCtx.goals = context.money.goals.slice(0, 8).map((g) => ({ id: g.id, name: g.name, saved: g.saved, target: g.target }));
     }
     if (context.pomodoro) {
-      miniCtx.pomodoro = context.pomodoro.timer || context.pomodoro;
+      miniCtx.pomodoro = {
+        subjects: context.pomodoro.subjects,
+        timer: context.pomodoro.timer,
+      };
     }
-    if (context.plans && Array.isArray(context.plans.checklists)) {
-      miniCtx.checklists = context.plans.checklists.slice(0, 6);
+    if (context.plans) {
+      if (Array.isArray(context.plans.checklists)) miniCtx.checklists = context.plans.checklists.slice(0, 5);
+      if (Array.isArray(context.plans.countdowns)) miniCtx.countdowns = context.plans.countdowns.slice(0, 5);
     }
     if (context.medicines && Array.isArray(context.medicines.items)) {
       miniCtx.medicines = context.medicines.items.slice(0, 8).map((m) => ({ name: m.name, dose: m.dose }));
@@ -1211,18 +1904,43 @@ function buildActionRecoveryMessages({ message, context }) {
     if (context.notes && Array.isArray(context.notes.recent)) {
       miniCtx.notes = context.notes.recent.slice(0, 6).map((n) => ({ id: n.id, title: n.title }));
     }
+    if (/\b(book|chapter|upsc|revision|ncert|laxmikant)\b/.test(text) && context.upscBooks) {
+      miniCtx.books = context.upscBooks.books;
+    }
+    if (/\b(course|cs50|harvard|huggingface)\b/.test(text) && context.courses) {
+      miniCtx.courses = context.courses.items;
+    }
+    if (/\b(project)\b/.test(text) && context.projects) {
+      miniCtx.projects = context.projects.recent;
+    }
+    if (/\b(phase|roadmap)\b/.test(text) && context.roadmap) {
+      miniCtx.roadmap = context.roadmap.top;
+    }
+  }
+
+  const domainRules = [
+    '- Savings/Money: create_savings_goal(name,target,saved?,pin?,shape?), update_savings_goal(name?,id?,addAmount?,setSaved?,target?,newName?) (deposits pass addAmount only, never setSaved or target unless asked), delete_savings_goal(name?), add_money_transaction(amount,type:expense|income,category?,note?,date?), delete_money_transaction(note?,amount?), set_budget(category,amount), manage_recurring_transaction(action:add|delete,amount?,type?,category?,note?,day?), set_money_settings(currency?,goalShape?,addCategory?).',
+    '- Tasks/Habits: add_task(text,date?,time?), toggle_task(id?,text?,done:true|false), edit_task(id?,text?,newText?,date?,time?), delete_task(id?,text?), tick_habit(id?,label?,done:true|false,date?), add_habit(label,days?,time?), edit_habit(id?,label?,newLabel?,days?,time?), mark_all_habits_today().',
+    '- Pomodoro/Timers/Countdowns: start_pomodoro(minutes?,mode?:focus|break|long_break,subject?,totalSessions?) (adds new subject automatically), pause_pomodoro(), resume_pomodoro(), stop_pomodoro(), edit_pomodoro(focusMinutes?,breakMinutes?,longBreakMinutes?,remainingMinutes?,mode?,subject?,totalSessions?,sound?), add_pomodoro_subject(name), delete_pomodoro_subject(name), control_nsdr(action:play|pause|toggle|restart), create_countdown(title,date) (for future calendar date/days), update_countdown(title,newTitle?,date?), delete_countdown(title), start_countdown_timer(minutes?,seconds?) (for minute/second countdown), control_countdown_timer(action:pause|resume|reset), control_stopwatch(action:start|pause|resume|lap|reset).',
+  ];
+
+  if (/\b(checklist|list|item|plan|highlight|widget|link|hub|scratchpad|dashboard)\b/.test(text)) {
+    domainRules.push('- Widgets/Lists/Plans: create_list(title,items), add_list_item(listTitle,text), toggle_list_item(listTitle,itemText,done?), edit_list_item(listTitle,itemText,newText), delete_list_item(listTitle,itemText), delete_list(listTitle), save_dashboard_note(title,note?,append?), create_links_widget(title,links:[{label,url?,tab?,freq?}]), delete_dashboard_widget(title), set_today_plan(plan?,highlight?,appendPlan?), toggle_dashboard_widget(widgetId,visible?), set_hub_notes(text,append?).');
+  }
+  if (/\b(note|folder|label|archive|restore|trash|med|medicine|pill|dose|restock)\b/.test(text)) {
+    domainRules.push('- Notes/Meds: create_note(title?,body?,listStyle?,items?,folder?,labels?), update_note(title?,newTitle?,body?,appendBody?,addItems?,toggleItemText?,folder?,addLabels?,pinned?,starred?,archived?,trashed?), delete_note(title), take_medicine(name?,taken:true), add_medicine(name,dose?,times?,stock?), edit_medicine(name,newName?,dose?,times?,stock?), restock_medicine(name,addStock), delete_medicine(name).');
+  }
+  if (/\b(book|chapter|revision|course|project|roadmap|phase|timetable|schedule|body|weight|waist|neck|milestone|period|flow|block|limit|site)\b/.test(text)) {
+    domainRules.push('- Study/Schedule/Body/Block: toggle_book_chapter(bookTitle,chapter?,done?,status?,nextRevision?), add_book(title,author?,subject?,notes?,chapters?), delete_book(bookTitle), edit_upsc_title(title), set_course_status(title,status,progress?), add_course(title,when?,duration?,link?,status?), edit_course(title,newTitle?,status?,progress?), delete_course(title), update_project(name,status?,log?,createIfMissing?), delete_project(name), add_roadmap_phase(title,dates?,items?), update_roadmap_phase(title,newTitle?,dates?,addItems?), delete_roadmap_phase(title), add_schedule_row(day:mwf|tth|sat|sun,time,subject,tag?), edit_schedule_row(day,matchSubject?,matchTime?,time?,subject?,tag?), delete_schedule_row(day,subject?,time?), log_body_fat(value,date?), log_body_measurement(weight?,waist?,neck?), manage_body_milestone(action:add|update|delete,value,when?,label?), delete_body_log(kind:bodyfat|measurement,date?), log_period_day(date?,period?,flow?,symptoms?,note?), add_blocked_site(domain), set_site_limit(domain,minutes).');
+  }
+  if (/\b(theme|dark|light|pink|journal|tab|open|nav|sidebar|sticker|paper|color|preset|modal|scorecard|recap|wallpaper|customize|profile|account)\b/.test(text)) {
+    domainRules.push('- Appearance/Navigation: set_theme(theme:dark|light|pink|journal), open_tab(tab:dash|tasks|habits|pomo|notes|block|money|upsc|ai|road|sched|body|draw|period|wall), customize_ui(navPosition?:top|bottom|left|right,stickers?:bool,journalPaper?:plain|dots|grid|lines|quote1|quote2,colorPreset?,resetColors?,navShow?,navHide?,openModal?:customize|colors|wallpaper|scorecard|streak|recap|profile|account|plan|habits|hub|pomodoro_subjects).');
   }
 
   const system = [
     'Convert the user request into M2028 app actions if and only if they explicitly requested changes.',
     'Output ONLY <thalaivar_actions>[...]</thalaivar_actions> with a valid JSON array (or <thalaivar_actions>[]</thalaivar_actions> if no app mutation is requested). No prose.',
-    'Rules:',
-    '- Add money to savings goal: {"type":"update_savings_goal","params":{"name":"<goal>","addAmount":<number>}} (never include setSaved or target unless asked to replace/change target).',
-    '- Create savings goal: {"type":"create_savings_goal","params":{"name":"...","target":<number>,"saved":<number>}}',
-    '- Task add/complete/delete: add_task(text,date?,time?), toggle_task(id?,text?,done:true|false), edit_task(id?,text?,newText?,date?,time?), delete_task(id?,text?)',
-    '- Habit tick/add: tick_habit(id?,label?,done:true|false), add_habit(label,days?), mark_all_habits_today()',
-    '- Pomodoro: start_pomodoro(minutes?,mode?,subject?), pause_pomodoro(), resume_pomodoro(), stop_pomodoro(), edit_pomodoro(focusMinutes?,breakMinutes?,subject?)',
-    '- Checklists/Plans/Notes/Meds/Money/UI: create_list(title,items), add_list_item(listTitle,text), toggle_list_item(listTitle,itemText,done?), set_today_plan(plan?,highlight?), create_note(title?,body?,listStyle?,items?), update_note(...), take_medicine(name?,taken:true), add_money_transaction(amount,type,category?,note?), set_theme(theme), open_tab(tab).',
+    ...domainRules,
     `Current state JSON: ${JSON.stringify(miniCtx)}`,
   ].join('\n');
 

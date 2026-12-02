@@ -82,10 +82,19 @@ try {
     -RestartCount 10 `
     -RestartInterval (New-TimeSpan -Minutes 1) `
     -MultipleInstances IgnoreNew
+  $desc = 'Keep THALAIVAR AI running whenever signed in (auto-heals after boot, sleep, unlock, or network changes)'
+  $registered = $false
   try {
-    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $triggers -Settings $settings -Description 'Keep THALAIVAR AI running whenever signed in (auto-heals after boot, sleep, unlock, or network changes)' -Force | Out-Null
-  } catch {
-    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($logonTrigger, $keepAliveTrigger) -Settings $settings -Description 'Keep THALAIVAR AI running whenever signed in (auto-heals after boot, sleep, or network changes)' -Force | Out-Null
+    $startupTrigger = New-ScheduledTaskTrigger -AtStartup
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger ($triggers + @($startupTrigger)) -Settings $settings -Description $desc -Force -ErrorAction Stop | Out-Null
+    $registered = $true
+  } catch {}
+  if (-not $registered) {
+    try {
+      Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $triggers -Settings $settings -Description $desc -Force -ErrorAction Stop | Out-Null
+    } catch {
+      Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($logonTrigger, $keepAliveTrigger) -Settings $settings -Description $desc -Force | Out-Null
+    }
   }
   Write-Output "Installed scheduled task: $taskName"
 } catch {

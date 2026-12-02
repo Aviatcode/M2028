@@ -70,7 +70,7 @@
   let discoveringPromise = null;
   let lastHealthOk = false;
 
-  const OFFLINE_BACKOFF_MS = [5000, 10000, 15000, 30000, 30000, 60000];
+  const OFFLINE_BACKOFF_MS = [3000, 5000, 8000, 12000, 15000];
 
   function lsGet(key) {
     try { return localStorage.getItem(key); } catch { return null; }
@@ -320,10 +320,7 @@
       if (saved && !isTemporaryTunnel(saved)) return false;
       const current = saved || normalizeEndpoint(state.endpoint);
 
-      const rawUrl = await fetchDiscoveryJson(discovery + '?t=' + Date.now());
-      if (applyDiscoveredEndpoint(rawUrl, current)) return true;
-
-      if (allowApiFallback && Date.now() - lastApiDiscoveryAt > 30000) {
+      if (allowApiFallback && Date.now() - lastApiDiscoveryAt > 10000) {
         const apiUrl = apiDiscoveryUrl();
         if (apiUrl) {
           lastApiDiscoveryAt = Date.now();
@@ -331,6 +328,10 @@
           if (applyDiscoveredEndpoint(freshUrl, current)) return true;
         }
       }
+
+      const rawUrl = await fetchDiscoveryJson(discovery + '?t=' + Date.now());
+      if (applyDiscoveredEndpoint(rawUrl, current)) return true;
+
       return false;
     })();
     try {

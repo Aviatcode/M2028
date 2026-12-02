@@ -138,7 +138,7 @@ function Test-Tunnel([string]$Url) {
   return $false
 }
 
-function Ensure-Ollama {
+function Ensure-Ollama([switch]$NoWait) {
   if (Test-Ollama) { return $true }
   for ($w = 0; $w -lt 60; $w++) {
     $setupProcs = @(Get-Process -Name 'OllamaSetup*' -ErrorAction SilentlyContinue)
@@ -157,7 +157,22 @@ function Ensure-Ollama {
   Start-Process -FilePath $ollama.Source -ArgumentList 'serve' -WindowStyle Hidden `
     -RedirectStandardOutput $logs.Out `
     -RedirectStandardError $logs.Err
+  if ($NoWait) { return $true }
   for ($i = 0; $i -lt 30; $i++) {
+    Start-Sleep -Seconds 2
+    if (Test-Ollama) {
+      Write-Log 'Ollama is reachable.'
+      return $true
+    }
+  }
+  Write-Log 'Ollama did not become reachable.'
+  return $false
+}
+
+function Wait-OllamaReady([int]$MaxWaitSec = 60) {
+  if (Test-Ollama) { return $true }
+  $steps = [Math]::Max(1, [int][Math]::Ceiling($MaxWaitSec / 2))
+  for ($i = 0; $i -lt $steps; $i++) {
     Start-Sleep -Seconds 2
     if (Test-Ollama) {
       Write-Log 'Ollama is reachable.'
@@ -257,8 +272,15 @@ function Ensure-Tunnel([switch]$Sync, [switch]$SkipRemoteCheck) {
 
   $existingUrl = Read-Trimmed $urlFile
   $publishedUrl = Read-Trimmed $publishedFile
+  $freshGrace = $false
+  if (Test-Path -LiteralPath $urlFile) {
+    try {
+      $ageSec = ((Get-Date) - (Get-Item -LiteralPath $urlFile).LastWriteTime).TotalSeconds
+      $freshGrace = ($ageSec -ge 0 -and $ageSec -lt 75)
+    } catch {}
+  }
   if ((Test-TrackedTunnelAlive) -and $existingUrl -and ($publishedUrl -eq $existingUrl)) {
-    if ($SkipRemoteCheck -or (Test-Tunnel $existingUrl)) {
+    if ($SkipRemoteCheck -or $freshGrace -or (Test-Tunnel $existingUrl)) {
       return $true
     }
   }
@@ -319,27 +341,18 @@ if ($Watch) {
     $nextTunnelProbeAt = [DateTime]::MinValue
     $nextPruneAt = (Get-Date).AddMinutes(60)
     $tunnelFails = 0
-    if (Ensure-Ollama) {
-      $backend = Ensure-Backend
-      if ($backend.Ok) {
-        if (-not (Test-TrackedTunnelAlive) -or -not (Read-Trimmed $urlFile) -or ((Read-Trimmed $publishedFile) -ne (Read-Trimmed $urlFile))) {
-          # Launch tunnel recovery first so it runs in parallel with LLM warmup.
-          Ensure-Tunnel | Out-Null
-          $nextTunnelAt = (Get-Date).AddSeconds(20)
-        } else {
-          $nextTunnelProbeAt = [DateTime]::MinValue
-        }
-        if ($backend.Started) { Invoke-Warmup }
-        if ((Get-Date) -ge $nextTunnelAt) {
-          if (Ensure-Tunnel -Sync) {
-            $tunnelFails = 0
-            $nextTunnelAt = [DateTime]::MinValue
-            $nextTunnelProbeAt = (Get-Date).AddSeconds(180)
-          } else {
-            $tunnelFails = 1
-            $nextTunnelAt = (Get-Date).AddSeconds(15)
-          }
-        }
+    # Start Ollama, backend, and quick tunnel concurrently at boot/sign-in so total startup takes seconds instead of serializing.
+    Ensure-Ollama -NoWait | Out-Null
+    $backend = Ensure-Backend
+    if ($backend.Ok) {
+      if (-not (Test-TrackedTunnelAlive) -or -not (Read-Trimmed $urlFile) -or ((Read-Trimmed $publishedFile) -ne (Read-Trimmed $urlFile))) {
+        Ensure-Tunnel | Out-Null
+        $nextTunnelAt = (Get-Date).AddSeconds(30)
+      } else {
+        $nextTunnelProbeAt = (Get-Date).AddSeconds(90)
+      }
+      if ((Wait-OllamaReady -MaxWaitSec 60) -and $backend.Started) {
+        Invoke-Warmup
       }
     }
 

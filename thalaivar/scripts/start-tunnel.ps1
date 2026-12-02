@@ -228,7 +228,14 @@ try {
     }
   }
   $processes = @(Get-Process -Name cloudflared -ErrorAction SilentlyContinue)
-  if ($trackedProc -and (Test-Tunnel $existingUrl)) {
+  $freshGrace = $false
+  if (Test-Path -LiteralPath $urlFile) {
+    try {
+      $ageSec = ((Get-Date) - (Get-Item -LiteralPath $urlFile).LastWriteTime).TotalSeconds
+      $freshGrace = ($ageSec -ge 0 -and $ageSec -lt 75)
+    } catch {}
+  }
+  if ($trackedProc -and $existingUrl -and ($freshGrace -or (Test-Tunnel $existingUrl))) {
     if ($publishedUrl -ne $existingUrl) {
       Write-Log ("Publishing existing healthy tunnel: {0}" -f $existingUrl)
       try { Publish-Url $existingUrl } catch { Write-Log ("Tunnel address publish failed: {0}" -f $_.Exception.Message) }

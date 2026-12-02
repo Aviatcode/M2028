@@ -1649,23 +1649,42 @@ const ACTION_ALIASES = {
   switch_tab: { type: 'open_tab' },
 };
 
+function coerceStringActionItem(rawItem) {
+  if (typeof rawItem !== 'string') return rawItem;
+  const m = /^\s*([a-z0-9_]+)\s*\(\s*([\s\S]*?)\s*\)\s*;?\s*$/i.exec(rawItem);
+  if (!m) return null;
+  const type = m[1];
+  const arg = m[2].trim();
+  if (!arg) return { type, params: {} };
+  try {
+    const parsed = JSON.parse(arg);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { type, params: parsed };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function validateActionItem(rawItem, index) {
-  if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) return null;
-  const rawType = clipStr(rawItem.type ?? rawItem.action, 48).toLowerCase();
+  const coerced = coerceStringActionItem(rawItem);
+  if (!coerced || typeof coerced !== 'object' || Array.isArray(coerced)) return null;
+  const rawType = clipStr(coerced.type ?? coerced.action, 48).toLowerCase();
   const alias = ACTION_ALIASES[rawType];
   let type = alias ? alias.type : rawType;
   if (!ACTION_SPECS[type] && (rawType === 'countdown' || rawType === 'start_countdown')) {
-    const bag = (rawItem.params && typeof rawItem.params === 'object') ? rawItem.params : rawItem;
+    const bag = (coerced.params && typeof coerced.params === 'object') ? coerced.params : coerced;
     type = (bag.date || bag.title) && !bag.minutes && !bag.seconds ? 'create_countdown' : 'start_countdown_timer';
   }
   const spec = ACTION_SPECS[type];
   if (!spec) return null;
 
   let rawParams = {};
-  if (rawItem.params && typeof rawItem.params === 'object' && !Array.isArray(rawItem.params)) {
-    rawParams = { ...rawItem.params };
+  if (coerced.params && typeof coerced.params === 'object' && !Array.isArray(coerced.params)) {
+    rawParams = { ...coerced.params };
   } else {
-    rawParams = { ...rawItem };
+    rawParams = { ...coerced };
     delete rawParams.type;
     delete rawParams.action;
     delete rawParams.params;
@@ -1939,7 +1958,8 @@ function buildActionRecoveryMessages({ message, context }) {
 
   const system = [
     'Convert the user request into M2028 app actions if and only if they explicitly requested changes.',
-    'Output ONLY <thalaivar_actions>[...]</thalaivar_actions> with a valid JSON array (or <thalaivar_actions>[]</thalaivar_actions> if no app mutation is requested). No prose.',
+    'Output ONLY <thalaivar_actions>[{"type":"...","params":{...}}]</thalaivar_actions> with JSON objects inside the array (or <thalaivar_actions>[]</thalaivar_actions>). NEVER output prose, code fences, or function-call strings.',
+    'Example: <thalaivar_actions>[{"type":"create_countdown","params":{"title":"6 days, 8 movies","date":"6 days"}}]</thalaivar_actions>',
     ...domainRules,
     `Current state JSON: ${JSON.stringify(miniCtx)}`,
   ].join('\n');

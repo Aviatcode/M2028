@@ -917,4 +917,13 @@ test('actions parser handles natural dates, 12h times, dynamic confirmation, and
   });
   assert.match(rec[0].content, /create_countdown/);
   assert.match(rec[0].content, /start_countdown_timer/);
+
+  const stringCall = extractActions(
+    '<thalaivar_actions>["create_countdown({\\"title\\": \\"6 days, 8 movies\\", \\"date\\": \\"6 days\\"})","pause_pomodoro()"]</thalaivar_actions>'
+  );
+  assert.equal(stringCall.actions.length, 2);
+  assert.equal(stringCall.actions[0].type, 'create_countdown');
+  assert.equal(stringCall.actions[0].params.title, '6 days, 8 movies');
+  assert.match(stringCall.actions[0].params.date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(stringCall.actions[1].type, 'pause_pomodoro');
 });

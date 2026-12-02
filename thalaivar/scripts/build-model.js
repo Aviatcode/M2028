@@ -92,6 +92,11 @@ function main() {
     throw new Error('ollama create failed. The previous model (if any) is unchanged.');
   }
 
+  try {
+    ollama(['stop', MODEL_NAME], { capture: true });
+    console.log(`Unloaded cached ${MODEL_NAME} runtime so next request loads fresh weights.`);
+  } catch { /* ollama serve might not be active */ }
+
   console.log(`Done. Test it with: ollama run ${MODEL_NAME} "Who are you?"`);
 }
 

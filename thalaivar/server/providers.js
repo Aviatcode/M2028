@@ -203,20 +203,27 @@ class OllamaProvider {
     return { ok: true, provider: 'ollama', model: selected, loaded: true };
   }
 
-  async chat({ messages, model, onToken, signal }) {
+  async chat({ messages, model, onToken, signal, options = {} }) {
     const selected = validateModelName(model || this.model);
+    const ollamaOptions = {
+      temperature: 0.65,
+      top_p: 0.9,
+      repeat_penalty: 1.08,
+      num_ctx: 4096,
+      num_predict: 420,
+    };
+    if (options && typeof options === 'object') {
+      if (Number.isFinite(options.temperature)) ollamaOptions.temperature = options.temperature;
+      if (Number.isFinite(options.top_p)) ollamaOptions.top_p = options.top_p;
+      if (Number.isFinite(options.num_ctx)) ollamaOptions.num_ctx = options.num_ctx;
+      if (Number.isFinite(options.num_predict)) ollamaOptions.num_predict = options.num_predict;
+    }
     const body = {
       model: selected,
       messages,
       stream: true,
       keep_alive: '30m',
-      options: {
-        temperature: 0.65,
-        top_p: 0.9,
-        repeat_penalty: 1.08,
-        num_ctx: 4096,
-        num_predict: 420,
-      },
+      options: ollamaOptions,
     };
 
     let response;
@@ -424,19 +431,23 @@ class OpenAIProvider {
     return { ok: true, provider: 'openai', model: selected, loaded: true };
   }
 
-  async chat({ messages, model, onToken, signal }) {
+  async chat({ messages, model, onToken, signal, options = {} }) {
     const selected = validateModelName(model || this.model);
+    const temperature = options && Number.isFinite(options.temperature) ? options.temperature : 0.65;
+    const maxTokens = options && Number.isFinite(options.num_predict) ? options.num_predict : undefined;
+    const payload = {
+      model: selected,
+      messages,
+      stream: true,
+      temperature,
+    };
+    if (maxTokens) payload.max_tokens = maxTokens;
     let response;
     try {
       response = await fetch(`${this.baseUrl}/chat/completions`, {
         method: 'POST',
         headers: this._headers({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          model: selected,
-          messages,
-          stream: true,
-          temperature: 0.65,
-        }),
+        body: JSON.stringify(payload),
         signal: combinedSignal(signal, this.requestTimeoutMs),
       });
     } catch (error) {

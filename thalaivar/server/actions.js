@@ -17,7 +17,7 @@ function clipBody(value, maxLen) {
 }
 
 function toFiniteNumber(value) {
-  if (value === null || value === undefined || value === '') return null;
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null;
   const num = Number(value);
   return Number.isFinite(num) ? num : null;
 }
@@ -259,13 +259,13 @@ const ACTION_SPECS = {
       if (name) out.name = name;
       if (newName) out.newName = newName;
 
-      const addAmount = toFiniteNumber(p.addAmount ?? p.add ?? p.delta ?? p.amount);
-      if (addAmount !== null && Math.abs(addAmount) <= 1e9 && p.setSaved === undefined) {
-        out.addAmount = Math.round(addAmount * 100) / 100;
-      }
-      const setSaved = toFiniteNumber(p.setSaved ?? p.saved);
+      const setSaved = toFiniteNumber(p.setSaved ?? (p.addAmount === undefined ? p.saved : undefined));
       if (setSaved !== null && setSaved >= 0 && setSaved <= 1e10) {
         out.setSaved = Math.round(setSaved * 100) / 100;
+      }
+      const addAmount = toFiniteNumber(p.addAmount ?? p.add ?? p.delta ?? p.amount);
+      if (addAmount !== null && Math.abs(addAmount) <= 1e9 && out.setSaved === undefined) {
+        out.addAmount = Math.round(addAmount * 100) / 100;
       }
       const target = toFiniteNumber(p.target ?? p.goal);
       if (target !== null && target > 0 && target <= 1e10) {
@@ -918,20 +918,76 @@ function stripActionTags(rawText) {
   return text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+const ACTION_ALIASES = {
+  add_to_savings_goal: { type: 'update_savings_goal' },
+  add_to_goal: { type: 'update_savings_goal' },
+  update_goal: { type: 'update_savings_goal' },
+  add_goal_amount: { type: 'update_savings_goal' },
+  deposit_goal: { type: 'update_savings_goal' },
+  add_savings: { type: 'update_savings_goal' },
+  contribute_goal: { type: 'update_savings_goal' },
+  new_savings_goal: { type: 'create_savings_goal' },
+  add_savings_goal: { type: 'create_savings_goal' },
+  add_goal: { type: 'create_savings_goal' },
+  complete_task: { type: 'toggle_task', defaults: { done: true } },
+  finish_task: { type: 'toggle_task', defaults: { done: true } },
+  check_task: { type: 'toggle_task', defaults: { done: true } },
+  mark_task_done: { type: 'toggle_task', defaults: { done: true } },
+  done_task: { type: 'toggle_task', defaults: { done: true } },
+  create_task: { type: 'add_task' },
+  new_task: { type: 'add_task' },
+  update_task: { type: 'edit_task' },
+  modify_task: { type: 'edit_task' },
+  reschedule_task: { type: 'edit_task' },
+  complete_habit: { type: 'tick_habit', defaults: { done: true } },
+  check_habit: { type: 'tick_habit', defaults: { done: true } },
+  mark_habit: { type: 'tick_habit', defaults: { done: true } },
+  mark_habit_done: { type: 'tick_habit', defaults: { done: true } },
+  toggle_habit: { type: 'tick_habit' },
+  start_timer: { type: 'start_pomodoro' },
+  start_focus: { type: 'start_pomodoro' },
+  pause_timer: { type: 'pause_pomodoro' },
+  resume_timer: { type: 'resume_pomodoro' },
+  stop_timer: { type: 'stop_pomodoro' },
+  reset_pomodoro: { type: 'stop_pomodoro' },
+  add_checklist: { type: 'create_list' },
+  create_checklist: { type: 'create_list' },
+  new_list: { type: 'create_list' },
+  new_note: { type: 'create_note' },
+  add_note: { type: 'create_note' },
+  edit_note: { type: 'update_note' },
+  add_transaction: { type: 'add_money_transaction' },
+  log_transaction: { type: 'add_money_transaction' },
+  add_expense: { type: 'add_money_transaction', defaults: { type: 'expense' } },
+  log_expense: { type: 'add_money_transaction', defaults: { type: 'expense' } },
+  add_income: { type: 'add_money_transaction', defaults: { type: 'income' } },
+  log_income: { type: 'add_money_transaction', defaults: { type: 'income' } },
+  switch_theme: { type: 'set_theme' },
+  change_theme: { type: 'set_theme' },
+  navigate: { type: 'open_tab' },
+  go_to_tab: { type: 'open_tab' },
+  switch_tab: { type: 'open_tab' },
+};
+
 function validateActionItem(rawItem, index) {
   if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) return null;
-  const type = clipStr(rawItem.type ?? rawItem.action, 48).toLowerCase();
+  const rawType = clipStr(rawItem.type ?? rawItem.action, 48).toLowerCase();
+  const alias = ACTION_ALIASES[rawType];
+  const type = alias ? alias.type : rawType;
   const spec = ACTION_SPECS[type];
   if (!spec) return null;
 
   let rawParams = {};
   if (rawItem.params && typeof rawItem.params === 'object' && !Array.isArray(rawItem.params)) {
-    rawParams = rawItem.params;
+    rawParams = { ...rawItem.params };
   } else {
     rawParams = { ...rawItem };
     delete rawParams.type;
     delete rawParams.action;
     delete rawParams.params;
+  }
+  if (alias && alias.defaults) {
+    rawParams = { ...alias.defaults, ...rawParams };
   }
 
   const normalized = spec.normalize(rawParams);
@@ -1124,14 +1180,69 @@ function isReadOnlyQuery(userMessage) {
     || /\?\s*$/.test(text);
 }
 
+function hasActionIntent(userMessage) {
+  const text = String(userMessage || '').trim();
+  if (!text || /^\s*remember\b/i.test(text) || isReadOnlyQuery(text)) return false;
+  return /\b(start|pause|resume|stop|reset|edit|change|update|modify|adjust|set|add|create|make|put|deposit|tick|check|uncheck|mark|complete|finish|toggle|reopen|delete|remove|clear|trash|log|record|take|took|restock|block|limit|switch|open|rename|extend|shorten|increase|decrease|top\s*up|spend|spent|bought|paid|pomodoro|savings|goal)\b/i.test(text);
+}
+
+function buildActionRecoveryMessages({ message, context }) {
+  const miniCtx = {};
+  if (context && typeof context === 'object') {
+    if (context.today) miniCtx.today = context.today;
+    if (context.tasks && Array.isArray(context.tasks.pending)) {
+      miniCtx.tasks = context.tasks.pending.slice(0, 12).map((t) => ({ id: t.id, text: t.text, date: t.date }));
+    }
+    if (context.habits && Array.isArray(context.habits.items)) {
+      miniCtx.habits = context.habits.items.slice(0, 14).map((h) => ({ id: h.id, label: h.label, doneToday: h.doneToday }));
+    }
+    if (context.money && Array.isArray(context.money.goals)) {
+      miniCtx.goals = context.money.goals.slice(0, 8).map((g) => ({ id: g.id, name: g.name, saved: g.saved, target: g.target }));
+    }
+    if (context.pomodoro) {
+      miniCtx.pomodoro = context.pomodoro.timer || context.pomodoro;
+    }
+    if (context.plans && Array.isArray(context.plans.checklists)) {
+      miniCtx.checklists = context.plans.checklists.slice(0, 6);
+    }
+    if (context.medicines && Array.isArray(context.medicines.items)) {
+      miniCtx.medicines = context.medicines.items.slice(0, 8).map((m) => ({ name: m.name, dose: m.dose }));
+    }
+    if (context.notes && Array.isArray(context.notes.recent)) {
+      miniCtx.notes = context.notes.recent.slice(0, 6).map((n) => ({ id: n.id, title: n.title }));
+    }
+  }
+
+  const system = [
+    'Convert the user request into M2028 app actions if and only if they explicitly requested changes.',
+    'Output ONLY <thalaivar_actions>[...]</thalaivar_actions> with a valid JSON array (or <thalaivar_actions>[]</thalaivar_actions> if no app mutation is requested). No prose.',
+    'Rules:',
+    '- Add money to savings goal: {"type":"update_savings_goal","params":{"name":"<goal>","addAmount":<number>}} (never include setSaved or target unless asked to replace/change target).',
+    '- Create savings goal: {"type":"create_savings_goal","params":{"name":"...","target":<number>,"saved":<number>}}',
+    '- Task add/complete/delete: add_task(text,date?,time?), toggle_task(id?,text?,done:true|false), edit_task(id?,text?,newText?,date?,time?), delete_task(id?,text?)',
+    '- Habit tick/add: tick_habit(id?,label?,done:true|false), add_habit(label,days?), mark_all_habits_today()',
+    '- Pomodoro: start_pomodoro(minutes?,mode?,subject?), pause_pomodoro(), resume_pomodoro(), stop_pomodoro(), edit_pomodoro(focusMinutes?,breakMinutes?,subject?)',
+    '- Checklists/Plans/Notes/Meds/Money/UI: create_list(title,items), add_list_item(listTitle,text), toggle_list_item(listTitle,itemText,done?), set_today_plan(plan?,highlight?), create_note(title?,body?,listStyle?,items?), update_note(...), take_medicine(name?,taken:true), add_money_transaction(amount,type,category?,note?), set_theme(theme), open_tab(tab).',
+    `Current state JSON: ${JSON.stringify(miniCtx)}`,
+  ].join('\n');
+
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: String(message || '') },
+  ];
+}
+
 module.exports = {
   OPEN_TAG,
   CLOSE_TAG,
   MAX_ACTIONS_PER_TURN,
   ACTION_SPECS,
+  ACTION_ALIASES,
   stripActionTags,
   validateActionItem,
   extractActions,
   isReadOnlyQuery,
+  hasActionIntent,
+  buildActionRecoveryMessages,
   createActionStreamFilter,
 };

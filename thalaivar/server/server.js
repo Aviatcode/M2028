@@ -18,7 +18,14 @@ const {
 } = require('./memory');
 const { buildSystemPrompt } = require('./prompt');
 const { listTools, executeTool } = require('./tools');
-const { extractActions, stripActionTags, isReadOnlyQuery, createActionStreamFilter } = require('./actions');
+const {
+  extractActions,
+  stripActionTags,
+  isReadOnlyQuery,
+  hasActionIntent,
+  buildActionRecoveryMessages,
+  createActionStreamFilter,
+} = require('./actions');
 
 const STATIC_FILES = new Set([
   'index.html',
@@ -542,7 +549,38 @@ function createServer({ config, db, provider }) {
       }
 
       const extracted = extractActions(full);
-      const actions = isReadOnlyQuery(message) ? [] : extracted.actions;
+      let actions = isReadOnlyQuery(message) ? [] : extracted.actions;
+      if (!isReadOnlyQuery(message) && !actions.length && hasActionIntent(message)) {
+        try {
+          let recoveryRaw = '';
+          const recoveryMessages = buildActionRecoveryMessages({ message, context });
+          const recoveryResult = await provider.chat({
+            messages: recoveryMessages,
+            model: selectedModel,
+            signal: controller.signal,
+            options: { temperature: 0.1, num_predict: 160 },
+            onToken: async (delta) => {
+              recoveryRaw += delta;
+            },
+          });
+          if (!recoveryRaw && recoveryResult && typeof recoveryResult.content === 'string') {
+            recoveryRaw = recoveryResult.content;
+          } else if (!recoveryRaw && typeof recoveryResult === 'string') {
+            recoveryRaw = recoveryResult;
+          }
+          const recovered = extractActions(recoveryRaw);
+          if (recovered.actions.length) {
+            actions = recovered.actions;
+            db.logAudit('chat.actions.recovered', {
+              conversationId: conversation.id,
+              count: actions.length,
+              types: actions.map((action) => action.type),
+            });
+          }
+        } catch (recoveryError) {
+          if (recoveryError && recoveryError.name === 'AbortError') throw recoveryError;
+        }
+      }
       let cleaned = polishAssistantReply(extracted.cleanedText);
       if (!cleaned && actions.length) {
         cleaned = `Done. ${actions.map((action) => action.label).join('. ')}.`;

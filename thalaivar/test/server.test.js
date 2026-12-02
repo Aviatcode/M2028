@@ -772,3 +772,91 @@ test('actions parser validates allowlisted M2028 actions, flags confirmations, a
     await ctx.close();
   }
 });
+
+test('actions parser ignores boolean setSaved, maps 3B aliases, and server recovers missed actions on actionable requests', async () => {
+  const {
+    extractActions,
+    hasActionIntent,
+  } = require('../server/actions');
+
+  const savingsFixed = extractActions(
+    'Added to MacBook.\n<thalaivar_actions>[{"type":"update_savings_goal","params":{"name":"MacBook","id":"g1","addAmount":5000,"setSaved":true}}]</thalaivar_actions>'
+  );
+  assert.equal(savingsFixed.actions.length, 1);
+  assert.equal(savingsFixed.actions[0].type, 'update_savings_goal');
+  assert.equal(savingsFixed.actions[0].params.addAmount, 5000);
+  assert.equal(savingsFixed.actions[0].params.setSaved, undefined);
+
+  const aliased = extractActions(
+    '<thalaivar_actions>'
+    + '[{"type":"add_to_savings_goal","params":{"name":"Laptop","amount":1500}},'
+    + '{"type":"complete_task","params":{"text":"Revise Polity"}},'
+    + '{"type":"complete_habit","params":{"label":"Workout"}}]'
+    + '</thalaivar_actions>'
+  );
+  assert.equal(aliased.actions.length, 3);
+  assert.equal(aliased.actions[0].type, 'update_savings_goal');
+  assert.equal(aliased.actions[0].params.addAmount, 1500);
+  assert.equal(aliased.actions[1].type, 'toggle_task');
+  assert.equal(aliased.actions[1].params.done, true);
+  assert.equal(aliased.actions[2].type, 'tick_habit');
+  assert.equal(aliased.actions[2].params.done, true);
+
+  assert.equal(hasActionIntent('Add 5000 to my MacBook savings goal'), true);
+  assert.equal(hasActionIntent('Tick Workout'), true);
+  assert.equal(hasActionIntent('Summarise my progress today'), false);
+  assert.equal(hasActionIntent('Remember that my exam is on March 3.'), false);
+
+  class RecoveryFakeProvider extends FakeProvider {
+    constructor() {
+      super();
+      this.calls = 0;
+    }
+
+    async chat({ onToken, options }) {
+      this.calls += 1;
+      if (this.calls === 1) {
+        const prose = 'Added ₹5,000 to your MacBook savings goal.';
+        for (const ch of prose) await onToken(ch);
+        return { content: prose };
+      }
+      assert.equal(options && options.temperature, 0.1);
+      const tag = '<thalaivar_actions>[{"type":"update_savings_goal","params":{"name":"MacBook","addAmount":5000}}]</thalaivar_actions>';
+      for (const ch of tag) await onToken(ch);
+      return { content: tag };
+    }
+  }
+
+  const fake = new RecoveryFakeProvider();
+  const ctx = await startTestServer({ provider: fake });
+  try {
+    const res = await api(ctx.base, '/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        message: 'Add 5000 to my MacBook savings goal',
+        context: {
+          savingsGoals: [{ id: 'g1', name: 'MacBook', saved: 20000, target: 150000 }],
+        },
+      }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.text();
+    const events = [];
+    for (const block of body.split('\n\n')) {
+      const evLine = block.split('\n').find((l) => l.startsWith('event: '));
+      const dataLine = block.split('\n').find((l) => l.startsWith('data: '));
+      if (evLine && dataLine) {
+        events.push({ event: evLine.slice(7).trim(), data: JSON.parse(dataLine.slice(6)) });
+      }
+    }
+
+    assert.equal(fake.calls, 2);
+    const actionEvt = events.find((e) => e.event === 'actions');
+    assert.ok(actionEvt);
+    assert.equal(actionEvt.data.actions.length, 1);
+    assert.equal(actionEvt.data.actions[0].type, 'update_savings_goal');
+    assert.equal(actionEvt.data.actions[0].params.addAmount, 5000);
+  } finally {
+    await ctx.close();
+  }
+});

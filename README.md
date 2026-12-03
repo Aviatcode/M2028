@@ -159,6 +159,18 @@ Excalidraw's AI tools (Text to diagram, Wireframe to code), live collaboration a
 
 Tested by simulating the worker restarting before every heartbeat: 10 minutes on a limited site counted as **0 s before** and **600 s after**, the limit triggered at the right moment, 45 minutes of sleep counted as nothing, and an unfocused browser counted as nothing. `manifest.json` is now **2.5.7**. Reload the extension (or run the installer) after updating the files.
 
+### Usage-limit timing, adult false positives and redirect defaults (2.9.3)
+**Symptom:** a 7-minute limit could take much longer to fire, film sites such as IMDb and Letterboxd were sometimes blocked as adult, and blocked/limited tabs still landed on random Wikipedia / The Useless Web pages even after those defaults were replaced.
+
+**Fix:**
+* title and favicon updates no longer flush and restart the timing session for the same domain, and whole seconds are no longer rounded away on every flush
+* IMDb, Letterboxd, TMDb, Rotten Tomatoes, Metacritic, Trakt, JustWatch and similar film/review sites are excluded from auto-learning, category expansion and detection; adult auto-detection now needs two distinct adult terms in the title/headings (legal disclaimers and RTA labels still trigger immediately)
+* existing learned/custom rules for those sites are removed, including rules that only exist in `m2028_custom_rules`
+* the built-in redirects are now UPSC CSE syllabi/study resources; old locked Wikipedia/Useless-Web values are migrated in the commitment lock and its mirror, and `blocked.js` rotates the UPSC pool instead of reusing a stored built-in default
+* `manifest.json` is now **2.9.3**
+
+Tested in a clean Brave profile with the extension loaded: a 1-minute limit fired after 60 seconds of counted time while the page title changed every 2 seconds, old locked redirects migrated, the blocked page rotated to the UPSC pool, an IMDb page with adult-looking words stayed open, and the same content on an unknown host was blocked.
+
 ### Theme sync between the extension and the website (2.5.8)
 **Symptom:** choosing a theme in the extension did nothing on the website, and was undone the next time the website opened.
 
@@ -178,7 +190,7 @@ Tested with the real `background.js` and `content.js` running together: a popup 
 
 THALAIVAR is an optional local-first AI companion built into M2028. The UI ships with the app; the model and backend run on your own machine.
 
-* **Frontend:** `thalaivar.js` + `thalaivar.css`, loaded from `index.html` and cached by `sw.js` (v35).
+* **Frontend:** `thalaivar.js` + `thalaivar.css`, loaded from `index.html` and cached by `sw.js` (v36).
 * **Backend:** `thalaivar/` — a zero-dependency Node server with SSE streaming, SQLite memory, and an allowlisted tool & M2028 action registry (`actions.js`).
 * **Interactive control:** THALAIVAR can directly start/edit/pause Pomodoro timers, manage savings goals & transactions, tick/add habits, edit tasks & custom checklists, create/edit notes, log medicines/body/period data, switch tabs/theme, and queue 1-tap Confirm prompts for destructive deletes.
 * **Model:** `thalaivar:latest`, a custom Ollama model built from `qwen2.5:3b` via `thalaivar/scripts/build-model.js`. `thalaivar-base:latest` is the untouched backup.

@@ -99,8 +99,8 @@ const STORAGE_KEY_REDIRECTS = 'm2028_redirect_settings';
 const STORAGE_KEY_LIMIT_CACHE = 'm2028_limit_blocked_cache';
 const STORAGE_KEY_BLOCK_CACHE = 'm2028_block_rule_cache';
 
-const DEFAULT_LIMIT_REDIRECT = 'https://en.wikipedia.org/wiki/Special:Random';
-const DEFAULT_BLOCK_REDIRECT = 'https://theuselessweb.com';
+const DEFAULT_LIMIT_REDIRECT = 'https://www.insightsonindia.com/upsc-syllabus-and-exam-pattern-prelims-and-mains-ias/';
+const DEFAULT_BLOCK_REDIRECT = 'https://upsc.gov.in/';
 
 // Domain lists for the block-only categories (adult, gambling) and extras that top up the
 // categories already in CATEGORY_MAP (social, entertainment, communication).
@@ -160,8 +160,11 @@ function adultSearchQuery(url) {
   } catch (e) { return false; }
 }
 // Big mixed sites are never learned as a whole (detect.js already skips them, this is the second check)
+const MEDIA_REVIEW_SITES = ['imdb.com', 'letterboxd.com', 'boxd.it', 'themoviedb.org', 'tmdb.org', 'rottentomatoes.com', 'metacritic.com',
+  'trakt.tv', 'justwatch.com', 'allmovie.com'];
 const NEVER_LEARN = ['google.com', 'bing.com', 'duckduckgo.com', 'yahoo.com', 'wikipedia.org', 'github.com', 'reddit.com', 'x.com', 'twitter.com',
-  'facebook.com', 'instagram.com', 'youtube.com', 'tiktok.com', 'medium.com', 'quora.com', 'aviatcode.github.io', 'localhost', '127.0.0.1'];
+  'facebook.com', 'instagram.com', 'youtube.com', 'tiktok.com', 'medium.com', 'quora.com', 'aviatcode.github.io', 'localhost', '127.0.0.1',
+  ...MEDIA_REVIEW_SITES];
 function neverLearn(d) {
   return !d || /\.(gov|edu|ac)(\.[a-z]{2})?$/.test(d) || NEVER_LEARN.some(x => d === x || d.endsWith('.' + x));
 }
@@ -198,13 +201,14 @@ const DNR_LIMIT_ID_BASE = 2000;   // today's over-the-limit sites
 const DNR_MANAGED_MAX_ID = 3999;
 
 // Sites that are never blocked as part of a category (wrong detections). A site added to the blocklist by name stays blocked.
-const NOT_BLOCKED_SITES = ['chinflix.vercel.app'];
+const NOT_BLOCKED_SITES = ['chinflix.vercel.app', ...MEDIA_REVIEW_SITES];
 function isNotBlockedSite(d) { return NOT_BLOCKED_SITES.some(x => d === x || String(d || '').endsWith('.' + x)); }
-// Forget what the auto-detector learned earlier about those sites
+// Forget what the auto-detector learned earlier about those sites. Check both maps so an older rule that has no
+// matching 'learned' record is cleaned up too.
 async function forgetNotBlockedSites() {
   const r = await chrome.storage.local.get(['m2028_custom_rules', 'm2028_learned']);
   const rules = r.m2028_custom_rules || {}, learned = r.m2028_learned || {};
-  const found = Object.keys(learned).filter(isNotBlockedSite);
+  const found = [...new Set([...Object.keys(rules), ...Object.keys(learned)])].filter(isNotBlockedSite);
   if (!found.length) return;
   found.forEach(d => { delete rules[d]; delete learned[d]; });
   await chrome.storage.local.set({ m2028_custom_rules: rules, m2028_learned: learned });
@@ -271,6 +275,41 @@ function lockUrl(u, fallback) {
   try { const x = new URL(String(u || '').trim()); if (x.protocol === 'http:' || x.protocol === 'https:') return x.href; } catch (e) {}
   return fallback;
 }
+// Old releases used a random Wikipedia page / The Useless Web as the built-in destinations. They are migrated to
+// the UPSC destinations below, including for people whose redirects were already frozen by the commitment lock.
+function isLegacyRedirectUrl(u) {
+  try {
+    const x = new URL(String(u || '').trim());
+    const h = x.hostname.toLowerCase().replace(/^www\./, '');
+    if (h === 'theuselessweb.com') return true;
+    if (h === 'en.wikipedia.org' && /^\/wiki\/Special:Random(\/|$)/i.test(x.pathname)) return true;
+  } catch (e) {}
+  return false;
+}
+function cleanRedirectUrls(list, singular, fallback) {
+  const raw = (Array.isArray(list) && list.length) ? list : (singular ? [singular] : []);
+  const out = [];
+  for (const u of raw) {
+    let v = lockUrl(u, '');
+    if (!v) continue;
+    if (isLegacyRedirectUrl(v)) v = fallback;
+    v = lockUrl(v, fallback);
+    if (v && !out.includes(v)) out.push(v);
+    if (out.length >= 2) break;
+  }
+  return out;
+}
+function cleanRedirectSettings(r) {
+  r = (r && typeof r === 'object') ? r : {};
+  const limitRedirectUrls = cleanRedirectUrls(r.limitRedirectUrls, r.limitRedirectUrl, DEFAULT_LIMIT_REDIRECT);
+  const blockRedirectUrls = cleanRedirectUrls(r.blockRedirectUrls, r.blockRedirectUrl, DEFAULT_BLOCK_REDIRECT);
+  return {
+    limitRedirectUrls: limitRedirectUrls.length ? limitRedirectUrls : [DEFAULT_LIMIT_REDIRECT],
+    blockRedirectUrls: blockRedirectUrls.length ? blockRedirectUrls : [DEFAULT_BLOCK_REDIRECT],
+    limitRedirectUrl: limitRedirectUrls[0] || DEFAULT_LIMIT_REDIRECT,
+    blockRedirectUrl: blockRedirectUrls[0] || DEFAULT_BLOCK_REDIRECT
+  };
+}
 function canonJson(v) {
   if (Array.isArray(v)) return v.map(canonJson);
   if (v && typeof v === 'object') { const o = {}; Object.keys(v).sort().forEach(k => { o[k] = canonJson(v[k]); }); return o; }
@@ -302,14 +341,7 @@ function cleanLockObject(l, now) {
     out.entries[ne.kind + ':' + ne.target] = ne;
   }
   if (l.redirects && typeof l.redirects === 'object') {
-    const cleanUrls = (arr) => (Array.isArray(arr) ? arr : []).map((u) => lockUrl(u, '')).filter(Boolean).slice(0, 2);
-    const lu = cleanUrls(l.redirects.limitRedirectUrls), bu = cleanUrls(l.redirects.blockRedirectUrls);
-    out.redirects = {
-      limitRedirectUrls: lu.length ? lu : [lockUrl(l.redirects.limitRedirectUrl, DEFAULT_LIMIT_REDIRECT)],
-      blockRedirectUrls: bu.length ? bu : [lockUrl(l.redirects.blockRedirectUrl, DEFAULT_BLOCK_REDIRECT)],
-      limitRedirectUrl: lockUrl(l.redirects.limitRedirectUrl, lu[0] || DEFAULT_LIMIT_REDIRECT),
-      blockRedirectUrl: lockUrl(l.redirects.blockRedirectUrl, bu[0] || DEFAULT_BLOCK_REDIRECT)
-    };
+    out.redirects = cleanRedirectSettings(l.redirects);
   }
   return out;
 }
@@ -383,17 +415,7 @@ async function doEnforceLock() {
   // 3. Redirect pages are locked as soon as anything is locked
   if (Object.keys(E).length) {
     if (!lock.redirects) {
-      const r = data[STORAGE_KEY_REDIRECTS] || {};
-      const lLock = ((r.limitRedirectUrls && r.limitRedirectUrls.length) ? r.limitRedirectUrls : (r.limitRedirectUrl ? [r.limitRedirectUrl] : []))
-        .map((u) => lockUrl(u, '')).filter(Boolean).slice(0, 2);
-      const bLock = ((r.blockRedirectUrls && r.blockRedirectUrls.length) ? r.blockRedirectUrls : (r.blockRedirectUrl ? [r.blockRedirectUrl] : []))
-        .map((u) => lockUrl(u, '')).filter(Boolean).slice(0, 2);
-      lock.redirects = {
-        limitRedirectUrls: lLock.length ? lLock : [DEFAULT_LIMIT_REDIRECT],
-        blockRedirectUrls: bLock.length ? bLock : [DEFAULT_BLOCK_REDIRECT],
-        limitRedirectUrl: lLock[0] || DEFAULT_LIMIT_REDIRECT,
-        blockRedirectUrl: bLock[0] || DEFAULT_BLOCK_REDIRECT
-      };
+      lock.redirects = cleanRedirectSettings(data[STORAGE_KEY_REDIRECTS]);
       changed = true;
     }
   } else if (lock.redirects) { lock.redirects = null; changed = true; }
@@ -406,6 +428,10 @@ async function doEnforceLock() {
   if (!sameJson(data[STORAGE_KEY_BLOCKLIST] || [], wantBlock)) out[STORAGE_KEY_BLOCKLIST] = wantBlock;
   if (!sameJson(data[STORAGE_KEY_LIMITS] || [], wantLimits)) out[STORAGE_KEY_LIMITS] = wantLimits;
   if (lock.redirects && !sameJson(data[STORAGE_KEY_REDIRECTS], lock.redirects)) out[STORAGE_KEY_REDIRECTS] = lock.redirects;
+  if (!lock.redirects) {
+    const fixedRedirects = cleanRedirectSettings(data[STORAGE_KEY_REDIRECTS]);
+    if (!sameJson(data[STORAGE_KEY_REDIRECTS] || {}, fixedRedirects)) out[STORAGE_KEY_REDIRECTS] = fixedRedirects;
+  }
   if (changed) {
     lock.rev = (lock.rev || 0) + 1;
     out[STORAGE_KEY_LOCK] = lock;
@@ -1079,7 +1105,10 @@ async function flushTime() {
     return;
   }
 
-  sessionStartTime = now;
+  // Keep the sub-second remainder instead of rounding it away on every flush. Title/favicon churn used to trigger a
+  // flush every few seconds, so the old reset-to-now threw away most of the elapsed time and a 7-minute limit could
+  // take 15+ minutes to fire.
+  sessionStartTime += deltaSeconds * 1000;
   const today = getTodayKey();
   const domain = currentDomain;
   const category = getCategory(domain);
@@ -1189,9 +1218,20 @@ async function refreshLimitBadge() {
 
 // Switch active tracking target
 async function updateActiveTarget(url, title, favicon, tabId) {
+  const domain = extractDomain(url);
+  // A title/favicon refresh, a same-site navigation or another tab on the same domain does not start a new timing
+  // session. Flushing here reset sessionStartTime on every Reddit title update, so only a fraction of the real time
+  // made it into the daily limit.
+  if (domain && domain === currentDomain) {
+    if (tabId !== undefined) currentTabId = tabId;
+    currentTitle = title || '';
+    currentFavicon = favicon || '';
+    persistTracker();
+    return;
+  }
+
   await flushTime();
 
-  const domain = extractDomain(url);
   currentDomain = domain;
   if (tabId !== undefined) currentTabId = tabId;
   currentTitle = title || '';

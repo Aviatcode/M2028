@@ -7977,10 +7977,10 @@ document.addEventListener("click",function(e){
         var r0 = state.redirects || {};
         var rl = (r0.limitRedirectUrls && r0.limitRedirectUrls.length) ? r0.limitRedirectUrls : (r0.limitRedirectUrl ? [r0.limitRedirectUrl] : []);
         var rb = (r0.blockRedirectUrls && r0.blockRedirectUrls.length) ? r0.blockRedirectUrls : (r0.blockRedirectUrl ? [r0.blockRedirectUrl] : []);
-        redirect = '<p class="mbk-sub" style="margin-top:0">Add up to 2 for each — they alternate every time. You can change these only until your first block or limit is added. Leave them empty and you are sent to UPSC syllabus pages and Wikipedia articles on India.</p>' +
-          '<div class="mbk-form"><div class="mbk-input-wrap">' + svg('compass') + '<input id="mbkRdLimit" class="mbk-in" type="url" placeholder="After a limit — site 1: https://en.wikipedia.org/wiki/Special:Random" value="' + esc(rl[0] || '') + '"></div></div>' +
+        redirect = '<p class="mbk-sub" style="margin-top:0">Add up to 2 for each — they alternate every time. You can change these only until your first block or limit is added. Leave them empty and you are sent to UPSC CSE syllabi and study resources.</p>' +
+          '<div class="mbk-form"><div class="mbk-input-wrap">' + svg('compass') + '<input id="mbkRdLimit" class="mbk-in" type="url" placeholder="After a limit — site 1: https://www.insightsonindia.com/upsc-syllabus-and-exam-pattern-prelims-and-mains-ias/" value="' + esc(rl[0] || '') + '"></div></div>' +
           '<div class="mbk-form"><div class="mbk-input-wrap">' + svg('compass') + '<input id="mbkRdLimit2" class="mbk-in" type="url" placeholder="After a limit — site 2 (optional)" value="' + esc(rl[1] || '') + '"></div></div>' +
-          '<div class="mbk-form"><div class="mbk-input-wrap">' + svg('compass') + '<input id="mbkRdBlock" class="mbk-in" type="url" placeholder="Blocked site — site 1: https://theuselessweb.com" value="' + esc(rb[0] || '') + '"></div></div>' +
+          '<div class="mbk-form"><div class="mbk-input-wrap">' + svg('compass') + '<input id="mbkRdBlock" class="mbk-in" type="url" placeholder="Blocked site — site 1: https://upsc.gov.in/" value="' + esc(rb[0] || '') + '"></div></div>' +
           '<div class="mbk-form"><div class="mbk-input-wrap">' + svg('compass') + '<input id="mbkRdBlock2" class="mbk-in" type="url" placeholder="Blocked site — site 2 (optional)" value="' + esc(rb[1] || '') + '"></div>' +
           '<button class="mbk-btn" data-act="save-redirects">Save</button></div>';
       }

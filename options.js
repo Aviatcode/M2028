@@ -52,8 +52,18 @@ const BLOCK_CATEGORIES = [
   { key: 'entertainment', label: '🎬 Entertainment / Video' },
   { key: 'communication', label: '💬 Chat & Messaging' }
 ];
-const DEFAULT_LIMIT_REDIRECT = 'https://en.wikipedia.org/wiki/Special:Random';
-const DEFAULT_BLOCK_REDIRECT = 'https://theuselessweb.com';
+const DEFAULT_LIMIT_REDIRECT = 'https://www.insightsonindia.com/upsc-syllabus-and-exam-pattern-prelims-and-mains-ias/';
+const DEFAULT_BLOCK_REDIRECT = 'https://upsc.gov.in/';
+function isLegacyRedirectUrl(u) {
+  try {
+    const x = new URL(String(u || '').trim());
+    const h = x.hostname.toLowerCase().replace(/^www\./, '');
+    if (h === 'theuselessweb.com') return true;
+    if (h === 'en.wikipedia.org' && /^\/wiki\/Special:Random(\/|$)/i.test(x.pathname)) return true;
+  } catch (e) {}
+  return false;
+}
+function fixLegacyRedirect(u, fallback) { return isLegacyRedirectUrl(u) ? fallback : u; }
 
 document.addEventListener('DOMContentLoaded', async () => {
   try { loadAiSettings(); } catch (e) {}
@@ -275,8 +285,10 @@ async function loadBlockingSettings() {
   currentLimits = Array.isArray(data.m2028_limits) ? data.m2028_limits : [];
   currentBlocklist = Array.isArray(data.m2028_blocklist) ? data.m2028_blocklist : [];
   const redirects = data.m2028_redirect_settings || {};
-  const limitUrls = (redirects.limitRedirectUrls && redirects.limitRedirectUrls.length) ? redirects.limitRedirectUrls : (redirects.limitRedirectUrl ? [redirects.limitRedirectUrl] : []);
-  const blockUrls = (redirects.blockRedirectUrls && redirects.blockRedirectUrls.length) ? redirects.blockRedirectUrls : (redirects.blockRedirectUrl ? [redirects.blockRedirectUrl] : []);
+  const limitUrls = ((redirects.limitRedirectUrls && redirects.limitRedirectUrls.length) ? redirects.limitRedirectUrls : (redirects.limitRedirectUrl ? [redirects.limitRedirectUrl] : []))
+    .map(u => fixLegacyRedirect(u, DEFAULT_LIMIT_REDIRECT));
+  const blockUrls = ((redirects.blockRedirectUrls && redirects.blockRedirectUrls.length) ? redirects.blockRedirectUrls : (redirects.blockRedirectUrl ? [redirects.blockRedirectUrl] : []))
+    .map(u => fixLegacyRedirect(u, DEFAULT_BLOCK_REDIRECT));
 
   document.getElementById('limitRedirectUrl').value = limitUrls[0] || DEFAULT_LIMIT_REDIRECT;
   document.getElementById('limitRedirectUrl2').value = limitUrls[1] || '';
@@ -386,8 +398,8 @@ async function saveRedirectSettings() {
       return;
     }
   }
-  const limitRedirectUrls = [l1, l2].filter(Boolean);
-  const blockRedirectUrls = [b1, b2].filter(Boolean);
+  const limitRedirectUrls = [l1, l2].filter(Boolean).map(u => fixLegacyRedirect(u, DEFAULT_LIMIT_REDIRECT));
+  const blockRedirectUrls = [b1, b2].filter(Boolean).map(u => fixLegacyRedirect(u, DEFAULT_BLOCK_REDIRECT));
   await Storage.set({
     m2028_redirect_settings: {
       limitRedirectUrls, blockRedirectUrls,

@@ -365,8 +365,8 @@
   const BLOCK_KEYS = ['m2028_limits', 'm2028_blocklist', 'm2028_redirect_settings', 'm2028_lock'];
   const TIMES_KEY = 'm2028_limit_times';
   const BLOCK_MAX = 10;
-  const DEF_LIMIT_REDIRECT = 'https://en.wikipedia.org/wiki/Special:Random';
-  const DEF_BLOCK_REDIRECT = 'https://theuselessweb.com';
+  const DEF_LIMIT_REDIRECT = 'https://www.insightsonindia.com/upsc-syllabus-and-exam-pattern-prelims-and-mains-ias/';
+  const DEF_BLOCK_REDIRECT = 'https://upsc.gov.in/';
   let lastBlockSig = '';
   let lastUsagePush = 0;
 
@@ -377,9 +377,19 @@
     if (t.indexOf('www.') === 0) t = t.slice(4);
     return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(t) ? t : '';
   }
+  function isLegacyRedirectUrl(u) {
+    try {
+      const x = new URL(String(u || '').trim());
+      const h = x.hostname.toLowerCase().replace(/^www\./, '');
+      if (h === 'theuselessweb.com') return true;
+      if (h === 'en.wikipedia.org' && /^\/wiki\/Special:Random(\/|$)/i.test(x.pathname)) return true;
+    } catch (e) {}
+    return false;
+  }
   function cleanUrl(u, fallback) {
     try {
       const x = new URL(String(u || '').trim());
+      if (isLegacyRedirectUrl(x.href)) return fallback;
       if (x.protocol === 'http:' || x.protocol === 'https:') return x.href;
     } catch (e) {}
     return fallback;

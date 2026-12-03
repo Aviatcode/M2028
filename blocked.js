@@ -4,41 +4,37 @@ const params = new URLSearchParams(location.search);
 const reason = params.get('reason') === 'limit' ? 'limit' : 'block';
 const domain = params.get('domain') || 'this site';
 
-// Where a blocked site / used-up limit sends you when you have not chosen your own redirect pages: UPSC syllabus and study
-// pages alternating with Wikipedia articles on India (history, polity, geography, economy). They rotate one after another.
+// Where a blocked site / used-up limit sends you when you have not chosen your own redirect pages. These are UPSC
+// CSE syllabi, official pages and study resources; they rotate one after another so the destination stays useful.
 const UPSC_POOL = [
   'https://www.insightsonindia.com/upsc-syllabus-and-exam-pattern-prelims-and-mains-ias/',
-  'https://en.wikipedia.org/wiki/History_of_India',
-  'https://vajiramandravi.com/upsc-syllabus/',
-  'https://en.wikipedia.org/wiki/Constitution_of_India',
-  'https://www.sanskritiias.com/upsc-syllabus',
-  'https://en.wikipedia.org/wiki/Geography_of_India',
-  'https://byjus.com/ias/upsc-syllabus',
-  'https://en.wikipedia.org/wiki/Indian_independence_movement',
-  'https://unacademy.com/content/upsc/upsc-prelims-syllabus/',
-  'https://en.wikipedia.org/wiki/Economy_of_India',
   'https://upsc.gov.in/',
-  'https://en.wikipedia.org/wiki/Politics_of_India',
-  'https://competition.careers360.com/articles/ias-syllabus-2024',
-  'https://en.wikipedia.org/wiki/Parliament_of_India',
+  'https://www.drishtiias.com/upsc-exam',
+  'https://vajiramandravi.com/upsc-syllabus/',
+  'https://www.sanskritiias.com/upsc-syllabus',
+  'https://byjus.com/free-ias-prep/upsc-syllabus/',
+  'https://unacademy.com/content/upsc/upsc-prelims-syllabus/',
   'https://ncert.nic.in/textbook.php',
-  'https://en.wikipedia.org/wiki/Fundamental_rights_in_India',
-  'https://www.collegedekho.com/exam/upsc-civil-services/syllabus',
-  'https://en.wikipedia.org/wiki/Indus_Valley_Civilisation',
+  'https://www.clearias.com/upsc-syllabus/',
   'https://www.insightsonindia.com/',
-  'https://en.wikipedia.org/wiki/Maurya_Empire',
-  'https://en.wikipedia.org/wiki/Mughal_Empire',
-  'https://en.wikipedia.org/wiki/Climate_of_India',
-  'https://en.wikipedia.org/wiki/Supreme_Court_of_India',
-  'https://en.wikipedia.org/wiki/Reserve_Bank_of_India',
-  'https://en.wikipedia.org/wiki/Partition_of_India',
-  'https://en.wikipedia.org/wiki/Union_Public_Service_Commission',
-  'https://en.wikipedia.org/wiki/Quit_India_Movement',
-  'https://en.wikipedia.org/wiki/List_of_rivers_of_India',
-  'https://en.wikipedia.org/wiki/Government_of_India',
-  'https://en.wikipedia.org/wiki/Outline_of_India'
+  'https://www.visionias.in/',
+  'https://www.iasbaba.com/',
+  'https://www.civilsdaily.com/',
+  'https://www.shankariasacademy.com/',
+  'https://www.studyiq.com/articles/upsc-syllabus/',
+  'https://www.pw.live/upsc',
+  'https://www.testbook.com/upsc-cse',
+  'https://www.vajiramandravi.com/upsc-exam/'
 ];
 const DEFAULTS = { block: UPSC_POOL[0], limit: UPSC_POOL[0] };
+// Old releases saved these as if they were a user choice. Locks freeze redirects, so they can still be in storage.
+// They are deliberately never used as a custom destination now.
+const BUILTIN_REDIRECTS = new Set([
+  UPSC_POOL[0],
+  'https://upsc.gov.in/',
+  'https://en.wikipedia.org/wiki/Special:Random',
+  'https://theuselessweb.com'
+]);
 
 const emojiEl = document.getElementById('emoji');
 const headEl = document.getElementById('headline');
@@ -73,6 +69,16 @@ function hostOf(raw) {
   try { return new URL(String(raw || '').trim()).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; }
 }
 function domainMatches(a, b) { return !!a && !!b && (a === b || a.slice(-(b.length + 1)) === '.' + b); }
+function isBuiltinRedirect(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    if (BUILTIN_REDIRECTS.has(u.href)) return true;
+    const h = u.hostname.toLowerCase().replace(/^www\./, '');
+    if (h === 'theuselessweb.com') return true;
+    if (h === 'en.wikipedia.org' && /^\/wiki\/Special:Random(\/|$)/i.test(u.pathname)) return true;
+  } catch (e) {}
+  return false;
+}
 
 let went = false;
 function go() {
@@ -85,6 +91,9 @@ function go() {
     let candidates = reason === 'limit'
       ? (settings.limitRedirectUrls && settings.limitRedirectUrls.length ? settings.limitRedirectUrls : (settings.limitRedirectUrl ? [settings.limitRedirectUrl] : []))
       : (settings.blockRedirectUrls && settings.blockRedirectUrls.length ? settings.blockRedirectUrls : (settings.blockRedirectUrl ? [settings.blockRedirectUrl] : []));
+    // Built-in destinations are a pool, not a user choice. Older locks saved the old defaults verbatim; ignore those
+    // too so existing installs start rotating instead of landing on the same page forever.
+    candidates = candidates.filter((u) => !isBuiltinRedirect(u));
     // Last line of defense: never land on something that's currently blocked, however it got saved.
     candidates = candidates.filter((u) => {
       const h = hostOf(u);
@@ -94,7 +103,7 @@ function go() {
     let usingPool = false;
     if (!candidates.length) {
       usingPool = true;
-      // nothing saved by you: rotate through the UPSC / Wikipedia-India pool (skipping anything you have blocked)
+      // no custom destination: rotate through the UPSC CSE pool, skipping anything you have blocked
       candidates = UPSC_POOL.filter((u) => {
         const h = hostOf(u);
         return h && !blocklist.some((b) => b.target && b.target.indexOf('category:') !== 0 && (domainMatches(h, b.target) || domainMatches(b.target, h)));

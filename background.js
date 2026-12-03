@@ -1637,9 +1637,20 @@ async function claimPomoSound(phaseEnd) {
 // True when this browser can play the sound itself (then the system notification sound is switched off)
 const CAN_PLAY_SOUND = !!(chrome.offscreen && chrome.runtime.getContexts);
 
+async function pomSoundMuted() {
+  try {
+    const r = await chrome.storage.local.get(['theme', 'm_theme']);
+    const theme = r.theme || r.m_theme;
+    return theme === 'pink' || theme === 'journal';
+  } catch (e) {
+    return false;
+  }
+}
+
 // kind: 'session' = focus finished, break starts | 'end' = break finished
 async function playPomoSound(kind, phaseEnd) {
   try {
+    if (await pomSoundMuted()) return true;
     if (!(await claimPomoSound(phaseEnd))) return true; // the popup already played it
     if (!(await ensureOffscreen())) return false;
     const r = await chrome.storage.local.get(['m_pomSoundStyle', 'pomSoundStyle']);

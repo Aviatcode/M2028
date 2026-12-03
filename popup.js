@@ -1940,6 +1940,12 @@
     }
   }
 
+  function pomSoundMuted() {
+    const t = document.documentElement.getAttribute('data-theme');
+    return t === 'pink' || t === 'journal' ||
+      document.body.classList.contains('pink') || document.body.classList.contains('journal');
+  }
+
   function getPomSoundStyle() {
     return readLocalStore('pomSoundStyle', 'bell');
   }
@@ -1949,6 +1955,7 @@
   }
 
   function pomSound(kind) {
+    if (pomSoundMuted()) return;
     const ctx = getAudioCtx();
     if (!ctx) return;
     const style = getPomSoundStyle();

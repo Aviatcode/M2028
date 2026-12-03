@@ -230,7 +230,7 @@
   }
 
   function trackPresence() {
-    if (!presenceChannel || !presenceSubscribed || document.hidden) return;
+    if (!presenceChannel || !presenceSubscribed) return;
     if (!presenceCredentialed()) return;
     try {
       Promise.resolve(presenceChannel.track({
@@ -270,7 +270,7 @@
 
   function ensurePresenceRetry() {
     if (presenceRetryTimer) return;
-    if (!presenceCredentialed() || document.hidden) return;
+    if (!presenceCredentialed()) return;
     presenceRetryTimer = setTimeout(() => {
       presenceRetryTimer = null;
       syncPresenceTracking();
@@ -284,10 +284,6 @@
         stopPresenceTracking();
         return;
       }
-      if (document.hidden) {
-        untrackPresence();
-        return;
-      }
       if (presenceChannel && presenceSubscribed) {
         trackPresence();
       } else if (!presenceChannel) {
@@ -298,7 +294,7 @@
 
   function startPresenceTracking() {
     if (presenceStarting) return presenceStarting;
-    if (!presenceCredentialed() || document.hidden) return Promise.resolve();
+    if (!presenceCredentialed()) return Promise.resolve();
     presenceStarting = (async () => {
       const client = await ensurePresenceClient();
       if (!client) {
@@ -309,7 +305,7 @@
         if (presenceSubscribed) trackPresence();
         return;
       }
-      if (!presenceCredentialed() || document.hidden) return;
+      if (!presenceCredentialed()) return;
       const channel = client.channel(PRESENCE_CHANNEL, {
         config: { presence: { key: PRESENCE_KEY } },
       });
@@ -347,10 +343,6 @@
   function syncPresenceTracking() {
     if (!presenceCredentialed()) {
       stopPresenceTracking();
-      return;
-    }
-    if (document.hidden) {
-      untrackPresence();
       return;
     }
     if (presenceChannel && presenceSubscribed) {

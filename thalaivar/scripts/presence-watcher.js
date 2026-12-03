@@ -171,6 +171,11 @@ function presenceActive() {
   return sitePresence.size > 0;
 }
 
+function needsManage() {
+  if (desiredActive) return presenceActive() && stackState !== 'up';
+  return stackState !== 'down';
+}
+
 function clearStopTimer() {
   if (!stopTimer) return;
   clearTimeout(stopTimer);
@@ -519,7 +524,7 @@ async function manage() {
   if (opRunning || Date.now() < retryNotBefore) return;
   opRunning = true;
   try {
-    if (desiredActive && stackState !== 'up') {
+    if (desiredActive && presenceActive() && stackState !== 'up') {
       log('Starting THALAIVAR (Ollama, backend and tunnel)...');
       const ok = await runPowerShell(START_SCRIPT, ['-Warm'], startTimeoutMs, 'start-thalaivar.ps1');
       if (ok) {
@@ -548,14 +553,14 @@ async function manage() {
     }
   } finally {
     opRunning = false;
-    if (desiredActive !== (stackState === 'up') && Date.now() >= retryNotBefore) {
+    if (needsManage() && Date.now() >= retryNotBefore) {
       scheduleManage();
     }
   }
 }
 
 async function heal() {
-  if (!desiredActive || stopTimer || opRunning || Date.now() < retryNotBefore) return;
+  if (!desiredActive || !presenceActive() || stopTimer || opRunning || Date.now() < retryNotBefore) return;
   opRunning = true;
   try {
     const warm = stackState !== 'up';
@@ -576,7 +581,7 @@ async function heal() {
     }
   } finally {
     opRunning = false;
-    if (desiredActive !== (stackState === 'up') && Date.now() >= retryNotBefore) {
+    if (needsManage() && Date.now() >= retryNotBefore) {
       scheduleManage();
     }
   }

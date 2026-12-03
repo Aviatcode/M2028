@@ -71,9 +71,9 @@ The THALAIVAR switch in Customize turns the AI on or off. When it is off, the ho
 
 The browser cannot start local programs by itself, so one tiny windowless watcher stays running and watches for the M2028 website. Everything heavy starts only while a site tab is open:
 
-1. `thalaivar.js` publishes a `role: "site"` presence on a Supabase Realtime channel while the app is open, visible, the THALAIVAR switch is on, and you are signed in (or an access code is set). It stops publishing when the tab is hidden or closed.
+1. `thalaivar.js` publishes a `role: "site"` presence on a Supabase Realtime channel while the app is open (foreground or background), the THALAIVAR switch is on, and you are signed in (or an access code is set). It stops publishing when the tab is closed or navigated away.
 2. The watcher (`scripts/presence-watcher.js`, launched hidden by `scripts/presence-hidden.vbs`) starts `start-thalaivar.ps1 -Warm` when the first tab appears: starts `ollama serve` if needed, the backend, warms `thalaivar:latest`, and starts/publishes the Cloudflare tunnel.
-3. When the last tab closes, navigates away, or stays hidden for `THALAIVAR_PRESENCE_GRACE_SECONDS` (90 seconds by default), the watcher runs `stop-thalaivar.ps1`: unloads the model, stops the backend, cloudflared, and Ollama (including the tray app), freeing RAM and GPU.
+3. When the last tab closes or navigates away, the watcher waits `THALAIVAR_PRESENCE_GRACE_SECONDS` (90 seconds by default) and then runs `stop-thalaivar.ps1`: unloads the model, stops the backend, cloudflared, and Ollama (including the tray app), freeing RAM and GPU.
 4. While a tab is open, it re-checks and heals the stack every `THALAIVAR_PRESENCE_HEALTH_SECONDS` (60 seconds). If the presence connection has been unreachable for `THALAIVAR_PRESENCE_STALE_SECONDS` (10 minutes), it shuts down as a fail-safe.
 
 Install or refresh the watcher once:
@@ -112,7 +112,7 @@ Then open `http://127.0.0.1:8787/` on the laptop, or open the GitHub Pages app a
 
 A plain-text copy of these manual steps is in `C:\Users\Acer\Projects\M2028\THALAIVAR-MANUAL-START.txt`.
 
-THALAIVAR only works while this laptop is powered on and you are signed in; the model runs locally, so it cannot answer while the machine is shut down or hibernated. If the laptop is in Modern Standby with the lid closed, Windows suspends background apps. Also, the site must be open on some device (and visible); closing the last tab intentionally frees the laptop.
+THALAIVAR only works while this laptop is powered on and you are signed in; the model runs locally, so it cannot answer while the machine is shut down or hibernated. If the laptop is in Modern Standby with the lid closed, Windows suspends background apps. Also, the site must be open on some device; closing the last tab intentionally frees the laptop.
 
 The Customize on/off choice is stored per browser. Turning THALAIVAR off stops presence tracking, so the watcher shuts the stack down; turning it back on (or signing in / saving an access code) publishes presence again and wakes it. To remove the watcher entirely, run the uninstall command above.
 
@@ -313,11 +313,11 @@ npm run check
 
 | Symptom | Fix |
 |---|---|
-| `Offline` | Make sure the host device is awake, a site tab is open and visible, and THALAIVAR is signed in or has an access code; check `data/presence.log` and `data/autostart.log` |
+| `Offline` | Make sure the host device is awake, a site tab is open, and THALAIVAR is signed in or has an access code; check `data/presence.log` and `data/autostart.log` |
 | THALAIVAR button is missing | Turn it back on with the Customize switch; nothing is sent while it is off |
 | AI does not start when I open the site | Run `scripts/install-autostart.ps1`; confirm the site is running the updated frontend (redeploy / reopen twice), the switch is on, and you are signed in or have an access code; check `data/presence.log` |
 | AI stays on after closing the site | It waits `THALAIVAR_PRESENCE_GRACE_SECONDS` (90s); check whether another tab or device is still open. Set the grace to `0` for immediate shutdown |
-| AI shuts down while I am using it | The tab is probably hidden (background tab or minimized). Presence pauses when the page is hidden; keep it visible or raise the grace period |
+| AI shuts down while I am using it | The presence connection may have dropped, or the last M2028 tab was closed or navigated away. Check `data/presence.log` and keep a tab open; raise `THALAIVAR_PRESENCE_GRACE_SECONDS` if you need longer recovery time |
 | `AI is not ready` | Wait for startup, or `ollama pull qwen2.5:3b && npm run build:model` |
 | `AI is starting` | Wait for the watcher to finish starting Ollama; check `data/autostart.log` and `OLLAMA_URL` |
 | `Sign in to connect` / `401` | Sign in to M2028, add your email to `THALAIVAR_ALLOWED_EMAILS`, or use `THALAIVAR_API_TOKEN` as the access code |
@@ -337,4 +337,4 @@ npm run check
 - The 3B model is fast and private, but it is not a frontier model. Treat its advice as a draft, not an authority.
 - THALAIVAR operates only within allowlisted M2028 app actions (with one-tap user confirmation before destructive deletes) and has no shell, OS, or arbitrary script execution tools.
 - AI features require the backend and Ollama on this laptop. The rest of M2028 still works offline.
-- THALAIVAR answers only while this laptop is on, you are signed in, and an M2028 tab is open and visible. The presence watcher starts the model and backend when the site opens and stops them (including Ollama) about 90 seconds after the last tab closes. The Customize switch hides the assistant, stops all requests, and tells the watcher to shut the stack down.
+- THALAIVAR answers only while this laptop is on, you are signed in, and an M2028 tab is open. The presence watcher starts the model and backend when the site opens and stops them (including Ollama) about 90 seconds after the last tab closes. The Customize switch hides the assistant, stops all requests, and tells the watcher to shut the stack down.

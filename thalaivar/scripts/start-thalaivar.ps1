@@ -2,6 +2,7 @@
 param(
   [int]$Port = 0,
   [string]$Model = '',
+  [switch]$Warm,
   [switch]$Watch,
   [switch]$Once
 )
@@ -15,6 +16,15 @@ $logPath = Join-Path $dataDir 'autostart.log'
 $urlFile = Join-Path $dataDir 'tunnel-url.txt'
 $publishedFile = Join-Path $dataDir 'tunnel-published.txt'
 $pidFile = Join-Path $dataDir 'tunnel.pid'
+$tunnelFailFile = Join-Path $dataDir 'tunnel-failures.txt'
+$tunnelRestartFile = Join-Path $dataDir 'tunnel-restarted-at.txt'
+$tunnelCooldownFile = Join-Path $dataDir 'tunnel-cooldown-until.txt'
+$backendPidFile = Join-Path $dataDir 'backend.pid'
+$checkMutexName = 'Local\M2028_THALAIVAR_CHECK'
+$watchMutexName = 'Local\M2028_THALAIVAR_WATCHDOG'
+$tunnelMinRestartSeconds = 90
+$tunnelProbeFailLimit = 2
+$script:warmedThisRun = $false
 
 function Trim-LogFile([string]$Path, [int]$MaxBytes = 131072, [int]$TailLines = 200) {
   if (-not (Test-Path -LiteralPath $Path)) { return }
@@ -104,6 +114,43 @@ function Select-StreamLogs([string]$Prefix) {
   return @{ Out = $outLog; Err = $errLog }
 }
 
+function Start-HiddenConsoleProcess {
+  param(
+    [Parameter(Mandatory=$true)][string]$FilePath,
+    [string]$Arguments = '',
+    [string]$WorkingDirectory = '',
+    [Parameter(Mandatory=$true)][string]$StdOut,
+    [Parameter(Mandatory=$true)][string]$StdErr
+  )
+  $comspec = $env:ComSpec
+  if (-not $comspec) { $comspec = Join-Path $env:SystemRoot 'System32\cmd.exe' }
+  $inner = '"' + $FilePath + '"'
+  if ($Arguments) { $inner += ' ' + $Arguments }
+  $inner += ' >> "' + $StdOut + '" 2>> "' + $StdErr + '"'
+  $cmdArgs = '/d /s /c "' + $inner + '"'
+  $startArgs = @{
+    FilePath = $comspec
+    ArgumentList = $cmdArgs
+    WindowStyle = 'Hidden'
+  }
+  if ($WorkingDirectory) { $startArgs['WorkingDirectory'] = $WorkingDirectory }
+  Start-Process @startArgs
+}
+
+function Test-Port([string]$HostName = '127.0.0.1', [int]$PortNumber = 8787, [int]$TimeoutMs = 1500) {
+  $client = New-Object System.Net.Sockets.TcpClient
+  try {
+    $iar = $client.BeginConnect($HostName, $PortNumber, $null, $null)
+    if (-not $iar.AsyncWaitHandle.WaitOne($TimeoutMs, $false)) { return $false }
+    $client.EndConnect($iar)
+    return $true
+  } catch {
+    return $false
+  } finally {
+    try { $client.Close() } catch {}
+  }
+}
+
 function Test-Ollama {
   try {
     $response = Invoke-WebRequest -Uri 'http://127.0.0.1:11434/api/tags' -UseBasicParsing -TimeoutSec 3
@@ -113,14 +160,31 @@ function Test-Ollama {
   }
 }
 
+function Test-BackendProcess {
+  try {
+    $nodeProcs = Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue
+    foreach ($proc in $nodeProcs) {
+      if ($proc.CommandLine -and $proc.CommandLine -match 'server[\\/]server\.js') { return $true }
+    }
+  } catch {}
+  return $false
+}
+
 function Test-Backend {
   try {
     $headers = @{}
     if ($apiToken) { $headers['Authorization'] = "Bearer $apiToken" }
-    $response = Invoke-WebRequest -Uri ("http://127.0.0.1:{0}/api/health" -f $Port) -UseBasicParsing -Headers $headers -TimeoutSec 3
+    $response = Invoke-WebRequest -Uri ("http://127.0.0.1:{0}/api/health" -f $Port) -UseBasicParsing -Headers $headers -TimeoutSec 8
     return ($response.StatusCode -eq 200)
   } catch {
-    return $false
+    $status = 0
+    try {
+      if ($_.Exception.Response -and $_.Exception.Response.StatusCode) {
+        $status = [int]$_.Exception.Response.StatusCode
+      }
+    } catch {}
+    if ($status -eq 401 -or $status -eq 403) { return $true }
+    return ((Test-Port -PortNumber $Port) -and (Test-BackendProcess))
   }
 }
 
@@ -147,6 +211,13 @@ function Ensure-Ollama([switch]$NoWait) {
     Start-Sleep -Seconds 2
   }
   if (Test-Ollama) { return $true }
+  if (Get-Process -Name 'ollama' -ErrorAction SilentlyContinue) {
+    for ($i = 0; $i -lt 20; $i++) {
+      Start-Sleep -Seconds 2
+      if (Test-Ollama) { return $true }
+    }
+  }
+  if (Test-Ollama) { return $true }
   $ollama = Get-Command ollama -ErrorAction SilentlyContinue
   if (-not $ollama) {
     Write-Log 'Ollama command not found. Install Ollama first.'
@@ -154,9 +225,7 @@ function Ensure-Ollama([switch]$NoWait) {
   }
   $logs = Select-StreamLogs 'ollama'
   Write-Log 'Ollama API is down; starting "ollama serve".'
-  Start-Process -FilePath $ollama.Source -ArgumentList 'serve' -WindowStyle Hidden `
-    -RedirectStandardOutput $logs.Out `
-    -RedirectStandardError $logs.Err
+  Start-HiddenConsoleProcess -FilePath $ollama.Source -Arguments 'serve' -StdOut $logs.Out -StdErr $logs.Err
   if ($NoWait) { return $true }
   for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Seconds 2
@@ -169,22 +238,16 @@ function Ensure-Ollama([switch]$NoWait) {
   return $false
 }
 
-function Wait-OllamaReady([int]$MaxWaitSec = 60) {
-  if (Test-Ollama) { return $true }
-  $steps = [Math]::Max(1, [int][Math]::Ceiling($MaxWaitSec / 2))
-  for ($i = 0; $i -lt $steps; $i++) {
-    Start-Sleep -Seconds 2
-    if (Test-Ollama) {
-      Write-Log 'Ollama is reachable.'
-      return $true
-    }
-  }
-  Write-Log 'Ollama did not become reachable.'
-  return $false
-}
-
 function Ensure-Backend {
   if (Test-Backend) { return @{ Ok = $true; Started = $false } }
+  if (Test-BackendProcess) {
+    for ($i = 0; $i -lt 10; $i++) {
+      Start-Sleep -Seconds 1
+      if (Test-Backend) { return @{ Ok = $true; Started = $false } }
+    }
+    Write-Log 'Backend process is running but health is slow; leaving it alone.'
+    return @{ Ok = $false; Started = $false }
+  }
   $node = Get-Command node -ErrorAction SilentlyContinue
   if (-not $node) {
     Write-Log 'Node.js was not found on PATH.'
@@ -192,9 +255,7 @@ function Ensure-Backend {
   }
   $logs = Select-StreamLogs 'backend'
   Write-Log 'Starting THALAIVAR backend.'
-  Start-Process -FilePath $node.Source -ArgumentList 'server/server.js' -WorkingDirectory $backendDir -WindowStyle Hidden `
-    -RedirectStandardOutput $logs.Out `
-    -RedirectStandardError $logs.Err
+  Start-HiddenConsoleProcess -FilePath $node.Source -Arguments 'server/server.js' -WorkingDirectory $backendDir -StdOut $logs.Out -StdErr $logs.Err
   for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Seconds 1
     if (Test-Backend) {
@@ -218,31 +279,15 @@ function Invoke-Warmup {
   }
 }
 
-function Test-TrackedTunnelAlive {
-  $trackedPidRaw = Read-Trimmed $pidFile
-  $alive = $false
-  if ($trackedPidRaw -match '^\d+$') {
-    $proc = Get-Process -Id ([int]$trackedPidRaw) -ErrorAction SilentlyContinue
-    $alive = [bool]($proc -and $proc.ProcessName -eq 'cloudflared')
-  } else {
-    $alive = [bool](Get-Process -Name cloudflared -ErrorAction SilentlyContinue)
-  }
-  if (-not $alive) { return $false }
-
-  $recentCutoff = (Get-Date).AddMinutes(-5)
-  $latestErr = Get-ChildItem -LiteralPath $dataDir -Filter 'cloudflared*.err.log' -ErrorAction SilentlyContinue |
-    Where-Object { $_.LastWriteTime -ge $recentCutoff } |
-    Sort-Object LastWriteTime -Descending |
-    Select-Object -First 1
-  if ($latestErr) {
-    try {
-      $tail = (Get-Content -LiteralPath $latestErr.FullName -Tail 12 -ErrorAction Stop) -join "`n"
-      if ($tail -match 'Unauthorized: Tunnel not found|failed to parse quick Tunnel ID') {
-        return $false
-      }
-    } catch {}
-  }
-  return $true
+function Write-BackendPid {
+  try {
+    $conn = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $conn) { return }
+    $info = Get-CimInstance Win32_Process -Filter ("ProcessId={0}" -f $conn.OwningProcess) -ErrorAction SilentlyContinue
+    if ($info -and $info.Name -eq 'node.exe' -and $info.CommandLine -match 'server[\\/]server\.js') {
+      Set-Content -LiteralPath $backendPidFile -Value ([string]$conn.OwningProcess) -Encoding ASCII
+    }
+  } catch {}
 }
 
 function Invoke-HiddenPowerShell([string]$ScriptFile, [switch]$Wait) {
@@ -254,198 +299,219 @@ function Invoke-HiddenPowerShell([string]$ScriptFile, [switch]$Wait) {
   $psi.CreateNoWindow = $true
   $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
   if ($Wait) {
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
     $proc = [System.Diagnostics.Process]::Start($psi)
-    $null = $proc.StandardOutput.ReadToEnd()
-    $null = $proc.StandardError.ReadToEnd()
-    $proc.WaitForExit()
+    if (-not $proc.WaitForExit(240000)) {
+      try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
+      return -1
+    }
     return $proc.ExitCode
   }
   $proc = [System.Diagnostics.Process]::Start($psi)
   return $proc.Id
 }
 
-function Ensure-Tunnel([switch]$Sync, [switch]$SkipRemoteCheck) {
+function Get-TrackedTunnelProcess {
+  $trackedPidRaw = Read-Trimmed $pidFile
+  if ($trackedPidRaw -match '^\d+$') {
+    $proc = Get-Process -Id ([int]$trackedPidRaw) -ErrorAction SilentlyContinue
+    if ($proc -and $proc.ProcessName -eq 'cloudflared') { return $proc }
+  }
+  return $null
+}
+
+function Get-TunnelFatalReason {
+  $latest = Get-ChildItem -LiteralPath $dataDir -Filter 'cloudflared*.err.log' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -First 1
+  if (-not $latest) { return '' }
+  try {
+    $tail = (Get-Content -LiteralPath $latest.FullName -Tail 30 -ErrorAction Stop) -join "`n"
+  } catch {
+    return ''
+  }
+  if ($tail -match 'Unauthorized: Tunnel not found') { return 'tunnel was revoked by Cloudflare' }
+  if ($tail -match 'failed to parse quick Tunnel ID') { return 'quick tunnel registration is invalid' }
+  if ($tail -match 'failed to request quick Tunnel') { return 'quick tunnel registration failed' }
+  if ($tail -match 'Your quick Tunnel has been closed') { return 'quick tunnel was closed' }
+  return ''
+}
+
+function Test-TrackedTunnelAlive {
+  $proc = Get-TrackedTunnelProcess
+  if (-not $proc) { return $false }
+  if (Get-TunnelFatalReason) { return $false }
+  return $true
+}
+
+function Get-TunnelFailures {
+  try {
+    $raw = Read-Trimmed $tunnelFailFile
+    if ($raw -match '^\d+$') { return [int]$raw }
+  } catch {}
+  return 0
+}
+
+function Set-TunnelFailures([int]$Count) {
+  try { Set-Content -LiteralPath $tunnelFailFile -Value ([string]$Count) -Encoding ASCII } catch {}
+}
+
+function Invoke-TunnelHeal([string]$Reason) {
+  $tunnelScript = Join-Path $scriptDir 'start-tunnel.ps1'
+  if (-not (Test-Path -LiteralPath $tunnelScript)) { return $true }
+
+  $publishOnly = ($Reason -eq 'tunnel URL is not published yet')
+  if (-not $publishOnly -and (Test-Path -LiteralPath $tunnelCooldownFile)) {
+    try {
+      $until = [DateTime]::Parse((Get-Content -LiteralPath $tunnelCooldownFile -Raw).Trim())
+      if ((Get-Date) -lt $until) { return $false }
+    } catch {}
+    Remove-Item -LiteralPath $tunnelCooldownFile -Force -ErrorAction SilentlyContinue
+  }
+  if (-not $publishOnly) {
+    $last = [DateTime]::MinValue
+    try {
+      if (Test-Path -LiteralPath $tunnelRestartFile) {
+        $last = [DateTime]::Parse((Get-Content -LiteralPath $tunnelRestartFile -Raw).Trim())
+      }
+    } catch {}
+    $since = ((Get-Date) - $last).TotalSeconds
+    if ($since -ge 0 -and $since -lt $tunnelMinRestartSeconds) {
+      Write-Log ("Tunnel restart requested ({0}) but waiting {1:N0}s to avoid Cloudflare rate limits." -f $Reason, ($tunnelMinRestartSeconds - $since))
+      return $false
+    }
+  }
+
+  if (-not $publishOnly) {
+    Set-Content -LiteralPath $tunnelRestartFile -Value (Get-Date).ToString('o') -Encoding ASCII
+  }
+  Write-Log ("Healing THALAIVAR tunnel: {0}" -f $Reason)
+  try {
+    $code = Invoke-HiddenPowerShell -ScriptFile $tunnelScript -Wait
+    if ($code -eq 0) {
+      Write-Log 'Tunnel healed.'
+      Set-TunnelFailures 0
+      return $true
+    }
+    Write-Log ("Tunnel script exited with code {0}." -f $code)
+  } catch {
+    Write-Log ("Tunnel heal failed: {0}" -f $_.Exception.Message)
+  }
+  return $false
+}
+
+function Ensure-Tunnel {
   $tunnelScript = Join-Path $scriptDir 'start-tunnel.ps1'
   if (-not (Test-Path -LiteralPath $tunnelScript)) { return $true }
 
   $existingUrl = Read-Trimmed $urlFile
   $publishedUrl = Read-Trimmed $publishedFile
+  $fatal = Get-TunnelFatalReason
+
+  if (-not (Test-TrackedTunnelAlive)) {
+    $reason = 'cloudflared is not running'
+    if ($fatal) { $reason = $fatal }
+    return (Invoke-TunnelHeal $reason)
+  }
+  if (-not $existingUrl) {
+    return (Invoke-TunnelHeal 'tunnel URL is missing')
+  }
+  if ($publishedUrl -ne $existingUrl) {
+    return (Invoke-TunnelHeal 'tunnel URL is not published yet')
+  }
+
   $freshGrace = $false
   if (Test-Path -LiteralPath $urlFile) {
     try {
       $ageSec = ((Get-Date) - (Get-Item -LiteralPath $urlFile).LastWriteTime).TotalSeconds
-      $freshGrace = ($ageSec -ge 0 -and $ageSec -lt 75)
+      $freshGrace = ($ageSec -ge 0 -and $ageSec -lt 90)
     } catch {}
   }
-  if ((Test-TrackedTunnelAlive) -and $existingUrl -and ($publishedUrl -eq $existingUrl)) {
-    if ($SkipRemoteCheck -or $freshGrace -or (Test-Tunnel $existingUrl)) {
-      return $true
-    }
-  }
+  if ($freshGrace) { return $true }
 
-  if ($Sync) {
-    Write-Log 'Healing THALAIVAR tunnel.'
-    try {
-      $code = Invoke-HiddenPowerShell -ScriptFile $tunnelScript -Wait
-      return ($code -eq 0)
-    } catch {
-      Write-Log ("Tunnel sync failed: {0}" -f $_.Exception.Message)
-      return $false
-    }
-  } else {
-    Write-Log 'Launching tunnel.'
-    $launcherPid = Invoke-HiddenPowerShell -ScriptFile $tunnelScript
-    Write-Log ("Tunnel launcher PID: {0}" -f $launcherPid)
+  if (Test-Tunnel $existingUrl) {
+    Set-TunnelFailures 0
     return $true
   }
+
+  $fails = (Get-TunnelFailures) + 1
+  Set-TunnelFailures $fails
+  Write-Log ("Tunnel probe failed ({0}/{1})." -f $fails, $tunnelProbeFailLimit)
+  if ($fails -ge $tunnelProbeFailLimit) {
+    return (Invoke-TunnelHeal 'remote health checks keep failing')
+  }
+  return $true
 }
 
-function Start-WatchdogIfNeeded {
-  $mutexName = 'Local\M2028_THALAIVAR_WATCHDOG'
-  $existing = $null
-  try {
-    $existing = [System.Threading.Mutex]::OpenExisting($mutexName)
-    $existing.Dispose()
-    return
-  } catch {
-    # Not running yet.
+function Invoke-CheckCycle {
+  Prune-DataLogs
+  if (-not (Ensure-Ollama)) {
+    Write-Log 'Ollama is still unavailable; will retry.'
+    return $false
   }
-
-  $vbs = Join-Path $scriptDir 'start-hidden.vbs'
-  if (Test-Path -LiteralPath $vbs) {
-    $wscript = Get-Command wscript.exe -ErrorAction SilentlyContinue
-    if ($wscript) {
-      Start-Process -FilePath $wscript.Source -ArgumentList "`"$vbs`"" -WindowStyle Hidden | Out-Null
-      Write-Log 'Watchdog started (hidden).'
-      return
-    }
+  $backend = Ensure-Backend
+  if (-not $backend.Ok) {
+    Write-Log 'Backend is not healthy; will retry.'
+    return $false
   }
-  Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Watch" -WindowStyle Hidden | Out-Null
-  Write-Log 'Watchdog started.'
+  Write-BackendPid
+  $tunnelOk = Ensure-Tunnel
+  if ($Warm -and -not $script:warmedThisRun) {
+    Invoke-Warmup
+    $script:warmedThisRun = $true
+  }
+  return [bool]$tunnelOk
 }
 
 if ($Watch) {
   $createdNew = $false
-  $mutex = New-Object System.Threading.Mutex($true, 'Local\M2028_THALAIVAR_WATCHDOG', [ref]$createdNew)
+  $mutex = New-Object System.Threading.Mutex($true, $watchMutexName, [ref]$createdNew)
   if (-not $createdNew) {
     $mutex.Dispose()
     exit 0
   }
-
   try {
     Write-Log 'Starting THALAIVAR watchdog.'
-    Prune-DataLogs
-    $nextTunnelAt = [DateTime]::MinValue
-    $nextTunnelProbeAt = [DateTime]::MinValue
-    $nextPruneAt = (Get-Date).AddMinutes(60)
-    $tunnelFails = 0
-    # Start Ollama, backend, and quick tunnel concurrently at boot/sign-in so total startup takes seconds instead of serializing.
-    Ensure-Ollama -NoWait | Out-Null
-    $backend = Ensure-Backend
-    if ($backend.Ok) {
-      if (-not (Test-TrackedTunnelAlive) -or -not (Read-Trimmed $urlFile) -or ((Read-Trimmed $publishedFile) -ne (Read-Trimmed $urlFile))) {
-        Ensure-Tunnel | Out-Null
-        $nextTunnelAt = (Get-Date).AddSeconds(30)
-      } else {
-        $nextTunnelProbeAt = (Get-Date).AddSeconds(90)
-      }
-      if ((Wait-OllamaReady -MaxWaitSec 60) -and $backend.Started) {
-        Invoke-Warmup
-      }
-    }
-
-    try { Register-ObjectEvent -InputObject ([Microsoft.Win32.SystemEvents]) -EventName PowerModeChanged -SourceIdentifier 'TvPower' | Out-Null } catch {}
-    try { Register-ObjectEvent -InputObject ([System.Net.NetworkInformation.NetworkChange]) -EventName NetworkAvailabilityChanged -SourceIdentifier 'TvNet' | Out-Null } catch {}
-    try { Register-ObjectEvent -InputObject ([System.Net.NetworkInformation.NetworkChange]) -EventName NetworkAddressChanged -SourceIdentifier 'TvAddr' | Out-Null } catch {}
-
     while ($true) {
       try {
-        $evt = Wait-Event -Timeout 120
-        $woke = $false
-        if ($evt) {
-          $events = @(Get-Event -ErrorAction SilentlyContinue)
-          $events | Remove-Event -ErrorAction SilentlyContinue
-          foreach ($item in $events) {
-            if ($item.SourceIdentifier -eq 'TvPower' -and $item.SourceEventArgs.Mode -eq [Microsoft.Win32.PowerModes]::Resume) {
-              $woke = $true
-            } elseif ($item.SourceIdentifier -eq 'TvNet' -and $item.SourceEventArgs.IsAvailable) {
-              $woke = $true
-            } elseif ($item.SourceIdentifier -eq 'TvAddr') {
-              $woke = $true
-            }
-          }
-          if (-not $woke) {
-            Start-Sleep -Seconds 5
-            continue
-          }
-          $nextTunnelAt = [DateTime]::MinValue
-          $nextTunnelProbeAt = [DateTime]::MinValue
-          Start-Sleep -Seconds 2
-        }
-        $now = Get-Date
-        if ($now -ge $nextPruneAt) {
-          Prune-DataLogs
-          $nextPruneAt = $now.AddMinutes(60)
-        }
-        if (Ensure-Ollama) {
-          $backend = Ensure-Backend
-          if ($backend.Ok) {
-            if ($backend.Started) { Invoke-Warmup }
-            if ($now -ge $nextTunnelAt) {
-              $probeDue = ($now -ge $nextTunnelProbeAt)
-              if (Ensure-Tunnel -Sync -SkipRemoteCheck:(-not $probeDue)) {
-                $tunnelFails = 0
-                $nextTunnelAt = [DateTime]::MinValue
-                if ($probeDue) {
-                  $nextTunnelProbeAt = $now.AddSeconds(180)
-                }
-              } else {
-                $retryDelays = @(15, 30, 60, 120, 180)
-                $idx = [Math]::Min($tunnelFails, $retryDelays.Length - 1)
-                $delay = $retryDelays[$idx]
-                $tunnelFails = [Math]::Min($retryDelays.Length, $tunnelFails + 1)
-                $nextTunnelAt = $now.AddSeconds($delay)
-                $nextTunnelProbeAt = [DateTime]::MinValue
-              }
-            }
-          }
-        }
+        Invoke-CheckCycle
       } catch {
         Write-Log ("Watchdog cycle error: {0}" -f $_.Exception.Message)
-        Start-Sleep -Seconds 15
       }
+      Start-Sleep -Seconds 60
     }
   } catch {
     Write-Log ("Watchdog fatal error: {0}" -f $_.Exception.Message)
     exit 1
   } finally {
-    try { Get-EventSubscriber | Unregister-Event -Force -ErrorAction SilentlyContinue } catch {}
-    try { Get-Event | Remove-Event -ErrorAction SilentlyContinue } catch {}
     try { $mutex.ReleaseMutex() } catch {}
     try { $mutex.Dispose() } catch {}
   }
   exit 0
 }
 
+$checkMutex = New-Object System.Threading.Mutex($false, $checkMutexName)
+$haveLock = $false
 try {
-  Write-Log 'Starting THALAIVAR autostart.'
-  if (-not (Ensure-Ollama)) { exit 1 }
-  Write-Log 'Ollama is reachable.'
-
-  $backend = Ensure-Backend
-  if (-not $backend.Ok) { exit 1 }
-  Write-Log 'Backend is healthy.'
-
-  Ensure-Tunnel
-  if ($backend.Started) { Invoke-Warmup }
-  if (-not $Once) {
-    Start-WatchdogIfNeeded
-  }
-  Write-Log 'Autostart complete.'
-  exit 0
+  $haveLock = $checkMutex.WaitOne(10000)
+} catch [System.Threading.AbandonedMutexException] {
+  $haveLock = $true
 } catch {
-  Write-Log ("Autostart error: {0}" -f $_.Exception.Message)
+  $haveLock = $false
+}
+if (-not $haveLock) {
+  $checkMutex.Dispose()
+  exit 0
+}
+
+try {
+  $ok = Invoke-CheckCycle
+  if ($ok) { exit 0 }
+  Write-Log 'Start check did not fully succeed; the presence watcher will retry.'
   exit 1
+} catch {
+  Write-Log ("Check error: {0}" -f $_.Exception.Message)
+  exit 1
+} finally {
+  try { $checkMutex.ReleaseMutex() } catch {}
+  try { $checkMutex.Dispose() } catch {}
 }

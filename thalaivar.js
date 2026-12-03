@@ -71,6 +71,21 @@
   let lastHealthOk = false;
 
   const OFFLINE_BACKOFF_MS = [3000, 5000, 8000, 12000, 15000];
+  const PRESENCE_CHANNEL = 'm2028-thalaivar-presence';
+  const PRESENCE_KEY = (() => {
+    try {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+      }
+    } catch { /* fall through */ }
+    return 'site-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  })();
+
+  let presenceChannel = null;
+  let presenceSubscribed = false;
+  let presenceStarting = null;
+  let presenceRetryTimer = null;
+  let presenceHeartbeatTimer = null;
 
   function lsGet(key) {
     try { return localStorage.getItem(key); } catch { return null; }
@@ -201,6 +216,148 @@
       }
     } catch { /* ignore */ }
     return Boolean(typeof supa !== 'undefined' && supa && supa.auth);
+  }
+
+  function presenceCredentialed() {
+    return Boolean(state.enabled && (lastAccountToken || state.token));
+  }
+
+  async function ensurePresenceClient() {
+    const ready = () => typeof supa !== 'undefined' && supa && typeof supa.channel === 'function';
+    if (ready()) return supa;
+    await ensureSupaReady(3500);
+    return ready() ? supa : null;
+  }
+
+  function trackPresence() {
+    if (!presenceChannel || !presenceSubscribed || document.hidden) return;
+    if (!presenceCredentialed()) return;
+    try {
+      Promise.resolve(presenceChannel.track({
+        role: 'site',
+        at: Date.now(),
+        version: VERSION,
+      })).catch(() => {});
+    } catch { /* channel is not joinable right now */ }
+  }
+
+  function untrackPresence() {
+    if (!presenceChannel || !presenceSubscribed) return;
+    try {
+      Promise.resolve(presenceChannel.untrack()).catch(() => {});
+    } catch { /* channel already gone */ }
+  }
+
+  function disposePresenceChannel() {
+    const channel = presenceChannel;
+    presenceChannel = null;
+    presenceSubscribed = false;
+    if (!channel) return;
+    try {
+      if (typeof supa !== 'undefined' && supa && typeof supa.removeChannel === 'function') {
+        Promise.resolve(supa.removeChannel(channel)).catch(() => {});
+      } else {
+        channel.unsubscribe();
+      }
+    } catch { /* ignore */ }
+  }
+
+  function clearPresenceRetry() {
+    if (!presenceRetryTimer) return;
+    clearTimeout(presenceRetryTimer);
+    presenceRetryTimer = null;
+  }
+
+  function ensurePresenceRetry() {
+    if (presenceRetryTimer) return;
+    if (!presenceCredentialed() || document.hidden) return;
+    presenceRetryTimer = setTimeout(() => {
+      presenceRetryTimer = null;
+      syncPresenceTracking();
+    }, 12000);
+  }
+
+  function ensurePresenceHeartbeat() {
+    if (presenceHeartbeatTimer) return;
+    presenceHeartbeatTimer = setInterval(() => {
+      if (!presenceCredentialed()) {
+        stopPresenceTracking();
+        return;
+      }
+      if (document.hidden) {
+        untrackPresence();
+        return;
+      }
+      if (presenceChannel && presenceSubscribed) {
+        trackPresence();
+      } else if (!presenceChannel) {
+        syncPresenceTracking();
+      }
+    }, 30000);
+  }
+
+  function startPresenceTracking() {
+    if (presenceStarting) return presenceStarting;
+    if (!presenceCredentialed() || document.hidden) return Promise.resolve();
+    presenceStarting = (async () => {
+      const client = await ensurePresenceClient();
+      if (!client) {
+        ensurePresenceRetry();
+        return;
+      }
+      if (presenceChannel) {
+        if (presenceSubscribed) trackPresence();
+        return;
+      }
+      if (!presenceCredentialed() || document.hidden) return;
+      const channel = client.channel(PRESENCE_CHANNEL, {
+        config: { presence: { key: PRESENCE_KEY } },
+      });
+      presenceChannel = channel;
+      presenceSubscribed = false;
+      channel.subscribe((status) => {
+        if (presenceChannel !== channel) return;
+        if (status === 'SUBSCRIBED') {
+          presenceSubscribed = true;
+          clearPresenceRetry();
+          trackPresence();
+          ensurePresenceHeartbeat();
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          presenceSubscribed = false;
+          disposePresenceChannel();
+          ensurePresenceRetry();
+        }
+      });
+    })().finally(() => {
+      presenceStarting = null;
+    });
+    return presenceStarting;
+  }
+
+  function stopPresenceTracking() {
+    clearPresenceRetry();
+    if (presenceHeartbeatTimer) {
+      clearInterval(presenceHeartbeatTimer);
+      presenceHeartbeatTimer = null;
+    }
+    untrackPresence();
+    disposePresenceChannel();
+  }
+
+  function syncPresenceTracking() {
+    if (!presenceCredentialed()) {
+      stopPresenceTracking();
+      return;
+    }
+    if (document.hidden) {
+      untrackPresence();
+      return;
+    }
+    if (presenceChannel && presenceSubscribed) {
+      trackPresence();
+      return;
+    }
+    startPresenceTracking();
   }
 
   async function accountAccessToken(options = {}) {
@@ -3003,6 +3160,7 @@
       offlineAttempt = 0;
       clearOfflineRetry();
       warmedUp = false;
+      syncPresenceTracking();
       checkHealth();
       warmup();
       toast('THALAIVAR is on.');
@@ -3011,6 +3169,7 @@
       offlineAttempt = 0;
       lastHealthOk = false;
       warmedUp = false;
+      stopPresenceTracking();
       toast('THALAIVAR is off.');
     }
     window.dispatchEvent(new CustomEvent('m2028-thalaivar-enabled', { detail: { enabled: next } }));
@@ -3217,6 +3376,7 @@
     showView('chat');
     updateEnabledUI();
     watchAccountAuth(0);
+    syncPresenceTracking();
     offlineAttempt = 0;
     clearOfflineRetry();
     checkHealth();
@@ -3424,6 +3584,7 @@
     state.shareContext = dom.shareContext.checked;
     lsSet(LS.shareContext, state.shareContext ? '1' : '0');
 
+    syncPresenceTracking();
     updatePrivacy();
     setSettingsStatus('Saved. Checking connection…', '');
     await loadModels();
@@ -3898,6 +4059,7 @@
 
   function syncAfterAccountChange(nextToken, allowWarmup) {
     lastAccountToken = nextToken || '';
+    syncPresenceTracking();
     setTimeout(() => {
       if (dom && !state.messages.length) renderEmpty();
     }, 50);
@@ -3938,6 +4100,7 @@
 
   async function refreshOnResume() {
     watchAccountAuth(0);
+    syncPresenceTracking();
     if (!state.enabled) return;
     offlineAttempt = 0;
     clearOfflineRetry();
@@ -3991,12 +4154,24 @@
     window.addEventListener('online', refreshOnResume);
     window.addEventListener('focus', refreshOnResume);
     window.addEventListener('resize', applyPanelPosition);
+    window.addEventListener('pagehide', untrackPresence);
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) disposePresenceChannel();
+      syncPresenceTracking();
+    });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) refreshOnResume();
+      syncPresenceTracking();
     });
 
+    const tokenReady = accountAccessToken()
+      .then((token) => {
+        lastAccountToken = token;
+        syncPresenceTracking();
+      })
+      .catch(() => {});
     await discoverEndpoint();
-    lastAccountToken = await accountAccessToken();
+    await tokenReady;
     if (state.enabled) {
       checkHealth();
       warmup();

@@ -6,5 +6,6 @@ waitFlag = False
 If WScript.Arguments.Count > 0 Then
   If LCase(WScript.Arguments(0)) = "/wait" Then waitFlag = True
 End If
-cmd = "powershell.exe -NonInteractive -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & ps & """ -Watch"
-shell.Run cmd, 0, waitFlag
+cmd = "powershell.exe -NonInteractive -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & ps & """"
+code = shell.Run(cmd, 0, waitFlag)
+If waitFlag Then WScript.Quit code

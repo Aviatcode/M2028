@@ -1,0 +1,80 @@
+THALAIVAR - HOW IT STARTS AND HOW TO CONTROL IT
+===============================================
+
+THALAIVAR now runs only while the M2028 website is open.
+
+- A tiny hidden watcher runs when you sign in to Windows. It does not run
+  Ollama or the AI; it only watches for the website.
+- Open the M2028 site (GitHub Pages or http://127.0.0.1:8787/) and keep the
+  tab visible while signed in (or with an access code saved). The watcher
+  starts Ollama, the backend, and the public tunnel, and warms the model.
+- Close the tab, navigate away, or leave it hidden for about 90 seconds and
+  the watcher unloads the model, stops the backend and tunnel, and stops
+  Ollama to free RAM and GPU.
+- The watcher keeps everything healthy while the site is open.
+
+No daily action is needed. Install or repair the watcher once with:
+
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\Acer\Projects\M2028\thalaivar\scripts\install-autostart.ps1
+
+MANUAL START (DEBUGGING)
+------------------------
+1. Press Win + X, then choose "Terminal" or "Windows PowerShell".
+   (Or press Win + R, type powershell, and press Enter.)
+
+2. Copy and paste this line, then press Enter:
+
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\Acer\Projects\M2028\thalaivar\scripts\start-thalaivar.ps1 -Warm
+
+3. Wait about 5-60 seconds. No window will stay open.
+   The script starts Ollama, the backend, and the public tunnel, then warms
+   the model.
+
+IMPORTANT: the watcher enforces the website rule. If no M2028 tab is open,
+it will shut the stack down again after about 90 seconds. To keep it running,
+open the site. To disable the automatic start/stop, uninstall autostart.
+
+MANUAL STOP
+-----------
+To stop Ollama, the backend, and the tunnel immediately:
+
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\Acer\Projects\M2028\thalaivar\scripts\stop-thalaivar.ps1
+
+CHECK THAT IT IS RUNNING
+------------------------
+Open this in a browser:
+
+http://127.0.0.1:8787/api/health
+
+A JSON reply with "ok": true means the backend is up.
+The current public tunnel URL is saved in:
+
+C:\Users\Acer\Projects\M2028\thalaivar\data\tunnel-url.txt
+
+LOGS
+----
+C:\Users\Acer\Projects\M2028\thalaivar\data\presence.log   (watcher: site open/closed decisions)
+C:\Users\Acer\Projects\M2028\thalaivar\data\autostart.log  (Ollama/backend start and stop)
+C:\Users\Acer\Projects\M2028\thalaivar\data\tunnel.log     (Cloudflare tunnel)
+
+TURN OFF AUTOSTART COMPLETELY
+-----------------------------
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\Acer\Projects\M2028\thalaivar\scripts\install-autostart.ps1 -Uninstall
+
+To turn it back on:
+
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\Acer\Projects\M2028\thalaivar\scripts\install-autostart.ps1
+
+NOTES
+-----
+- The watcher itself is one small Node process and must stay running so it
+  can detect the website. Everything heavy shuts down when the site closes.
+- A background tab counts as closed after the grace period. Keep the
+  THALAIVAR tab visible while using it, or raise
+  THALAIVAR_PRESENCE_GRACE_SECONDS in thalaivar\.env.
+- When the laptop is off or asleep, THALAIVAR is offline. That is normal.
+- After wake or sign-in it comes back within about 1 minute.
+- The free Cloudflare tunnel URL can change. The GitHub Pages app updates
+  itself from the Gist automatically.
+- For a URL that never changes, use a named Cloudflare tunnel
+  (see thalaivar\README.md) or ask for help setting one up.

@@ -65,6 +65,8 @@ $port = 8787
 if ($envValues['THALAIVAR_PORT'] -match '^\d+$') { $port = [int]$envValues['THALAIVAR_PORT'] }
 if ($envValues['THALAIVAR_TUNNEL_GIST_ID']) { $tunnelGistId = [string]$envValues['THALAIVAR_TUNNEL_GIST_ID'] }
 $apiToken = [string]$envValues['THALAIVAR_API_TOKEN']
+$tunnelToken = [string]$envValues['THALAIVAR_TUNNEL_TOKEN']
+$fixedUrl = ([string]$envValues['THALAIVAR_TUNNEL_URL']).Trim().TrimEnd('/')
 
 function Test-Tunnel([string]$Url, [int]$Attempts = 2, [int]$TimeoutSec = 10) {
   if (-not $Url) { return $false }
@@ -109,6 +111,29 @@ function Select-LogPair {
     Where-Object { $_.LastWriteTime -lt (Get-Date).AddHours(-2) } |
     ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -ErrorAction Stop } catch {} }
   return @{ Out = $outLog; Err = $errLog }
+}
+
+function Start-HiddenCloudflared {
+  param(
+    [Parameter(Mandatory=$true)][string]$CloudflaredPath,
+    [Parameter(Mandatory=$true)][string[]]$CloudflaredArgs,
+    [Parameter(Mandatory=$true)][hashtable]$Logs
+  )
+  $before = @(Get-Process -Name 'cloudflared' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+  $comspec = $env:ComSpec
+  if (-not $comspec) { $comspec = Join-Path $env:SystemRoot 'System32\cmd.exe' }
+  $argLine = ($CloudflaredArgs | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
+  $inner = '"' + $CloudflaredPath + '" ' + $argLine + ' >> "' + $Logs.Out + '" 2>> "' + $Logs.Err + '"'
+  $cmdArgs = '/d /s /c "' + $inner + '"'
+  Start-Process -FilePath $comspec -ArgumentList $cmdArgs -WindowStyle Hidden | Out-Null
+  for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep -Milliseconds 500
+    $proc = Get-Process -Name 'cloudflared' -ErrorAction SilentlyContinue |
+      Where-Object { $before -notcontains $_.Id } |
+      Select-Object -First 1
+    if ($proc) { return $proc }
+  }
+  throw 'cloudflared did not start.'
 }
 
 function Find-GhCli {
@@ -180,7 +205,7 @@ function Get-GitHubToken {
 function Publish-Url([string]$Url) {
   if (-not $tunnelGistId) {
     Write-Log 'Gist ID not configured; tunnel address not published.'
-    return
+    return $false
   }
   $jsonPath = Join-Path $dataDir 'tunnel-address.json'
   $payload = @{
@@ -191,7 +216,8 @@ function Publish-Url([string]$Url) {
 
   $token = Get-GitHubToken
   if (-not $token) {
-    throw 'GitHub authentication token unavailable for tunnel Gist update.'
+    Write-Log 'GitHub authentication token unavailable for tunnel Gist update.'
+    return $false
   }
 
   $filesObj = @{}
@@ -204,10 +230,43 @@ function Publish-Url([string]$Url) {
     Accept = 'application/vnd.github+json'
     'User-Agent' = 'THALAIVAR-M2028'
   }
-  Invoke-RestMethod -Method Patch -Uri ("https://api.github.com/gists/{0}" -f $tunnelGistId) -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 20 | Out-Null
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    try {
+      Invoke-RestMethod -Method Patch -Uri ("https://api.github.com/gists/{0}" -f $tunnelGistId) -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 20 | Out-Null
+      Set-Content -LiteralPath $publishedFile -Value $Url -Encoding ASCII
+      Write-Log 'Tunnel address published to Gist.'
+      return $true
+    } catch {
+      if ($attempt -eq 3) {
+        Write-Log ("Tunnel address publish failed: {0}" -f $_.Exception.Message)
+        return $false
+      }
+      Start-Sleep -Seconds 2
+    }
+  }
+  return $false
+}
 
-  Set-Content -LiteralPath $publishedFile -Value $Url -Encoding ASCII
-  Write-Log 'Tunnel address published to Gist.'
+function Get-OwnCloudflaredProcesses {
+  $targets = @()
+  $trackedPidRaw = Read-Trimmed $pidFile
+  if ($trackedPidRaw -match '^\d+$') {
+    $tracked = Get-Process -Id ([int]$trackedPidRaw) -ErrorAction SilentlyContinue
+    if ($tracked -and $tracked.ProcessName -eq 'cloudflared') { $targets += $tracked }
+  }
+  try {
+    $procs = Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" -ErrorAction SilentlyContinue
+    foreach ($proc in $procs) {
+      $cmd = [string]$proc.CommandLine
+      if ($cmd -match [regex]::Escape("127.0.0.1:$port")) {
+        $existing = $targets | Where-Object { $_.Id -eq $proc.ProcessId }
+        if (-not $existing) {
+          $targets += (Get-Process -Id $proc.ProcessId -ErrorAction SilentlyContinue)
+        }
+      }
+    }
+  } catch {}
+  return @($targets | Where-Object { $_ })
 }
 
 try {
@@ -227,7 +286,30 @@ try {
       $trackedProc = $candidate
     }
   }
-  $processes = @(Get-Process -Name cloudflared -ErrorAction SilentlyContinue)
+
+  if ($tunnelToken -and $fixedUrl) {
+    if ($trackedProc) {
+      Write-Log 'Stable tunnel process is already running.'
+      Set-Content -LiteralPath $urlFile -Value $fixedUrl -Encoding ASCII
+      if ($publishedUrl -ne $fixedUrl) { Publish-Url $fixedUrl | Out-Null }
+      exit 0
+    }
+    foreach ($proc in (Get-OwnCloudflaredProcesses)) {
+      try { Stop-Process -Id $proc.Id -Force -ErrorAction Stop } catch {}
+    }
+    Start-Sleep -Seconds 2
+    $logs = Select-LogPair
+    Write-Log 'Starting cloudflared stable tunnel.'
+    $process = Start-HiddenCloudflared -CloudflaredPath $cloudflared -CloudflaredArgs @('--no-autoupdate', 'tunnel', 'run', '--token', $tunnelToken) -Logs $logs
+    Set-Content -LiteralPath $pidFile -Value $process.Id -Encoding ASCII
+    Write-Log ("cloudflared PID: {0}" -f $process.Id)
+    Start-Sleep -Seconds 5
+    Set-Content -LiteralPath $urlFile -Value $fixedUrl -Encoding ASCII
+    Write-Log ("Tunnel URL: {0}" -f $fixedUrl)
+    Publish-Url $fixedUrl | Out-Null
+    exit 0
+  }
+
   $freshGrace = $false
   if (Test-Path -LiteralPath $urlFile) {
     try {
@@ -236,17 +318,19 @@ try {
     } catch {}
   }
   if ($trackedProc -and $existingUrl -and ($freshGrace -or (Test-Tunnel $existingUrl))) {
+    Remove-Item -LiteralPath (Join-Path $dataDir 'tunnel-cooldown-until.txt') -Force -ErrorAction SilentlyContinue
     if ($publishedUrl -ne $existingUrl) {
       Write-Log ("Publishing existing healthy tunnel: {0}" -f $existingUrl)
-      try { Publish-Url $existingUrl } catch { Write-Log ("Tunnel address publish failed: {0}" -f $_.Exception.Message) }
+      Publish-Url $existingUrl | Out-Null
     }
     exit 0
   }
 
   Write-Log 'Checking THALAIVAR tunnel.'
-  if ($processes.Count -gt 0) {
+  $owned = @(Get-OwnCloudflaredProcesses)
+  if ($owned.Count -gt 0) {
     Write-Log 'Stopping stale cloudflared processes.'
-    foreach ($proc in $processes) {
+    foreach ($proc in $owned) {
       try {
         Stop-Process -Id $proc.Id -Force -ErrorAction Stop
       } catch {
@@ -258,7 +342,7 @@ try {
 
   $logs = Select-LogPair
   Write-Log 'Starting cloudflared quick tunnel.'
-  $process = Start-Process -FilePath $cloudflared -ArgumentList @('tunnel', '--url', ("http://127.0.0.1:{0}" -f $port), '--no-autoupdate') -WindowStyle Hidden -RedirectStandardOutput $logs.Out -RedirectStandardError $logs.Err -PassThru
+  $process = Start-HiddenCloudflared -CloudflaredPath $cloudflared -CloudflaredArgs @('--no-autoupdate', 'tunnel', '--url', ("http://127.0.0.1:{0}" -f $port)) -Logs $logs
   Set-Content -LiteralPath $pidFile -Value $process.Id -Encoding ASCII
   Write-Log ("cloudflared PID: {0}" -f $process.Id)
 
@@ -278,20 +362,26 @@ try {
     }
   }
   if (-not $url) {
+    $errTail = ''
+    if (Test-Path -LiteralPath $logs.Err) {
+      try { $errTail = (Get-Content -LiteralPath $logs.Err -Tail 20 -ErrorAction Stop) -join "`n" } catch {}
+    }
+    if ($errTail -match 'status 429' -or $errTail -match 'Tunnelstore request failed') {
+      $cooldownFile = Join-Path $dataDir 'tunnel-cooldown-until.txt'
+      $until = (Get-Date).AddMinutes(10)
+      Set-Content -LiteralPath $cooldownFile -Value $until.ToString('o') -Encoding ASCII
+      Write-Log ("Cloudflare is rate-limiting new quick tunnels; next attempt after {0}." -f $until.ToString('HH:mm'))
+    }
     Write-Log 'Tunnel URL was not found.'
     exit 1
   }
   Set-Content -LiteralPath $urlFile -Value $url -Encoding ASCII
+  Remove-Item -LiteralPath (Join-Path $dataDir 'tunnel-cooldown-until.txt') -Force -ErrorAction SilentlyContinue
   Write-Log ("Tunnel URL: {0}" -f $url)
   if (-not (Test-Tunnel $url -Attempts 1 -TimeoutSec 3)) {
     Write-Log 'Publishing new tunnel URL immediately for auto-discovery.'
   }
-  try {
-    Publish-Url $url
-  } catch {
-    Write-Log ("Tunnel address publish failed: {0}" -f $_.Exception.Message)
-    exit 1
-  }
+  Publish-Url $url | Out-Null
   exit 0
 } catch {
   Write-Log ("Tunnel error: {0}" -f $_.Exception.Message)

@@ -178,7 +178,7 @@ Tested with the real `background.js` and `content.js` running together: a popup 
 
 THALAIVAR is an optional local-first AI companion built into M2028. The UI ships with the app; the model and backend run on your own machine.
 
-* **Frontend:** `thalaivar.js` + `thalaivar.css`, loaded from `index.html` and cached by `sw.js` (v33).
+* **Frontend:** `thalaivar.js` + `thalaivar.css`, loaded from `index.html` and cached by `sw.js` (v35).
 * **Backend:** `thalaivar/` — a zero-dependency Node server with SSE streaming, SQLite memory, and an allowlisted tool & M2028 action registry (`actions.js`).
 * **Interactive control:** THALAIVAR can directly start/edit/pause Pomodoro timers, manage savings goals & transactions, tick/add habits, edit tasks & custom checklists, create/edit notes, log medicines/body/period data, switch tabs/theme, and queue 1-tap Confirm prompts for destructive deletes.
 * **Model:** `thalaivar:latest`, a custom Ollama model built from `qwen2.5:3b` via `thalaivar/scripts/build-model.js`. `thalaivar-base:latest` is the untouched backup.
@@ -186,7 +186,7 @@ THALAIVAR is an optional local-first AI companion built into M2028. The UI ships
 * **Privacy and storage:** conversations, memories and audit entries stay in local SQLite (`thalaivar/data/thalaivar.db`). Chats inactive for more than 90 days are deleted automatically, audit/WAL/log sizes stay strictly bounded, the browser never receives provider credentials, and context sharing is a per-device toggle.
 * **Security:** signed-in accounts connect with their Supabase session and an email allowlist; guests can still use the access code. Loopback bind by default, CORS allowlist, rate limits, no shell/file/browser/OS tools.
 * **On/off:** the Customize switch stops chat and model requests and remembers the choice per device. When off, the THALAIVAR button is hidden from the homepage until it is turned back on.
-* **Auto-start:** `thalaivar/scripts/install-autostart.ps1` sets up Windows sign-in autostart and a background watchdog that keeps Ollama, the backend, and the free tunnel running (and recovers after sleep or network drops). THALAIVAR only works while the laptop is on and signed in.
+* **Auto-start:** `thalaivar/scripts/install-autostart.ps1` installs a tiny Windows presence watcher. It starts Ollama, the backend, and the free tunnel only while an M2028 site tab is open, keeps them healthy, and shuts everything down (including Ollama) about 90 seconds after the last tab closes. THALAIVAR only works while the laptop is on and signed in.
 
 Quick start:
 

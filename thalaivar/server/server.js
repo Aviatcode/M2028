@@ -870,6 +870,15 @@ function start() {
   const provider = createProvider(config);
   const server = createServer({ config, db, provider });
 
+  server.on('error', (error) => {
+    if (error && error.code === 'EADDRINUSE') {
+      console.error(`THALAIVAR backend is already running on port ${config.port}; this duplicate instance will exit.`);
+      process.exit(0);
+    }
+    console.error(`THALAIVAR backend error: ${error && error.message ? error.message : error}`);
+    process.exit(1);
+  });
+
   server.listen(config.port, config.host, () => {
     const origin = `http://${config.host}:${config.port}`;
     console.log(`THALAIVAR backend listening on ${origin}`);

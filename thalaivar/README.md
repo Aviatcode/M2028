@@ -27,15 +27,19 @@ The browser side lives at the repo root:
 Browser (GitHub Pages or http://127.0.0.1:8787)
   M2028 app
     + thalaivar.js / thalaivar.css
-        |
-        | fetch + Server-Sent Events
+        |  Supabase Realtime presence while a site tab is open
+        v
+  Windows presence watcher (scripts/presence-watcher.js, tiny and always on)
+        |  starts/stops the stack
         v
   THALAIVAR backend (Node, 127.0.0.1:8787 by default)
     + node:sqlite  (conversations, messages, memories, audit log)
     + Ollama       (thalaivar:latest, nomic-embed-text)
 ```
 
-The backend is the only component that talks to Ollama. The browser never receives provider credentials.
+The backend is the only component that talks to Ollama. The browser never receives provider credentials. The watcher is the only process that stays running all the time; Ollama, the backend, and cloudflared are stopped when the site closes.
+
+`thalaivar.js` talks to the backend with fetch + Server-Sent Events in the same diagram (arrow omitted for clarity).
 
 GitHub Pages is HTTPS. Modern browsers treat `http://127.0.0.1` and `http://localhost` as trustworthy origins, so the hosted page can normally call the local backend. If your browser blocks it, or you want to use THALAIVAR away from this machine, use the tunnel or VPS options below.
 
@@ -63,31 +67,54 @@ You can also open the GitHub Pages app and set the backend URL to `http://127.0.
 
 The THALAIVAR switch in Customize turns the AI on or off. When it is off, the homepage button disappears entirely and no chat or model requests are sent; the preference is remembered per device. Turn it back on from the same Customize switch.
 
-### Auto-start when the laptop is on
+### Start only while the website is open
 
-The browser cannot start local programs, so Windows starts them at sign-in instead. Install the per-user startup shortcut once:
+The browser cannot start local programs by itself, so one tiny windowless watcher stays running and watches for the M2028 website. Everything heavy starts only while a site tab is open:
+
+1. `thalaivar.js` publishes a `role: "site"` presence on a Supabase Realtime channel while the app is open, visible, the THALAIVAR switch is on, and you are signed in (or an access code is set). It stops publishing when the tab is hidden or closed.
+2. The watcher (`scripts/presence-watcher.js`, launched hidden by `scripts/presence-hidden.vbs`) starts `start-thalaivar.ps1 -Warm` when the first tab appears: starts `ollama serve` if needed, the backend, warms `thalaivar:latest`, and starts/publishes the Cloudflare tunnel.
+3. When the last tab closes, navigates away, or stays hidden for `THALAIVAR_PRESENCE_GRACE_SECONDS` (90 seconds by default), the watcher runs `stop-thalaivar.ps1`: unloads the model, stops the backend, cloudflared, and Ollama (including the tray app), freeing RAM and GPU.
+4. While a tab is open, it re-checks and heals the stack every `THALAIVAR_PRESENCE_HEALTH_SECONDS` (60 seconds). If the presence connection has been unreachable for `THALAIVAR_PRESENCE_STALE_SECONDS` (10 minutes), it shuts down as a fail-safe.
+
+Install or refresh the watcher once:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-autostart.ps1
 ```
 
-At each sign-in the hidden `scripts/start-thalaivar.ps1` watchdog starts and keeps THALAIVAR healthy in the background:
+No administrator rights are needed. The installer registers the `THALAIVAR AI` Task Scheduler task (sign-in, unlock, and a once-a-minute keep-alive) plus a Startup shortcut as a fallback. The watcher holds a PID lock so duplicate launches exit immediately. Ollama, the backend, and cloudflared are started through hidden processes, so nothing flashes a console window.
 
-1. Starts `ollama serve` if the Ollama API is not already up.
-2. Starts the THALAIVAR backend if `/api/health` is not already healthy.
-3. Calls `POST /api/warmup` so `thalaivar:latest` is loaded into memory for 30 minutes.
-4. Starts the free Cloudflare quick tunnel and publishes its current URL to the unlisted THALAIVAR GitHub Gist (`ad96bb04ec7472abd05bd6a9d960a585`), so the GitHub Pages app can find it automatically with a single `main` repository branch.
-5. Continues monitoring cleanly in the background via sign-in launch, Windows session unlock, and a 5-minute Task Scheduler keepalive check (120-second local check, 3-minute remote tunnel probe, DHCP/network address events, and local `cloudflared` error detection) and automatically heals Ollama, the backend, or the tunnel after laptop boot, sleep/wake, or Wi-Fi reconnects; the frontend also backs off and auto-recovers from offline to `Online` automatically even while the chat panel is closed.
+The tunnel part works exactly as before: the free Cloudflare quick tunnel URL is published to the unlisted THALAIVAR GitHub Gist (`ad96bb04ec7472abd05bd6a9d960a585`) and the GitHub Pages app discovers it automatically. A dead, revoked, or unpublished tunnel is recreated; probe failures must happen twice in a row, restarts are spaced at least 90 seconds apart, and `429 Too Many Requests` pauses new quick tunnels for 10 minutes.
 
-It reads `thalaivar/.env` for the port, model and API token, caps `thalaivar/data/autostart.log` and `thalaivar/data/tunnel.log` at 128 KB, and prunes stale rotated logs older than 2 hours. No administrator rights are needed. To remove it:
+The watcher reads `thalaivar/.env`; its own log is `data/presence.log`, and the stack logs are `data/autostart.log` and `data/tunnel.log` (capped at 128 KB, with stale rotated logs pruned). To remove the autostart task and shortcut:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-autostart.ps1 -Uninstall
 ```
 
-THALAIVAR only works while this laptop is powered on and you are signed in; the model runs locally, so it cannot answer when the machine is asleep or off.
+The presence channel is public like the Supabase anon key: it only carries `{ role, at, version }` and starts/stops the local stack. It never carries chats, memories, or credentials, and the backend API still requires authentication.
 
-The Customize on/off choice is stored per browser. It stops chat and model requests from that browser but does not remove the Windows shortcut; run the uninstall command above if you want the backend to stop starting at sign-in.
+### Start it manually
+
+To start the stack without the website (for debugging), run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\Acer\Projects\M2028\thalaivar\scripts\start-thalaivar.ps1 -Warm
+```
+
+The watcher still enforces the presence rule: if no site tab is open, it will shut the stack down again after the grace period. To keep it running, open the M2028 site (or uninstall autostart). To stop everything immediately:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\Acer\Projects\M2028\thalaivar\scripts\stop-thalaivar.ps1
+```
+
+Then open `http://127.0.0.1:8787/` on the laptop, or open the GitHub Pages app and press **Test connection** in THALAIVAR settings. Watch `data/presence.log` to see presence detection and start/stop decisions, and `data/autostart.log` / `data/tunnel.log` for the stack itself.
+
+A plain-text copy of these manual steps is in `C:\Users\Acer\Projects\M2028\THALAIVAR-MANUAL-START.txt`.
+
+THALAIVAR only works while this laptop is powered on and you are signed in; the model runs locally, so it cannot answer while the machine is shut down or hibernated. If the laptop is in Modern Standby with the lid closed, Windows suspends background apps. Also, the site must be open on some device (and visible); closing the last tab intentionally frees the laptop.
+
+The Customize on/off choice is stored per browser. Turning THALAIVAR off stops presence tracking, so the watcher shuts the stack down; turning it back on (or signing in / saving an access code) publishes presence again and wakes it. To remove the watcher entirely, run the uninstall command above.
 
 ### Build or rebuild the model
 
@@ -126,6 +153,12 @@ Copy `.env.example` to `thalaivar/.env` and edit it. The server loads that file 
 | `THALAIVAR_ALLOWED_EMAILS` | empty | `*` for any signed-in M2028 account, or comma-separated emails |
 | `THALAIVAR_ALLOWED_ORIGINS` | GitHub Pages + local dev ports | Comma-separated browser origins |
 | `THALAIVAR_SERVE_STATIC` | `1` | Serve the M2028 app from the backend |
+| `THALAIVAR_PRESENCE_CHANNEL` | `m2028-thalaivar-presence` | Supabase Realtime channel; must match `PRESENCE_CHANNEL` in `thalaivar.js` |
+| `THALAIVAR_PRESENCE_GRACE_SECONDS` | `90` | Wait after the last site tab disappears before shutting down |
+| `THALAIVAR_PRESENCE_STALE_SECONDS` | `600` | Fail-safe shutdown if presence is unreachable this long |
+| `THALAIVAR_PRESENCE_HEALTH_SECONDS` | `60` | How often to re-check and heal the stack while a tab is open |
+| `THALAIVAR_PRESENCE_RETRY_SECONDS` | `30` | Retry delay after a failed start or stop |
+| `THALAIVAR_STOP_OLLAMA` | `1` | Stop Ollama and its tray app when the site closes; `0` keeps Ollama running |
 | `THALAIVAR_PROVIDER` | `ollama` | `ollama` or `openai` |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Keep Ollama on localhost |
 | `OLLAMA_MODEL` | `thalaivar` | |
@@ -221,7 +254,7 @@ The frontend is static and deploys with M2028 on GitHub Pages:
 2. Push to `main` (GitHub Pages deploys from `main`).
 3. Open the app twice so the new service worker cache is installed.
 
-The backend stays on your machine. GitHub Pages publishes the repository contents, so never commit `.env` or the database. Both are in `.gitignore`.
+The presence-based start/stop feature lives in the deployed frontend: until the updated `thalaivar.js` reaches the browser cache, the site publishes no presence and the watcher keeps THALAIVAR off. The backend stays on your machine. GitHub Pages publishes the repository contents, so never commit `.env` or the database. Both are in `.gitignore`.
 
 ## Remote access
 
@@ -241,6 +274,15 @@ THALAIVAR_API_TOKEN=<long random token>
 ```
 
 Set the tunnel's HTTPS URL and the token in THALAIVAR settings. The browser origin is still `https://aviatcode.github.io`, so the default CORS allowlist keeps working. If you also serve the frontend through the tunnel, add that tunnel origin to `THALAIVAR_ALLOWED_ORIGINS`.
+
+The free quick tunnel is self-healing but its URL changes whenever Cloudflare revokes it. For a URL that never changes, create a named Cloudflare tunnel in the Cloudflare dashboard (or `cloudflared tunnel create thalaivar`), point its public hostname at `http://127.0.0.1:8787`, and add these two lines to `thalaivar/.env`:
+
+```env
+THALAIVAR_TUNNEL_TOKEN=<tunnel token from the Cloudflare dashboard>
+THALAIVAR_TUNNEL_URL=https://thalaivar.example.com
+```
+
+`start-tunnel.ps1` then runs the named tunnel instead of creating a new quick tunnel, and the stable URL is still published to the Gist. Enter that URL once in THALAIVAR settings on each device.
 
 ### Option B: VPS with HTTPS
 
@@ -265,22 +307,26 @@ npm test
 npm run check
 ```
 
-`npm test` runs the memory, prompt-safety and HTTP server suites. `npm run check` syntax-checks every backend file and the frontend module.
+`npm test` runs the memory, prompt-safety and HTTP server suites. `npm run check` syntax-checks every backend file, the presence watcher, and the frontend module.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| `Offline` | Make sure the host device is awake and THALAIVAR is running |
+| `Offline` | Make sure the host device is awake, a site tab is open and visible, and THALAIVAR is signed in or has an access code; check `data/presence.log` and `data/autostart.log` |
 | THALAIVAR button is missing | Turn it back on with the Customize switch; nothing is sent while it is off |
-| AI does not start after sign-in | Run `scripts/install-autostart.ps1`, then check `data/autostart.log` |
+| AI does not start when I open the site | Run `scripts/install-autostart.ps1`; confirm the site is running the updated frontend (redeploy / reopen twice), the switch is on, and you are signed in or have an access code; check `data/presence.log` |
+| AI stays on after closing the site | It waits `THALAIVAR_PRESENCE_GRACE_SECONDS` (90s); check whether another tab or device is still open. Set the grace to `0` for immediate shutdown |
+| AI shuts down while I am using it | The tab is probably hidden (background tab or minimized). Presence pauses when the page is hidden; keep it visible or raise the grace period |
 | `AI is not ready` | Wait for startup, or `ollama pull qwen2.5:3b && npm run build:model` |
-| `AI is starting` | Start Ollama (`ollama serve`) and check `OLLAMA_URL` |
+| `AI is starting` | Wait for the watcher to finish starting Ollama; check `data/autostart.log` and `OLLAMA_URL` |
 | `Sign in to connect` / `401` | Sign in to M2028, add your email to `THALAIVAR_ALLOWED_EMAILS`, or use `THALAIVAR_API_TOKEN` as the access code |
 | CORS `403` | Add the page origin to `THALAIVAR_ALLOWED_ORIGINS` |
 | GitHub Pages cannot reach the backend | Use a tunnel; some browsers block HTTPS-to-HTTP localhost |
 | Old frontend still loads | Bump `VERSION` in `sw.js`, redeploy, reopen twice |
 | Port already in use | Change `THALAIVAR_PORT`, then update the frontend endpoint |
+| A console window flashes after sign-in | Re-run `scripts/install-autostart.ps1`; the task must use `wscript.exe` with `presence-hidden.vbs`, not `powershell.exe` directly |
+| Ollama stays off but I want it always on | Set `THALAIVAR_STOP_OLLAMA=0` in `thalaivar/.env` |
 
 ## Privacy and limitations
 
@@ -291,4 +337,4 @@ npm run check
 - The 3B model is fast and private, but it is not a frontier model. Treat its advice as a draft, not an authority.
 - THALAIVAR operates only within allowlisted M2028 app actions (with one-tap user confirmation before destructive deletes) and has no shell, OS, or arbitrary script execution tools.
 - AI features require the backend and Ollama on this laptop. The rest of M2028 still works offline.
-- THALAIVAR answers only while this laptop is on and you are signed in. The startup shortcut warms the model automatically; the Customize switch hides the assistant and stops all requests when you want it off.
+- THALAIVAR answers only while this laptop is on, you are signed in, and an M2028 tab is open and visible. The presence watcher starts the model and backend when the site opens and stops them (including Ollama) about 90 seconds after the last tab closes. The Customize switch hides the assistant, stops all requests, and tells the watcher to shut the stack down.

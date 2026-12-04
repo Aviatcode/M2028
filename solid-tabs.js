@@ -44,16 +44,17 @@ function install() {
       try {
         el.animate(
           [
-            { opacity: 0, transform: "translate3d(" + (dir * 22) + "px,0,0) scale(.994)" },
+            { opacity: 0, transform: "translate3d(" + (dir * 18) + "px,6px,0) scale(.99)" },
             { opacity: 1, transform: "none" }
           ],
-          { duration: 340, easing: "cubic-bezier(.16,1,.3,1)" }
+          { duration: 380, easing: "cubic-bezier(.16,1,.3,1)" }
         );
       } catch (e) {}
     }
 
     function wrapped(tab) {
       const args = arguments;
+      const token = ++sequence;
       const target = targetFor(tab);
       if (typeof target !== "string" || !document.getElementById("v-" + target)) return original.apply(this, args);
       const from = currentTab();
@@ -67,12 +68,13 @@ function install() {
       root.style.setProperty("--m2028-tab-shift", (dir > 0 ? 22 : -22) + "px");
 
       if (navIntent && !vtActive && typeof document.startViewTransition === "function") {
-        const mine = ++sequence;
+        const mine = token;
         root.classList.add("m2028-tab-vt");
         let transition;
         try {
           vtActive = true;
           transition = document.startViewTransition(() => {
+            if (mine !== sequence) return;
             original.apply(this, args);
             setActiveTab(target);
           });

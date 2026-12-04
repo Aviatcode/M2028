@@ -355,7 +355,7 @@ html[data-navpos="right"] .sdbar{right:0;border-left:1px solid var(--b)}
 <link rel="stylesheet" href="thalaivar.css">
 </head>
 <body class="m2028-island">
-<script>(function(){var b=document.body,c=window.__bootCls;if(c)b.classList.add(c)})();</script>
+<script>(function(){var b=document.body,c=window.__bootCls;if(c)b.classList.add(c);try{var p=JSON.parse(localStorage.getItem('m_navPos'));if(p!=='top'&&p!=='bottom'&&p!=='left'&&p!=='right')p=(window.matchMedia&&matchMedia('(max-width:680px)').matches)?'bottom':'top';document.documentElement.setAttribute('data-navpos',p)}catch(e){}})();</script>
 <div id="pinkFloat"></div>
 <div id="pinkCursor"></div>
 <div class="nb-bar" id="nbar"></div>
@@ -983,7 +983,7 @@ html[data-navpos="right"] .sdbar{right:0;border-left:1px solid var(--b)}
 <div id="dashCfgCustomList" style="margin-top:7px;margin-bottom:14px"></div>
 <div style="padding-top:12px;border-top:1px solid var(--b)">
 <div style="font-size:13px;font-weight:600;color:var(--tx);margin-bottom:4px">📍 Tab Bar Position</div>
-<div style="font-size:11px;color:var(--m2);margin-bottom:9px">Choose where your tabs sit. Left/Right tuck away to icons and expand when you hover; Top/Bottom show each tab's name on hover. Only one position is active at a time.</div>
+<div style="font-size:11px;color:var(--m2);margin-bottom:9px">Choose where your tabs sit. Top and Bottom are floating pills. Left and Right keep a small tab on that edge showing your current page: swipe in from the edge (or tap the tab) to open your tabs, and they tuck away again after you pick one. Only one position is active at a time.</div>
 <div class="navpos-grid" id="navPosGrid"></div>
 </div>
 <div style="padding-top:12px;border-top:1px solid var(--b)">
@@ -15603,38 +15603,73 @@ html[data-navpos] body.m2028-island .sdbar .nb.on::before,html[data-navpos] body
 @media (max-width:680px){
   html[data-navpos="left"] body.m2028-island .bnb.bnb,html[data-navpos="right"] body.m2028-island .bnb.bnb{display:none!important}
 }
-/* desktop edge trigger */
-#sdEdge{display:none;position:fixed;top:calc(52px + var(--sat,0px));bottom:0;width:24px;z-index:100}
+/* ===== Edge dock: a small tab on the chosen edge (shows the current page). Tap it, or swipe in from the edge, to open the pill ===== */
+#sdEdge,#sdHandle,#sdScrim{display:none}
 html[data-navpos="left"] #sdEdge{display:block;left:0}
 html[data-navpos="right"] #sdEdge{display:block;right:0}
-/* phone / touch arrow */
-#sdHandle{display:none;position:fixed;top:50%;transform:translateY(-50%);width:20px;height:64px;padding:0;z-index:100;align-items:center;justify-content:center;
-  background:rgba(12,12,15,.84);background:var(--nav-bg,var(--s1));color:var(--m2);cursor:pointer;opacity:.85;
+#sdEdge{position:fixed;top:calc(52px + var(--sat,0px));bottom:0;width:24px;z-index:100}
+#sdHandle{position:fixed;top:50%;width:36px;height:64px;padding:0;z-index:100;align-items:center;justify-content:center;
+  background:rgba(12,12,15,.84);background:var(--nav-bg,var(--s1));color:var(--ai,var(--m2));cursor:pointer;opacity:.86;
   border:1px solid rgba(255,255,255,.12);border-color:color-mix(in srgb,var(--tx) 14%,transparent);
-  box-shadow:0 6px 18px rgba(0,0,0,.25);-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:opacity .2s ease}
-#sdHandle svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-html[data-navpos="left"] #sdHandle{left:0;border-left:0;border-radius:0 14px 14px 0}
-html[data-navpos="right"] #sdHandle{right:0;border-right:0;border-radius:14px 0 0 14px}
-html[data-navpos="right"] #sdHandle svg{transform:rotate(180deg)}
+  -webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);
+  box-shadow:0 6px 18px rgba(0,0,0,.25);-webkit-tap-highlight-color:transparent;touch-action:manipulation;
+  transform:translateY(-50%);transition:transform .28s cubic-bezier(.22,1,.36,1),opacity .2s ease}
+html[data-navpos="left"] #sdHandle,html[data-navpos="right"] #sdHandle{display:flex}
+html[data-navpos="left"] #sdHandle{left:0;border-left:0;border-radius:0 20px 20px 0}
+html[data-navpos="right"] #sdHandle{right:0;border-right:0;border-radius:20px 0 0 20px}
+#sdHandle .sdh-ic{display:grid;place-items:center;font-size:19px;line-height:1;pointer-events:none}
+#sdHandle .sdh-ic .ei>svg{width:1.1em;height:1.1em}
+body.pink:not(.no-stickers) #sdHandle .ei>.ec{display:inline}
+body.pink:not(.no-stickers) #sdHandle .ei>svg{display:none}
 html.m2028-side-open #sdHandle{opacity:0;pointer-events:none}
+/* like the top / bottom pills, the dock slides away while you scroll down and comes back when you scroll up */
+html.m2028-chrome-hidden:not(.m2028-side-open)[data-navpos="left"] #sdHandle{transform:translate(-100%,-50%)}
+html.m2028-chrome-hidden:not(.m2028-side-open)[data-navpos="right"] #sdHandle{transform:translate(100%,-50%)}
+/* phone / touch: no hover zone; a soft scrim catches the "tap outside to close" so it never clicks the page underneath */
 @media (hover:none),(max-width:680px){
   #sdEdge{display:none!important}
-  html[data-navpos="left"] #sdHandle,html[data-navpos="right"] #sdHandle{display:flex}
+  #sdScrim{display:block;position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.2);opacity:0;visibility:hidden;transition:opacity .2s ease,visibility 0s linear .2s;-webkit-tap-highlight-color:transparent}
+  html.m2028-side-open[data-navpos="left"] #sdScrim,html.m2028-side-open[data-navpos="right"] #sdScrim{opacity:1;visibility:visible;transition:opacity .2s ease,visibility 0s}
+}
+@media (prefers-reduced-motion:reduce){#sdHandle,#sdScrim{transition:none!important}}
+
+/* ===== Tab bar position fixes ===== */
+/* TOP on phones: show the floating pill under the header (it used to be force-hidden), drop the bottom pill, and make room for it */
+@media (max-width:680px){
+  html[data-navpos="top"] body.m2028-island .tnb.tnb{display:flex!important}
+  html[data-navpos="top"] body.m2028-island .bnb.bnb{display:none!important}
+  html[data-navpos="top"] .app-wrap{margin-top:104px;min-height:calc(100vh - 104px);min-height:calc(100dvh - 104px)}
+  /* no bottom bar in Top / Left / Right, so the extra space it needed at the bottom is not needed either */
+  html[data-navpos="top"] .mn,html[data-navpos="left"] .mn,html[data-navpos="right"] .mn{padding-bottom:calc(28px + env(safe-area-inset-bottom,0px))}
+}
+/* LEFT / RIGHT on tablets and desktops: the top tab row is gone, so close the empty gap it left behind */
+@media (min-width:681px){
+  html[data-navpos="left"] .app-wrap,html[data-navpos="right"] .app-wrap{margin-top:52px;min-height:calc(100vh - 52px);min-height:calc(100dvh - 52px)}
+  html[data-navpos="left"] body:has(.mn > :is(#v-pomo,#v-upsc,#v-ai,#v-sched,#v-period).on) .app-wrap,
+  html[data-navpos="right"] body:has(.mn > :is(#v-pomo,#v-upsc,#v-ai,#v-sched,#v-period).on) .app-wrap,
+  html[data-navpos="bottom"] body:has(.mn > :is(#v-pomo,#v-upsc,#v-ai,#v-sched,#v-period).on) .app-wrap{padding-top:calc(52px + var(--sat,0px))}
 }
 </style>
 <script id="m2028-sidepill-js">
 (function(){
   'use strict';
-  var root=document.documentElement,pill,edge,handle,timer=null,open=false,TOUCH_MS=4500,MOUSE_MS=450;
-  function isSide(){var p=root.getAttribute('data-navpos');return p==='left'||p==='right';}
-  function touchMode(){return !!handle&&getComputedStyle(handle).display!=='none';}
+  var root=document.documentElement,pill,edge,handle,hIc,scrim,nav,timer=null,open=false,swipedAt=0;
+  var IDLE_MS=4500,MOUSE_MS=450,ZONE=36,TRIG=26;
+  function side(){var p=root.getAttribute('data-navpos');return(p==='left'||p==='right')?p:'';}
+  function isSide(){return !!side();}
   function later(ms){clearTimeout(timer);timer=setTimeout(function(){setOpen(false);},ms);}
   function stop(){clearTimeout(timer);}
   function centerActive(){
-    var box=document.getElementById('sdbarNav'),a=pill&&pill.querySelector('.nb.on');
-    if(!box||!a)return;
-    var b=box.getBoundingClientRect(),r=a.getBoundingClientRect();
-    box.scrollTop+=(r.top-b.top)-(box.clientHeight-a.offsetHeight)/2;
+    var a=pill&&pill.querySelector('.nb.on');
+    if(!nav||!a)return;
+    var b=nav.getBoundingClientRect(),r=a.getBoundingClientRect();
+    nav.scrollTop+=(r.top-b.top)-(nav.clientHeight-a.offsetHeight)/2;
+  }
+  /* the dock always shows the page you are on */
+  function syncDock(){
+    if(!hIc||!pill)return;
+    var a=pill.querySelector('.nb.on .ic'),h=a?a.innerHTML:'\u2630';
+    if(hIc.getAttribute('data-h')!==h){hIc.innerHTML=h;hIc.setAttribute('data-h',h);}
   }
   function setOpen(v){
     if(v&&!isSide())v=false;
@@ -15642,40 +15677,105 @@ html.m2028-side-open #sdHandle{opacity:0;pointer-events:none}
     open=v;
     root.classList.toggle('m2028-side-open',v);
     if(handle)handle.setAttribute('aria-expanded',v?'true':'false');
-    if(v){centerActive();if(touchMode())later(TOUCH_MS);}else stop();
+    if(v){syncDock();centerActive();later(IDLE_MS);}else stop();
+  }
+  function blocked(){
+    var b=document.body;
+    return !!(document.querySelector('.ov.op')||(b&&(b.classList.contains('jn-edit')||b.classList.contains('cv-edit')))||document.querySelector('#v-draw.on'));
   }
   function build(){
     pill=document.getElementById('sdbarWrap');if(!pill)return false;
+    nav=document.getElementById('sdbarNav');
     edge=document.createElement('div');edge.id='sdEdge';edge.setAttribute('aria-hidden','true');document.body.appendChild(edge);
+    scrim=document.createElement('div');scrim.id='sdScrim';scrim.setAttribute('aria-hidden','true');document.body.appendChild(scrim);
     handle=document.createElement('button');handle.id='sdHandle';handle.type='button';
-    handle.setAttribute('aria-label','Show tabs');handle.setAttribute('aria-expanded','false');
-    handle.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+    handle.setAttribute('aria-label','Open tabs');handle.setAttribute('aria-expanded','false');
+    hIc=document.createElement('span');hIc.className='sdh-ic';handle.appendChild(hIc);
     document.body.appendChild(handle);
     return true;
   }
   function init(){
     if(!build())return;
-    edge.addEventListener('pointerenter',function(e){if(e.pointerType==='mouse'||e.pointerType==='pen'){stop();setOpen(true);}});
-    edge.addEventListener('pointerleave',function(e){if(open&&e.pointerType==='mouse')later(MOUSE_MS);});
-    pill.addEventListener('pointerenter',function(e){if(e.pointerType==='mouse')stop();});
-    pill.addEventListener('pointerleave',function(e){if(open&&e.pointerType==='mouse')later(MOUSE_MS);});
-    pill.addEventListener('pointerdown',function(e){if(open&&e.pointerType!=='mouse'&&touchMode())later(TOUCH_MS);});
-    pill.addEventListener('scroll',function(){if(open&&touchMode())later(TOUCH_MS);},true);
+    syncDock();
+    if(nav)new MutationObserver(syncDock).observe(nav,{subtree:true,childList:true,attributes:true,attributeFilter:['class']});
+
+    /* desktop: pointer at the edge (or on the dock) opens it, leaving closes it */
+    function mouseish(e){return e.pointerType==='mouse'||e.pointerType==='pen';}
+    edge.addEventListener('pointerenter',function(e){if(mouseish(e)){stop();setOpen(true);}});
+    edge.addEventListener('pointerleave',function(e){if(open&&mouseish(e))later(MOUSE_MS);});
+    handle.addEventListener('pointerenter',function(e){if(mouseish(e)){stop();setOpen(true);}});
+    pill.addEventListener('pointerenter',function(e){if(mouseish(e))stop();});
+    pill.addEventListener('pointerleave',function(e){if(open&&mouseish(e))later(MOUSE_MS);});
+
+    /* tap the dock */
+    handle.addEventListener('click',function(){
+      if(Date.now()-swipedAt<450)return;          /* the swipe already opened it */
+      setOpen(!open);
+    });
+
+    /* keep it open while you are using it, close it a moment after you pick a tab */
+    pill.addEventListener('pointerdown',function(e){if(open&&!mouseish(e))later(IDLE_MS);});
+    pill.addEventListener('scroll',function(){if(open)later(IDLE_MS);},true);
     pill.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('.nb')){stop();setTimeout(function(){setOpen(false);},140);}});
     pill.addEventListener('focusin',function(){stop();setOpen(true);});
     pill.addEventListener('focusout',function(){if(open)later(700);});
-    handle.addEventListener('click',function(){if(open)setOpen(false);else setOpen(true);});
+
+    /* tap outside closes (the scrim takes the tap so nothing underneath is pressed) */
+    scrim.addEventListener('pointerdown',function(e){e.preventDefault();setOpen(false);});
     document.addEventListener('pointerdown',function(e){
       if(!open)return;
-      if(e.target.closest&&(e.target.closest('#sdbarWrap')||e.target.closest('#sdHandle')))return;
+      if(e.target.closest&&(e.target.closest('#sdbarWrap')||e.target.closest('#sdHandle')||e.target.closest('#sdScrim')))return;
       setOpen(false);
     },true);
     document.addEventListener('keydown',function(e){if(e.key==='Escape'&&open)setOpen(false);});
-    new MutationObserver(function(){setOpen(false);}).observe(root,{attributes:true,attributeFilter:['data-navpos']});
+
+    /* swipe in from the chosen edge, anywhere along it, to open the tabs */
+    var tr=null;
+    document.addEventListener('touchstart',function(e){
+      tr=null;
+      if(!isSide()||open||blocked()||!e.touches||e.touches.length!==1)return;
+      var t=e.touches[0],s=side(),w=window.innerWidth;
+      if(!(s==='left'?t.clientX<=ZONE:t.clientX>=w-ZONE))return;
+      var g=e.target;
+      if(g&&g.closest&&g.closest('input[type=range],textarea,[contenteditable="true"]'))return;
+      tr={x:t.clientX,y:t.clientY,s:s};
+    },{passive:true});
+    document.addEventListener('touchmove',function(e){
+      if(!tr||!e.touches||!e.touches.length)return;
+      var t=e.touches[0],dx=t.clientX-tr.x,dy=t.clientY-tr.y,inward=tr.s==='left'?dx:-dx;
+      if(Math.abs(dy)>14&&Math.abs(dy)>Math.abs(dx)){tr=null;return;}   /* that was a scroll */
+      if(inward>=TRIG){tr=null;swipedAt=Date.now();setOpen(true);}
+    },{passive:true});
+    document.addEventListener('touchend',function(){tr=null;},{passive:true});
+    document.addEventListener('touchcancel',function(){tr=null;},{passive:true});
+
+    /* swipe the open pill back toward its edge to close it */
+    var pr=null;
+    pill.addEventListener('touchstart',function(e){var t=e.touches&&e.touches[0];pr=t?{x:t.clientX,y:t.clientY}:null;},{passive:true});
+    pill.addEventListener('touchmove',function(e){
+      if(!pr||!open||!e.touches||!e.touches.length)return;
+      var t=e.touches[0],dx=t.clientX-pr.x,dy=t.clientY-pr.y,outward=side()==='left'?-dx:dx;
+      if(outward>=40&&Math.abs(dx)>Math.abs(dy)){pr=null;setOpen(false);}
+    },{passive:true});
+
+    new MutationObserver(function(){setOpen(false);syncDock();}).observe(root,{attributes:true,attributeFilter:['data-navpos']});
     window.addEventListener('resize',function(){setOpen(false);});
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
   window.M2028Side={open:function(){setOpen(true);},close:function(){setOpen(false);}};
+})();
+</script>
+<script id="m2028-navpos-default">
+/* If you never picked a position: phones start with the bottom pill (as before), larger screens with the top one.
+   Customize then highlights what is really on screen instead of "Top" while the bar sits at the bottom. */
+(function(){
+  var mq=window.matchMedia?matchMedia('(max-width:680px)'):null;
+  function def(){return(mq&&mq.matches)?'bottom':'top';}
+  window.getNavPos=function(){var v=S.g('navPos');return(v==='top'||v==='bottom'||v==='left'||v==='right')?v:def();};
+  function again(){try{if(S.g('navPos')==null)applyNavPos();}catch(e){}}
+  if(mq){if(mq.addEventListener)mq.addEventListener('change',again);else if(mq.addListener)mq.addListener(again);}
+  function go(){try{applyNavPos();}catch(e){}}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();
 })();
 </script>
 </body>

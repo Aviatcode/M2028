@@ -15778,5 +15778,89 @@ html.m2028-chrome-hidden:not(.m2028-side-open)[data-navpos="right"] #sdHandle{tr
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();
 })();
 </script>
+<script id="m2028-swipe-tabs">
+/* Swipe left/right on touch screens (phone / tablet) to move to the next / previous ENABLED tab.
+   Uses the same list as the tab bar: your order, minus tabs you turned off in Customize. */
+(function(){
+  'use strict';
+  var MIN_DX=64,MAX_MS=800,RATIO=1.7,EDGE=36;
+  var st=null;
+  function visibleTabs(){
+    try{
+      var hid=getNavHidden(),list=orderedNavTabs().filter(function(t){return !hid[t.id]});
+      return list.length?list:[NAV_TABS[0]];
+    }catch(e){return[]}
+  }
+  function curId(){var v=document.querySelector('.vw.on');return v?v.id.replace('v-',''):'dash'}
+  function blocked(){
+    var b=document.body,r=document.documentElement;
+    if(!b)return true;
+    if(document.querySelector('.ov.op'))return true;                         /* a popup is open */
+    if(b.classList.contains('fl-edit')||b.classList.contains('cv-edit')||b.classList.contains('jn-edit'))return true; /* layout / journal editing */
+    if(document.querySelector('#dashWidgets.reorder-on'))return true;        /* widget drag mode */
+    if(document.querySelector('#v-draw.on'))return true;                     /* drawing canvas */
+    if(r.classList.contains('m2028-side-open'))return true;                  /* side tab dock is open */
+    var sel=window.getSelection&&window.getSelection();
+    if(sel&&String(sel).length>0)return true;                                /* selecting text */
+    return false;
+  }
+  function hScrollable(el){
+    for(;el&&el!==document.body&&el!==document.documentElement;el=el.parentElement){
+      if(el.scrollWidth>el.clientWidth+4){
+        var ox=getComputedStyle(el).overflowX;
+        if(ox==='auto'||ox==='scroll')return true;
+      }
+    }
+    return false;
+  }
+  function ignoreTarget(t){
+    if(!t||!t.closest)return false;
+    if(t.closest('input,textarea,select,[contenteditable="true"],[contenteditable="plaintext-only"],canvas,[draggable="true"],.tnb,.bnb,.sdbar,#sdHandle,.collapse-nav,.ssr-seek,.dragHandle,.resizeHandle,.grab,.cli-inp'))return true;
+    return hScrollable(t);
+  }
+  function go(dir){
+    var tabs=visibleTabs();if(tabs.length<2)return;
+    var id=curId(),i=-1;
+    for(var k=0;k<tabs.length;k++)if(tabs[k].id===id){i=k;break}
+    if(i<0)return;
+    var n=i+dir;
+    if(n<0||n>=tabs.length)return;                                           /* no wrap-around */
+    var next=tabs[n];
+    try{document.documentElement.style.setProperty('--m2028-tab-shift',(dir>0?22:-22)+'px')}catch(e){}
+    try{next.pseudo?gotoTab(next.id):showV(next.id)}catch(e){return}
+    try{window.scrollTo(0,0)}catch(e){}
+    setTimeout(function(){
+      var on=document.querySelector('.tnb .nb.on,.bnb .bnbt.on');
+      if(on&&on.scrollIntoView)try{on.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'})}catch(e){}
+    },60);
+  }
+  document.addEventListener('touchstart',function(e){
+    st=null;
+    if(!e.touches||e.touches.length!==1||blocked())return;
+    var t=e.touches[0],w=window.innerWidth,p=document.documentElement.getAttribute('data-navpos');
+    /* leave the very edge to the side dock's own swipe-in gesture */
+    if((p==='left'&&t.clientX<=EDGE)||(p==='right'&&t.clientX>=w-EDGE))return;
+    if(ignoreTarget(e.target))return;
+    st={x:t.clientX,y:t.clientY,t:Date.now()};
+  },{passive:true});
+  document.addEventListener('touchmove',function(e){
+    if(!st||!e.touches||e.touches.length!==1){st=null;return}
+    var t=e.touches[0];
+    if(Math.abs(t.clientY-st.y)>Math.abs(t.clientX-st.x)*RATIO&&Math.abs(t.clientY-st.y)>16)st=null; /* it's a scroll */
+  },{passive:true});
+  document.addEventListener('touchend',function(e){
+    if(!st)return;
+    var s=st;st=null;
+    var t=e.changedTouches&&e.changedTouches[0];if(!t)return;
+    var dx=t.clientX-s.x,dy=t.clientY-s.y;
+    if(Date.now()-s.t>MAX_MS)return;
+    if(Math.abs(dx)<MIN_DX||Math.abs(dx)<Math.abs(dy)*RATIO)return;
+    if(blocked())return;
+    go(dx<0?1:-1);                                                           /* swipe left = next, swipe right = previous */
+  },{passive:true});
+  document.addEventListener('touchcancel',function(){st=null},{passive:true});
+})();
+</script>
+
 </body>
 </html>

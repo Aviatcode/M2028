@@ -495,6 +495,7 @@ async function redirectOpenTabs(entries) {
       const domain = extractDomain(tab.url);
       if (!domain) continue;
       const hit = entries.find(e => domain === e.d || domain.endsWith('.' + e.d));
+      if (hit && hit.reason === 'limit' && isNotBlockedSite(domain)) continue;
       if (hit) {
         const dest = chrome.runtime.getURL(`blocked.html?reason=${hit.reason}&domain=${encodeURIComponent(domain)}`);
         const tid = tab.id;
@@ -549,6 +550,7 @@ async function doSyncBlocking() {
     for (const limit of limits) {
       const limitSeconds = (Number(limit.minutes) || 0) * 60;
       if (limitSeconds <= 0) continue;
+      if (isNotBlockedSite(limit.target)) continue;   // IMDb, Letterboxd and the other film sites never get a time limit
       const domains = expandTargetDomains(limit.target, customRules);
       // Count every host that is the target or one of its subdomains (m.youtube.com, music.youtube.com, old.reddit.com ...).
       let computed = 0, cFirst = 0, cLast = 0;
@@ -576,6 +578,10 @@ async function doSyncBlocking() {
     // Permanent blocks take priority — don't double-handle as a "limit" redirect
     for (const d of [...overLimitDomains]) {
       if (blockedDomains.has(d)) overLimitDomains.delete(d);
+    }
+    // Film sites (IMDb, Letterboxd ...) are never locked by a daily limit, whichever limit pulled them in
+    for (const d of [...overLimitDomains]) {
+      if (isNotBlockedSite(d)) overLimitDomains.delete(d);
     }
 
     // 3. Diff against the last sync so we know what just became blocked
@@ -1190,6 +1196,7 @@ async function refreshLimitBadge() {
       for (const l of limits) {
         const limSec = (Number(l.minutes) || 0) * 60;
         if (limSec <= 0) continue;
+        if (isNotBlockedSite(l.target) || isNotBlockedSite(currentDomain)) continue;
         const doms = expandTargetDomains(l.target, r.m2028_custom_rules || {});
         if (!doms.some(d => currentDomain === d || currentDomain.endsWith('.' + d))) continue;
         const t = times[l.target];
@@ -1343,7 +1350,7 @@ async function guardTab(tabId, url) {
     let reason = null;
     let label = d;
     if (hit(blocked)) reason = 'block';
-    else if (hit(limited)) reason = 'limit';
+    else if (hit(limited) && !isNotBlockedSite(d)) reason = 'limit';
     else if (blocked.indexOf('#adult-keywords') !== -1 && ADULT_RE_JS.test(url)) { reason = 'block'; label = 'adult site'; }
     if (!reason && blocked.indexOf('#adult-keywords') !== -1 && adultSearchQuery(url)) { reason = 'block'; label = 'adult search'; }
     if (!reason) {

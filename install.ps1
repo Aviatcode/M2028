@@ -40,7 +40,7 @@ $Dir  = Join-Path $env:USERPROFILE 'M2028-Extension'
 $OldDir = Join-Path $env:LOCALAPPDATA 'M2028-Extension'
 $Tmp  = "$Dir.new"
 $required = 'manifest.json','background.js','content.js','detect.js','wallpaper-bridge.js','popup.html','popup.js','block-ui.js','blocked.html','blocked.js','options.html','options.js','favicon-32.png','icon-192.png'
-$optional = 'video-watch.js','popup.css','options.css','leaf-icons.css','stickers.js','offscreen.html','offscreen.js','index.html','pom-duo.webp','sussurus1.mp3','icon-512.png','apple-touch-icon.png','favicon.ico'
+$optional = 'video-watch.js','popup.css','options.css','leaf-icons.css','stickers.js','offscreen.html','offscreen.js','index.html','solid-2.js','solid-tabs.js','pom-duo.webp','sussurus1.mp3','icon-512.png','apple-touch-icon.png','favicon.ico'
 $TaskName = 'M2028AutoUpdate'
 
 if ($Unschedule) {

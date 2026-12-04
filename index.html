@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="modulepreload" href="solid-2.js">
 <link rel="preconnect" href="https://lvzcctsqcpikisdzztot.supabase.co" crossorigin>
 <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" crossorigin>
 <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
@@ -138,6 +139,20 @@ html body:not(.x) :is(.tb,.tnb,.bnb,.collapse-nav){-webkit-backdrop-filter:blur(
 .collapse-nav{transition:max-height .18s ease}
 html.pz *,html.pz *::before,html.pz *::after{animation-play-state:paused!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+</style>
+<style id="m2028-solid-tabs">
+html.m2028-solid-tabs .vw.on{animation:none!important}
+html.m2028-tab-vt .vw.on{view-transition-name:m2028-tab}
+html.m2028-tab-vt .tnb{view-transition-name:m2028-nav}
+html.m2028-tab-vt .tb{view-transition-name:m2028-topbar}
+::view-transition-group(root){animation:none}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-group(m2028-nav),::view-transition-group(m2028-topbar){animation:none}
+::view-transition-old(m2028-nav),::view-transition-new(m2028-nav),::view-transition-old(m2028-topbar),::view-transition-new(m2028-topbar){animation:none;mix-blend-mode:normal}
+::view-transition-old(m2028-tab){animation:m2028-tab-out .2s cubic-bezier(.4,0,1,1) both}
+::view-transition-new(m2028-tab){animation:m2028-tab-in .36s cubic-bezier(.16,1,.3,1) both}
+@keyframes m2028-tab-in{from{opacity:0;transform:translate3d(var(--m2028-tab-shift,22px),0,0) scale(.994)}to{opacity:1;transform:none}}
+@keyframes m2028-tab-out{to{opacity:0;transform:translate3d(calc(var(--m2028-tab-shift,22px) * -.45),0,0) scale(.998)}}
 </style>
 <style id="m2028-duo">
 #pomDuo{display:none}
@@ -15308,6 +15323,7 @@ html body.journal:not(.x):not(.xx):not(.xxx) .dr-drop{border-color:var(--jpen)}
 })();
 </script>
 <script src="thalaivar.js" defer></script>
+<script type="module" src="solid-tabs.js"></script>
 <script id="m2028-thalaivar-cfg">
 (function(){
  function isOn(){try{return localStorage.getItem("thalaivar_enabled")!=="0"}catch(e){return true}}

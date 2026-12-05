@@ -1321,6 +1321,42 @@ async function initTrackingState() {
   await checkCurrentTab();   // credits the time since the last heartbeat (restored above), then starts timing the current tab
 }
 
+// Works out, straight from today's real usage numbers, whether a domain is over its daily limit RIGHT NOW —
+// no dependence on the limit cache, which is only ever refreshed by a trailing sync (the 2.5 s debounce after
+// a tab event, the 30 s heartbeat, or the exact-expiry alarm). A brand-new tab opened on a site whose limit
+// ran out a while ago, while the user was elsewhere, must not wait for one of those trailing syncs to catch
+// up: this is cheap enough (a handful of storage reads + arithmetic — the same math doSyncBlocking already
+// does) to run on every single guard, so the very first navigation to an already-over-limit site is caught.
+async function isOverLimitLive(d) {
+  try {
+    const data = await chrome.storage.local.get([STORAGE_KEY_LIMITS, STORAGE_KEY_STATS, 'm2028_custom_rules', STORAGE_KEY_USAGE_TRACK]);
+    const limits = data[STORAGE_KEY_LIMITS] || [];
+    if (!limits.length || isNotBlockedSite(d)) return false;
+    const customRules = data.m2028_custom_rules || {};
+    const today = getTodayKey();
+    const todayData = (data[STORAGE_KEY_STATS] || {})[today] || { domains: {} };
+    let track = data[STORAGE_KEY_USAGE_TRACK];
+    if (!track || track.day !== today) track = { t: {} };
+    for (const limit of limits) {
+      const limitSeconds = (Number(limit.minutes) || 0) * 60;
+      if (limitSeconds <= 0 || isNotBlockedSite(limit.target)) continue;
+      const domains = expandTargetDomains(limit.target, customRules);
+      if (!domains.some((x) => d === x || d.endsWith('.' + x))) continue;
+      const dset = new Set(domains);
+      let computed = 0;
+      for (const [rd, rec] of Object.entries(todayData.domains || {})) {
+        let hit = dset.has(rd), p = rd;
+        while (!hit && p.indexOf('.') > -1) { p = p.slice(p.indexOf('.') + 1); hit = dset.has(p); }
+        if (hit && rec) computed += Number(rec.seconds) || 0;
+      }
+      const prev = (track.t && track.t[limit.target]) || { last: 0, cum: 0 };
+      const cum = prev.cum + (computed >= prev.last ? computed - prev.last : computed);
+      if (cum >= limitSeconds) return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
 // ============================================================
 // BlockSite-style instant guard.
 // The declarativeNetRequest redirect rules above only fire for sites the extension has host access to
@@ -1349,8 +1385,10 @@ async function guardTab(tabId, url) {
     const hit = (list) => list.some((x) => x && x.charAt(0) !== '#' && (d === x || d.endsWith('.' + x)));
     let reason = null;
     let label = d;
+    let cacheWasStale = false;
     if (hit(blocked)) reason = 'block';
-    else if (hit(limited) && !isNotBlockedSite(d)) reason = 'limit';
+    else if (!isNotBlockedSite(d) && hit(limited)) reason = 'limit';
+    else if (!isNotBlockedSite(d) && await isOverLimitLive(d)) { reason = 'limit'; cacheWasStale = true; }
     else if (blocked.indexOf('#adult-keywords') !== -1 && ADULT_RE_JS.test(url)) { reason = 'block'; label = 'adult site'; }
     if (!reason && blocked.indexOf('#adult-keywords') !== -1 && adultSearchQuery(url)) { reason = 'block'; label = 'adult search'; }
     if (!reason) {
@@ -1364,6 +1402,10 @@ async function guardTab(tabId, url) {
     await chrome.tabs.update(tabId, {
       url: chrome.runtime.getURL('blocked.html?reason=' + reason + '&domain=' + encodeURIComponent(label))
     });
+    // The live check found what the trailing cache hadn't caught up to yet — refresh the cache and the
+    // declarativeNetRequest rules right away (not just on the next 2.5 s debounce / 30 s heartbeat) so every
+    // other open or new tab on this domain is covered too, not just the one this guard just redirected.
+    if (cacheWasStale) syncBlocking().catch(() => {});
   } catch (e) {}
 }
 

@@ -60,18 +60,23 @@ fail() { echo "ERROR: $1"; rm -rf "$TMP"; exit 1; }
 manifest_version() {
   grep -o '"version"[[:space:]]*:[[:space:]]*"[0-9][0-9.]*"' "$1" 2>/dev/null | head -1 | sed -E 's/.*"([0-9][0-9.]*)"$/\1/'
 }
+manifest_name() {
+  grep -o '"version_name"[[:space:]]*:[[:space:]]*"[^"]*"' "$1" 2>/dev/null | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"$/\1/'
+}
 
-# The background run: look at the version number only, and stop unless it differs from the installed one.
+# The background run: compare the version and build stamp, and stop unless they differ from the installed copy.
 # The network is often not ready yet right after waking or joining Wi-Fi, so try for about a minute.
 if [ "$QUIET" = 1 ] && [ "$SCHEDULE" = 0 ] && [ -f "$DIR/manifest.json" ]; then
-  REMOTE=""
+  REMOTE=""; REMOTE_NAME=""
   for try in 1 2 3 4 5 6; do
-    REMOTE="$("${CURL[@]}" "$BASE/manifest.json?t=$STAMP" 2>/dev/null | grep -o '"version"[[:space:]]*:[[:space:]]*"[0-9][0-9.]*"' | head -1 | sed -E 's/.*"([0-9][0-9.]*)"$/\1/' || true)"
+    REMOTE_MAN="$("${CURL[@]}" "$BASE/manifest.json?t=$STAMP" 2>/dev/null || true)"
+    REMOTE="$(printf '%s' "$REMOTE_MAN" | grep -o '"version"[[:space:]]*:[[:space:]]*"[0-9][0-9.]*"' | head -1 | sed -E 's/.*"([0-9][0-9.]*)"$/\1/' || true)"
+    REMOTE_NAME="$(printf '%s' "$REMOTE_MAN" | grep -o '"version_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"$/\1/' || true)"
     [ -n "$REMOTE" ] && break
     [ "$try" = 6 ] || sleep 10
   done
   [ -n "$REMOTE" ] || exit 0
-  [ "$REMOTE" = "$(manifest_version "$DIR/manifest.json" || true)" ] && exit 0
+  [ "$REMOTE" = "$(manifest_version "$DIR/manifest.json" || true)" ] && [ "$REMOTE_NAME" = "$(manifest_name "$DIR/manifest.json" || true)" ] && exit 0
 fi
 
 rm -rf "$TMP"; mkdir -p "$TMP"

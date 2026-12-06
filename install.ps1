@@ -63,19 +63,19 @@ function Fail($msg) {
   Stop-M2028 1
 }
 
-# The background run: look at the version number only, and stop unless it differs from the installed one.
+# The background run: compare the version and build stamp, and stop unless they differ from the installed copy.
 # The network is often not ready yet right after waking or joining Wi-Fi, so try for about a minute.
 if ($Quiet -and -not $Schedule -and (Test-Path (Join-Path $Dir 'manifest.json'))) {
-  $remote = $null
+  $remoteObj = $null
   foreach ($try in 1..6) {
-    try { $remote = (Invoke-RestMethod -Uri "$Base/manifest.json?t=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" -TimeoutSec 20).version } catch {}
-    if ($remote) { break }
+    try { $remoteObj = Invoke-RestMethod -Uri "$Base/manifest.json?t=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" -TimeoutSec 20 } catch {}
+    if ($remoteObj -and $remoteObj.version) { break }
     if ($try -lt 6) { Start-Sleep -Seconds 10 }
   }
-  if (-not $remote) { return }
-  $local = $null
-  try { $local = (Get-Content (Join-Path $Dir 'manifest.json') -Raw | ConvertFrom-Json).version } catch {}
-  if ($remote -eq $local) { return }
+  if (-not $remoteObj -or -not $remoteObj.version) { return }
+  $localObj = $null
+  try { $localObj = Get-Content (Join-Path $Dir 'manifest.json') -Raw | ConvertFrom-Json } catch {}
+  if ($remoteObj.version -eq $localObj.version -and $remoteObj.version_name -eq $localObj.version_name) { return }
 }
 
 if (Test-Path $Tmp) { Remove-Item $Tmp -Recurse -Force }

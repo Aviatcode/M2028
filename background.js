@@ -677,6 +677,27 @@ let isWindowFocused = true;
 let isUserActive = true;
 let idleState = 'active';        // 'active' | 'idle' | 'locked'
 let activeTabAudible = false;    // video/music playing in the focused tab
+let isLinuxPlatform = (() => {
+  try { return /Linux/i.test(navigator.userAgent || '') && !/CrOS/i.test(navigator.userAgent || ''); } catch (e) { return false; }
+})();
+let _platformP = null;
+function ensurePlatform() {
+  if (!_platformP) {
+    try {
+      _platformP = Promise.resolve(chrome.runtime.getPlatformInfo ? chrome.runtime.getPlatformInfo() : { os: '' })
+        .then((info) => { if (info && info.os) isLinuxPlatform = info.os === 'linux'; })
+        .catch(() => {});
+    } catch (e) { _platformP = Promise.resolve(); }
+  }
+  return _platformP;
+}
+async function refreshWindowFocus() {
+  try {
+    const win = await chrome.windows.getLastFocused();
+    if (win && typeof win.focused === 'boolean') isWindowFocused = win.focused;
+  } catch (e) {}
+  return isWindowFocused;
+}
 
 // ---- Survive service-worker restarts ---------------------------------------------------------------------------------------
 // Chrome stops a Manifest V3 service worker after ~30 s without activity and starts a fresh one for the next event. The
@@ -1073,6 +1094,8 @@ async function acctPush(force) {
 // Flush current tracking delta into chrome.storage.local
 async function flushTime() {
   await restoreTrackerOnce();
+  await ensurePlatform();
+  await refreshWindowFocus();
   // Idle (no mouse/keyboard) still counts while the focused tab is playing sound, so a daily limit works for videos and music.
   // A locked screen never counts.
   // Ask Chrome for the real idle state instead of trusting the last event: when the PC sleeps or the screen locks,
@@ -1092,8 +1115,10 @@ async function flushTime() {
   await restoreVideoOnce();
   const watching = isWatchingVideo();
   const onLimited = !!currentDomain && domainInSet(currentDomain, limitedHostsCache);
-  const counting = (liveIdle === 'active' && isUserActive) || (activeTabAudible && liveIdle !== 'locked' && idleState !== 'locked') ||
-    (onLimited && liveIdle !== 'locked' && idleState !== 'locked') || (watching && liveIdle !== 'locked' && idleState !== 'locked');
+  const locked = liveIdle === 'locked' && idleState === 'locked';
+  const limitUnlocked = onLimited && (!locked || (isLinuxPlatform && isWindowFocused));
+  const counting = (liveIdle === 'active' && isUserActive) || (activeTabAudible && !locked) ||
+    limitUnlocked || (watching && !locked);
   if (!currentDomain || !isWindowFocused || !counting) {
     sessionStartTime = Date.now();
     persistTracker();
@@ -1307,10 +1332,8 @@ async function cleanSleepInflatedToday() {
 async function initTrackingState() {
   await restoreTrackerOnce();
   await cleanSleepInflatedToday();
-  try {
-    const win = await chrome.windows.getLastFocused();
-    isWindowFocused = !!(win && win.focused);
-  } catch (e) {}
+  await ensurePlatform();
+  await refreshWindowFocus();
   if (chrome.idle && chrome.idle.queryState) {
     try {
       const state = await chrome.idle.queryState(IDLE_AFTER_SEC);
@@ -1784,7 +1807,8 @@ ensureAlarm('m2028_tracker_flush', { periodInMinutes: 0.5 });
 // The same new version must be seen twice, a little apart, so a half-copied update is never loaded.
 const SELF_UPDATE_KEY = 'm2028_self_update';
 const SELF_UPDATE_SETTLE_MS = 20000;
-const SELF_UPDATE_RETRY_MS = 60 * 60 * 1000;
+const SELF_UPDATE_RETRY_MIN_MS = 30000;
+const SELF_UPDATE_RETRY_MAX_MS = 60 * 60 * 1000;
 let _selfUpdateBusy = false;
 async function readExtFile(path) {
   const res = await fetch(chrome.runtime.getURL(path), { cache: 'no-store' });
@@ -1793,26 +1817,33 @@ async function readExtFile(path) {
   if (!text) throw new Error('empty ' + path);
   return text;
 }
+function updateToken(m) {
+  return [m && m.version, m && m.version_name].filter(Boolean).join('|');
+}
 async function checkForNewFiles() {
   if (_selfUpdateBusy) return;
   _selfUpdateBusy = true;
   try {
     const disk = JSON.parse(await readExtFile('manifest.json'));
-    const running = chrome.runtime.getManifest().version;
-    if (!disk.version || disk.version === running) return;
+    const running = chrome.runtime.getManifest();
+    const token = updateToken(disk);
+    if (!disk.version || !token) return;
+    if (disk.version === running.version && (!disk.version_name || !running.version_name)) return;
+    if (token === updateToken(running)) return;
     const need = [disk.background && disk.background.service_worker, disk.action && disk.action.default_popup];
     (disk.content_scripts || []).forEach((c) => need.push(...(c.js || [])));
     for (const f of need.filter(Boolean)) await readExtFile(f);
     const st = (await chrome.storage.local.get(SELF_UPDATE_KEY))[SELF_UPDATE_KEY] || {};
     const now = Date.now();
-    if (st.seen !== disk.version) {
-      await chrome.storage.local.set({ [SELF_UPDATE_KEY]: Object.assign({}, st, { seen: disk.version, seenAt: now }) });
+    if (st.seen !== token) {
+      await chrome.storage.local.set({ [SELF_UPDATE_KEY]: Object.assign({}, st, { seen: token, seenAt: now, tries: 0 }) });
       return;
     }
     if (now - st.seenAt < SELF_UPDATE_SETTLE_MS) return;
-    // never loop: if reloading did not change the running version, wait before trying that version again
-    if (st.tried === disk.version && now - st.triedAt < SELF_UPDATE_RETRY_MS) return;
-    await chrome.storage.local.set({ [SELF_UPDATE_KEY]: Object.assign({}, st, { tried: disk.version, triedAt: now }) });
+    const tries = Number(st.tries) || 0;
+    const retry = Math.min(SELF_UPDATE_RETRY_MAX_MS, SELF_UPDATE_RETRY_MIN_MS * Math.pow(2, Math.min(tries, 7)));
+    if (st.tried === token && now - (st.triedAt || 0) < retry) return;
+    await chrome.storage.local.set({ [SELF_UPDATE_KEY]: Object.assign({}, st, { tried: token, triedAt: now, tries: tries + 1 }) });
     try { await flushTime(); } catch (e) {}
     chrome.runtime.reload();
   } catch (e) {
@@ -2305,8 +2336,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   if (changes[STORAGE_KEY_AI]) { aiCfg = null; aiBackoffUntil = 0; }
   if (changes[STORAGE_KEY_AUTH]) { acctPush(true).catch(function () {}); }
-  if (changes[STORAGE_KEY_LIMITS] || changes[STORAGE_KEY_BLOCKLIST] || changes[STORAGE_KEY_REDIRECTS] ||
-      changes[STORAGE_KEY_LOCK] || changes[STORAGE_KEY_LOCK_MIRROR]) {
+  if (changes[STORAGE_KEY_LIMITS] || changes.m2028_custom_rules || changes[STORAGE_KEY_BLOCKLIST] ||
+      changes[STORAGE_KEY_REDIRECTS] || changes[STORAGE_KEY_LOCK] || changes[STORAGE_KEY_LOCK_MIRROR]) {
+    if (changes[STORAGE_KEY_LIMITS] || changes.m2028_custom_rules) limitedHostsCache = null;
     syncBlocking();
   }
   if (changes.pom_state || changes.m_pomLive) {

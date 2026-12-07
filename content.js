@@ -14,9 +14,14 @@
   // instead of always assuming an update is pending. Sent once on load, and again any time the website
   // asks (EXT_PING) — e.g. if its own script finishes initializing after this content script already ran.
   function sendExtReady() {
-    let version = '';
-    try { version = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getManifest) ? chrome.runtime.getManifest().version : ''; } catch (e) {}
-    try { window.postMessage({ from: 'M2028_EXT', type: 'EXT_READY', version: version }, '*'); } catch (e) {}
+    let version = '', versionName = '';
+    try {
+      const m = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getManifest) ? chrome.runtime.getManifest() : null;
+      if (m) { version = m.version || ''; versionName = m.version_name || ''; }
+    } catch (e) {}
+    // versionName is the build stamp of the files this copy of the extension is really running. The website compares
+    // it with the build on the site, so the "update ready" banner goes away on its own once the two match.
+    try { window.postMessage({ from: 'M2028_EXT', type: 'EXT_READY', version: version, versionName: versionName }, '*'); } catch (e) {}
   }
 
   // ---- Device identity -------------------------------------------------------------------

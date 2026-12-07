@@ -9046,7 +9046,7 @@ document.addEventListener("click",function(e){
   // the version never counted as an update. latestSig is a fingerprint of the extension's own files; when it differs from the one
   // saved after the last update, the extension counts as out of date even if the version number is unchanged.
   var SIG_FILES = ['manifest.json', 'background.js', 'content.js', 'detect.js', 'wallpaper-bridge.js', 'popup.html', 'popup.js', 'popup.css', 'block-ui.js'];
-  var SIG_KEY = 'm2028_ext_sig', latestSig = null;
+  var SIG_KEY = 'm2028_ext_sig', latestSig = null, latestName = '';
   function sigOf(list) {
     return list.filter(function (f) { return f && SIG_FILES.indexOf(f.name) > -1; })
       .sort(function (a, b) { return a.name < b.name ? -1 : 1; })
@@ -9061,7 +9061,7 @@ document.addEventListener("click",function(e){
     var st = null; try { st = localStorage.getItem(SIG_KEY); } catch (e) {}
     return st !== latestSig;
   }
-  function autoKey() { return String(latest) + '|' + (latestSig || ''); }
+  function autoKey() { return String(latest) + '|' + (latestName || ''); }
   // Paste your store links here once the extension is published; the popup then offers a one-click store install with automatic updates.
   var STORE_URLS = { edge: '', chrome: '' };   // e.g. edge: 'https://microsoftedge.microsoft.com/addons/detail/...'
   var UA = navigator.userAgent;
@@ -9098,22 +9098,33 @@ document.addEventListener("click",function(e){
   function vnum(v) { return String(v || '0').split('.').map(function (n) { return parseInt(n, 10) || 0; }); }
   function newer(a, b) { var x = vnum(a), y = vnum(b); for (var i = 0; i < 4; i++) { if ((x[i] || 0) > (y[i] || 0)) return true; if ((x[i] || 0) < (y[i] || 0)) return false; } return false; }
   var pageT0 = Date.now();
-  // True only when the installed version is really older. Never guessed while the extension is still saying hello.
+  // The extension reports the version AND build stamp (manifest version_name) it is actually running. The one-click
+  // updater appends ' rev <hash>' to that stamp, so 'same build' means equal, or equal plus that suffix.
+  function sameBuild(es) {
+    if (!latestName || !es.versionName) return true;       // nothing to compare: the version number decides
+    return es.versionName === latestName || es.versionName.indexOf(latestName + ' rev ') === 0;
+  }
+  // True only when the extension really runs an older build than the site. Based on what the extension itself
+  // reports, never on a note this page saved earlier, so an update made by the installer, the extension's own
+  // self-reload or another browser profile clears the banner too.
   function extHasNew() {
     if (!isInstalled() || !latest) return false;
     var es = window.m2028ExtState || {};
-    if (es.version && newer(latest, es.version)) return true;
-    if (!es.version && Date.now() - pageT0 > 12000) return true;   // installed but never reported a version: an old build
-    return sigStale();                      // same version number, but the files on the site are different
+    if (es.version) {
+      if (newer(latest, es.version)) return true;
+      if (newer(es.version, latest)) return false;
+      return !sameBuild(es);
+    }
+    if (es.ready) return false;
+    return Date.now() - pageT0 > 30000;     // installed but never answered: a very old build
   }
   function fetchLatest() {
     return fetchFile('manifest.json').then(function (d) {
       if (!d) { latest = null; return; }
       var m = JSON.parse(new TextDecoder().decode(d));
       latest = m && m.version || null;
+      latestName = m && m.version_name || '';
     })
-      .then(function () { return latest ? fetchSig() : null; })
-      .then(function (g) { latestSig = g; })
       .catch(function () { latest = null; });
   }
   var POP_CSS = '#xdlOv{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px}' +
@@ -9217,7 +9228,7 @@ document.addEventListener("click",function(e){
   // A pending extension update is shown as a fixed banner, not just a quieter chip, and the banner
   // button actually performs the update. This is the closest a page can get to forcing a sideloaded
   // extension forward: it writes the new files on its own and the extension reloads into them.
-  var updBannerEl = null, updBannerHideUntil = 0;
+  var updBannerEl = null, BANNER_X = 'm2028_ext_banner_x';
   function showUpdateBanner(msg, label, kind) {
     if (UNSUPPORTED) return;
     if (!updBannerEl) {
@@ -9233,7 +9244,7 @@ document.addEventListener("click",function(e){
       };
       var x = document.createElement('button'); x.textContent = '\u00d7'; x.setAttribute('aria-label', 'Hide');
       x.style.cssText = 'flex:none;background:none;border:0;color:inherit;font-size:18px;line-height:1;cursor:pointer;opacity:.7';
-      x.onclick = function () { updBannerHideUntil = Date.now() + 10 * 60 * 1000; hideUpdateBanner(); };
+      x.onclick = function () { try { localStorage.setItem(BANNER_X, autoKey()); } catch (e) {} hideUpdateBanner(); };
       updBannerEl.appendChild(t); updBannerEl.appendChild(b); updBannerEl.appendChild(x);
       document.body.appendChild(updBannerEl);
     }
@@ -9244,8 +9255,13 @@ document.addEventListener("click",function(e){
   }
   function hideUpdateBanner() { if (updBannerEl) updBannerEl.style.display = 'none'; }
   function syncUpdateBanner() {
-    if (!extHasNew()) { hideUpdateBanner(); return; }
-    if (Date.now() < updBannerHideUntil) return;
+    if (!extHasNew()) {
+      hideUpdateBanner();
+      var es0 = window.m2028ExtState || {};
+      if (es0.version) { try { localStorage.removeItem(BANNER_X); localStorage.removeItem('m2028_ext_auto'); } catch (e) {} }   // up to date: forget old notes
+      return;
+    }
+    try { if (localStorage.getItem(BANNER_X) === autoKey()) return; } catch (e) {}      // closed for this build: stay closed
     var auto = '';
     try { var g = JSON.parse(localStorage.getItem('m2028_ext_auto')); if (g && g.v === autoKey() && Date.now() - g.at < 120000) auto = ' \u2014 updating\u2026'; } catch (e) {}
     showUpdateBanner('M2028 extension v' + latest + ' is ready' + auto, oneClickOK() ? 'Update now' : 'How to update', 'update');
@@ -9431,7 +9447,7 @@ document.addEventListener("click",function(e){
   };
 
   // ---------- 3. extension handshake ----------
-  var state = window.m2028ExtState = { ready: false, version: '', loggedIn: false, syncedAt: 0 };
+  var state = window.m2028ExtState = { ready: false, version: '', versionName: '', loggedIn: false, syncedAt: 0 };
   function refreshBlockUi() {
     try { window.m2028ExtDlRender && window.m2028ExtDlRender(); } catch (e) {}
     try {
@@ -9441,7 +9457,7 @@ document.addEventListener("click",function(e){
   }
   function onReady(d) {
     var first = !state.ready;
-    state.ready = true; state.version = d.version || ''; state.loggedIn = !!d.loggedIn; state.syncedAt = Date.now();
+    state.ready = true; state.version = d.version || ''; state.versionName = d.versionName || ''; state.loggedIn = !!d.loggedIn; state.syncedAt = Date.now();
     document.documentElement.setAttribute('data-m2028-ext', '1');
     document.documentElement.classList.add('m2028ext');
     if (first) {
@@ -13847,11 +13863,7 @@ function render(){
   if(S.laser.length)dirty();
 }
 function drawWorldEdge(g){
-  var z=S.z,near=S.sx<-LIM+60/z||S.sy<-LIM+60/z||S.sx+cssW/z>LIM-60/z||S.sy+cssH/z>LIM-60/z;
-  g.save();g.lineWidth=2/z;g.setLineDash([10/z,8/z]);g.strokeStyle=near?'rgba(224,49,49,.7)':'rgba(128,128,140,.25)';
-  g.strokeRect(-LIM,-LIM,LIM*2,LIM*2);
-  if(near){g.fillStyle='rgba(224,49,49,.8)';g.font=(13/z)+'px system-ui,sans-serif';g.textAlign='left';g.textBaseline='top';g.fillText('Edge of the canvas',-LIM+10/z,-LIM+8/z)}
-  g.restore();
+  /* The red dashed border + "Edge of the canvas" label were removed on purpose. The pan limit itself still applies. */
 }
 function drawScrollbars(g){
   if(S.present)return;
@@ -14790,7 +14802,7 @@ function hintText(){
     case 'embed':return 'Click where the link card should go';
   }
   if(S.penSeen&&!S.fingerDraw&&(S.tool==='select'||S.tool==='hand'))return 'Pencil draws and selects \u00b7 one finger scrolls \u00b7 two fingers zoom \u00b7 swipe from the edge to change tabs';
-  return coarse?'Drag to select \u00b7 two fingers to move around and pinch to zoom \u00b7 two-finger swipe changes tabs':'To move canvas, hold Scroll wheel or Space while dragging, or use the hand tool';
+  return coarse?'Drag to select \u00b7 two fingers to move around and pinch to zoom \u00b7 two-finger swipe changes tabs':'To move canvas, hold Scroll wheel or Space while dragging, or use the hand tool \u00b7 two-finger swipe sideways changes tabs (Shift + scroll pans sideways)';
 }
 function updateHint(){var h=$('#dr-hint',root);if(h)h.textContent=hintText()}
 function updateZoomLabel(){var z=$('#dr-zl',root);if(z)z.textContent=Math.round(S.z*100)+'%'}
@@ -16078,24 +16090,32 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
     if(!r||!r.length)return false;
     return W.getComputedStyle(el).visibility!=='hidden';
   }
-  function uiBlocked(){
+  function uiBlocked(forWheel){
     if(uiShown(D.getElementById('m2028Tour'))||uiShown(D.getElementById('m2028AppOv'))||uiShown(D.getElementById('xdlOv')))return true;
     var inst=D.getElementById('m2028Inst');
     if(inst&&inst.classList.contains('on')&&uiShown(inst))return true;
     var ovs=D.querySelectorAll('.ov.op,.ov.on'),i;
     for(i=0;i<ovs.length;i++)if(uiShown(ovs[i]))return true;
-    if(D.body&&D.body.classList.contains('onwall'))return true;
+    if(!forWheel&&D.body&&D.body.classList.contains('onwall'))return true;
     if(D.documentElement.classList.contains('m2028-side-open'))return true;
     if(D.body&&/\b(fl-edit|cv-edit|jn-edit)\b/.test(D.body.className))return true;
     var dw=D.getElementById('dashWidgets');
     if(dw&&dw.classList.contains('reorder-on'))return true;
     return false;
   }
-  function wheelBlocked(el){
+  // A text field only claims the gesture while it is the one being edited.
+  function editingHere(el){
+    var t=el.closest&&el.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""],#dr-ta'),f=D.activeElement;
+    return !!(t&&f&&(f===t||t.contains(f)));
+  }
+  // Touchpad two-finger swipe: works from anywhere. It only yields when something under the pointer can still
+  // use that sideways scroll itself (a strip that is not yet at its end in that direction, a field being edited).
+  function wheelBlocked(el,dx){
     if(!el||el.nodeType!==1)return true;
-    if(uiBlocked())return true;
-    if(el.closest&&el.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""],.m2028-sheet,.dragHandle,.resizeHandle,#dr-ta,[data-tab-swipe="off"]'))return true;
-    return inScrollerX(el);
+    if(uiBlocked(true))return true;
+    if(el.closest&&el.closest('.m2028-sheet,.dragHandle,.resizeHandle,[data-tab-swipe="off"]'))return true;
+    if(editingHere(el))return true;
+    return inScrollerX(el,dx);
   }
   function allViews(){
     var out=[],vs=D.querySelectorAll('.vw'),i,id;
@@ -16132,27 +16152,34 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
     if(!id||typeof W.showV!=='function')return false;
     try{W.showV(id);return true}catch(e){return false}
   }
-  function inScrollerX(el){
+  function inScrollerX(el,dir,touch){
     for(var n=el;n&&n.nodeType===1&&n!==D.body;n=n.parentElement){
       var cs=W.getComputedStyle(n),ox=cs.overflowX;
-      if((ox==='auto'||ox==='scroll'||ox==='overlay')&&n.scrollWidth>n.clientWidth+4)return true;
+      if((ox==='auto'||ox==='scroll'||ox==='overlay')&&n.scrollWidth>n.clientWidth+16){
+        if(touch){var ta=cs.touchAction||'';if(ta==='none'||ta==='pan-y'||ta==='pinch-zoom'||ta==='pan-y pinch-zoom')continue;}   /* a finger cannot scroll it sideways anyway */
+        if(!dir)return true;
+        var max=n.scrollWidth-n.clientWidth;
+        if(dir>0?n.scrollLeft<max-1:n.scrollLeft>1)return true;   /* it can still scroll that way: let it */
+      }
     }
     return false;
   }
-  function blockedTarget(el){
+  function blockedTarget(el,skipScroller){
     if(!el||el.nodeType!==1)return true;
     if(uiBlocked())return true;
-    if(el.closest&&el.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""],.m2028-sheet,.dragHandle,.resizeHandle,.jn-pin,#dr-ta,[data-tab-swipe="off"]'))return true;
+    if(el.closest&&el.closest('.m2028-sheet,.dragHandle,.resizeHandle,.jn-pin,[data-tab-swipe="off"],input[type="range"]'))return true;
+    if(editingHere(el))return true;
     if(el.closest){
       var ov=el.closest('.ov');
       if(ov&&W.getComputedStyle(ov).display!=='none'&&ov.getClientRects().length)return true;
     }
-    return inScrollerX(el);
+    return skipScroller?false:inScrollerX(el,0,true);
   }
   function multiAllowed(el){
     if(!el||el.nodeType!==1)return false;
     if(uiBlocked())return false;
-    if(el.closest&&el.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""],.m2028-sheet,.dragHandle,.resizeHandle,.jn-pin,#dr-ta,[data-tab-swipe="off"]'))return false;
+    if(el.closest&&el.closest('.m2028-sheet,.dragHandle,.resizeHandle,.jn-pin,[data-tab-swipe="off"]'))return false;
+    if(editingHere(el))return false;
     if(el.closest){
       var ov=el.closest('.ov');
       if(ov&&W.getComputedStyle(ov).display!=='none'&&ov.getClientRects().length)return false;
@@ -16174,12 +16201,12 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
     D.addEventListener('click',clickBlock,true);
   }
   function beginSingle(e,drawMode){
-    return {id:e.pointerId,sx:e.clientX,sy:e.clientY,t:Date.now(),draw:!!drawMode,horiz:false,fired:false,cancelled:false};
+    return {id:e.pointerId,sx:e.clientX,sy:e.clientY,t:Date.now(),draw:!!drawMode,horiz:false,fired:false,cancelled:false,el:e.target};
   }
   function onDown(e){
     if(e.pointerType!=='touch')return;
     if(!appVisible()||uiShown(D.getElementById('m2028Tour')))return;
-    var draw=drawOpen(),id=e.pointerId,ok=!blockedTarget(e.target);
+    var draw=drawOpen(),id=e.pointerId,ok=!blockedTarget(e.target,true);
     pts[id]={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,ok:ok};
     var ids=Object.keys(pts),n=ids.length;
     if(n===1){
@@ -16195,7 +16222,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
           }
           return;
         }
-        if(e.clientX<=EDGE||e.clientX>=W.innerWidth-EDGE)track=beginSingle(e,true);
+        if(e.clientX<=36||e.clientX>=W.innerWidth-36)track=beginSingle(e,true);
         return;
       }
       if(sideDockEdge(e))return;
@@ -16223,8 +16250,9 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
     var dist=Math.hypot(a.x-b.x,a.y-b.y);
     var ratio=Math.abs(dist-multi.d0)/multi.d0;
     var dt=Date.now()-multi.t;
-    if(ratio>0.17||(Math.abs(dy)>12&&Math.abs(dy)>Math.abs(dx)*1.05)){multi.bad=true;return}
-    if(Math.abs(dx)>=64&&Math.abs(dx)>Math.abs(dy)*1.6&&(dt<600||Math.abs(dx)>=160)){
+    var dr=drawOpen();
+    if(ratio>(dr?0.3:0.17)||(Math.abs(dy)>(dr?20:12)&&Math.abs(dy)>Math.abs(dx)*1.05)){multi.bad=true;return}
+    if(Math.abs(dx)>=(dr?48:64)&&Math.abs(dx)>Math.abs(dy)*(dr?1.4:1.6)&&(dt<700||Math.abs(dx)>=140)){
       multi.fired=true;
       if(Date.now()-multiSwitchedAt<300)return;
       if(targetTab(dx))cancelDraw();
@@ -16245,6 +16273,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
       if(ady>=18&&ady>adx*1.25){tr.cancelled=true;return}
       if(adx<10||adx<=ady*1.2)return;
       tr.horiz=true;
+      if(!tr.draw&&inScrollerX(tr.el,dx<0?1:-1,true)){tr.cancelled=true;return}
     }
     if(adx>=THRESH&&adx>ady*1.15&&!tr.fired){
       tr.fired=true;
@@ -16286,15 +16315,21 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
   }
   function onWheel(e){
     if(e.ctrlKey||e.metaKey)return;
-    if(!appVisible()||drawOpen()||wheelBlocked(e.target))return;
+    if(!appVisible())return;
+    var tg=e.target,onDraw=false;
+    if(drawOpen()){
+      if(drawPresent()||e.shiftKey)return;                       /* presentation mode, or Shift+wheel = pan the drawing sideways */
+      onDraw=!!(tg&&tg.closest&&tg.closest('#dr-stage,#dr-ta'));
+    }
     var dx=e.deltaX,dy=e.deltaY;
     if(e.deltaMode===1){dx*=32;dy*=32}else if(e.deltaMode===2){dx*=W.innerWidth;dy*=W.innerHeight}
     if(e.shiftKey&&!dx){dx=dy;dy=0}
     if(!dx&&!dy)return;
+    if(wheelBlocked(tg,Math.abs(dx)>=Math.abs(dy)?dx:0))return;
     var now=(e.timeStamp||Date.now()),gap=now-wheelLast;
     if(gap>WHEEL_RESET){wheelTotal=0;wheelSumX=0;wheelSumY=0;wheelDir=0}
     if(wheelQuietAt){
-      if(gap<=WHEEL_GAP){wheelLast=now;return}
+      if(gap<=WHEEL_GAP){wheelLast=now;if(onDraw){try{e.stopPropagation()}catch(_){}if(e.cancelable)e.preventDefault()}return}
       wheelQuietAt=0;wheelTotal=0;wheelSumX=0;wheelSumY=0;wheelDir=0;
     }
     wheelLast=now;
@@ -16308,11 +16343,12 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
       wheelTotal=wheelSumX-dx;
     }else if((dx>0)!==(wheelDir>0))return;
     if(e.cancelable)e.preventDefault();
+    if(onDraw){try{e.stopPropagation()}catch(_){}}                /* the drawing must not pan while the swipe is being read */
     wheelTotal+=dx;
     if(Math.abs(wheelTotal)<WHEEL_THRESH)return;
     var dir=wheelTotal>0?-1:1;
     wheelQuietAt=now;wheelTotal=0;wheelSumX=0;wheelSumY=0;wheelDir=0;
-    if(targetTab(dir))switchTab(dir);
+    if(targetTab(dir)){if(onDraw)cancelDraw();switchTab(dir)}
   }
   function findTouch(list,id){
     for(var i=0;i<list.length;i++)if(list[i].identifier===id)return list[i];
@@ -16343,12 +16379,13 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
         var dx=cx-tmulti.x0,dy=cy-tmulti.y0,adx=Math.abs(dx),ady=Math.abs(dy);
         var dist=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
         var ratio=Math.abs(dist-tmulti.d0)/tmulti.d0;
-        if(ratio>0.2||(ady>24&&ady>adx*1.25)){tmulti.bad=true;return}
+        var drw=drawOpen();
+        if(ratio>(drw?0.3:0.2)||(ady>(drw?32:24)&&ady>adx*1.25)){tmulti.bad=true;return}
         if(adx>=8&&adx>ady*1.2){
           tmulti.horiz=true;
           if(e.cancelable)e.preventDefault();
         }
-        if(tmulti.horiz&&adx>=64&&adx>ady*1.35){
+        if(tmulti.horiz&&adx>=(drw?48:64)&&adx>ady*(drw?1.25:1.35)){
           tmulti.fired=true;
           if(Date.now()-multiSwitchedAt<300)return;
           if(targetTab(dx))cancelDraw();
@@ -16402,7 +16439,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
   D.addEventListener('touchend',onTouchEnd,true);
   D.addEventListener('touchcancel',onTouchEnd,true);
   D.addEventListener('wheel',onWheel,{capture:true,passive:false});
-  W.M2028TabSwipe={version:'1.3.3',armed:function(){return drawArmed}};
+  W.M2028TabSwipe={version:'1.5.0',armed:function(){return drawArmed}};
 })();
 </script>
 <script id="m2028-ext-theme">

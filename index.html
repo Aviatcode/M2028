@@ -6022,7 +6022,7 @@ html:not(.m-ready) .dash-w,html:not(.m-ready) .dash-w *{transition:none!importan
   if(document.readyState==='complete')rdy();else addEventListener('load',rdy);
   setTimeout(function(){document.documentElement.classList.add('m-ready')},4000);
   function showUpd(){if(document.getElementById('m2028upd'))return;var b=document.createElement('button');b.id='m2028upd';b.textContent='New version ready - tap to refresh';b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:99999;padding:10px 16px;border-radius:12px;border:none;background:var(--ai,#4fd8a0);color:#000;font:600 13px system-ui;box-shadow:0 6px 24px rgba(0,0,0,.35);cursor:pointer';b.onclick=function(){location.reload()};document.body.appendChild(b)}
-  if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',function(e){if(e.data&&e.data.type==='M2028_UPDATED')showUpd()});
+  if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',function(e){if(e.data&&e.data.type==='M2028_UPDATED'){showUpd();try{window.m2028ExtRefresh&&window.m2028ExtRefresh()}catch(_){}}});
 })();
 </script>
 <style id="m2028-fit">
@@ -8439,9 +8439,16 @@ document.addEventListener("click",function(e){
   }
 
   // ---------- fetching ----------
+  // Every updater request carries a fresh query string. GitHub Pages and other hosts keep files in a
+  // 10-minute CDN cache; a plain no-cache fetch can still be answered with the old copy, so the site
+  // would keep seeing the old manifest and never offer the update. A unique URL always reaches the
+  // current deploy, which is what makes "the website updated" reach the extension immediately.
+  function bustUrl(url) {
+    try { var u = new URL(url); if (/^https?:$/.test(u.protocol)) u.searchParams.set('m2028t', String(Date.now())); return u.href; } catch (e) { return url; }
+  }
   function fetchFile(name) {
-    var url = new URL(EXT_BASE + name, location.href).href;
-    return fetch(url, { cache: 'no-cache' }).then(function (res) {
+    var url = bustUrl(new URL(EXT_BASE + name, location.href).href);
+    return fetch(url, { cache: 'no-store' }).then(function (res) {
       if (!res.ok) return null;
       var type = (res.headers.get('content-type') || '').toLowerCase();
       // some hosts answer a missing file with their HTML page; don't pack that by mistake
@@ -8663,10 +8670,24 @@ document.addEventListener("click",function(e){
         setStatus('These files are not on the site yet: ' + plan.missing.join(', ') + '. Upload them next to index.html, then try again. Nothing in your folder was changed.', true);
         return;
       }
-      var main = plan.files.filter(function (f) { return f.name !== 'manifest.json'; }), man = plan.files.filter(function (f) { return f.name === 'manifest.json'; });
+      var wsig = sigOf(plan.files);
+      // Stamp the build into version_name. Even when a deploy changes only popup.js / detect.js and the
+      // version number stays the same, the running extension now sees a different manifest token, which
+      // its self-updater already treats as a new build and reloads for. Without the stamp a same-version
+      // file change would be written to disk but the old code would keep running until a manual reload.
+      var stamp = wsig ? crc32(new TextEncoder().encode(wsig)).toString(36) : '';
+      var main = plan.files.filter(function (f) { return f.name !== 'manifest.json'; });
+      var man = plan.files.filter(function (f) { return f.name === 'manifest.json'; });
+      if (stamp && man.length) {
+        try {
+          var mm = JSON.parse(new TextDecoder().decode(man[0].data));
+          mm.version_name = (mm.version_name || mm.version || '') + ' rev ' + stamp;
+          man[0] = { name: 'manifest.json', data: new TextEncoder().encode(JSON.stringify(mm)) };
+        } catch (e) {}
+      }
       var all = main.concat(man);   // manifest last: a half-finished update never shows the new version
       for (var i = 0; i < all.length; i++) { say('Writing ' + (i + 1) + ' / ' + all.length + '\u2026'); await writeFile(h, all[i].name, all[i].data); }
-      try { var wsig = sigOf(plan.files); if (wsig) localStorage.setItem(SIG_KEY, wsig); } catch (e) {}
+      try { if (wsig) localStorage.setItem(SIG_KEY, wsig); } catch (e) {}
       if (isInstalled()) {
         try { localStorage.setItem('m2028_ext_updchk', JSON.stringify({ v: latest, at: Date.now(), f: h.name })); } catch (e) {}
         try { window.postMessage({ from: 'M2028_PAGE', type: 'EXT_RELOAD' }, '*'); } catch (e) {}
@@ -8698,6 +8719,8 @@ document.addEventListener("click",function(e){
       ? 'Writes the new files straight into your folder <b>' + ea(linkedName) + '</b> and reloads the extension. No terminal.'
       : 'Choose a folder you can keep, for example a new one inside Documents. The page puts the extension there; after that every update is this one click.') + '</div>';
     h += '<div class="st" id="xdlStatus"></div>';
+    if (!isMobile) h += '<details style="margin-top:10px"><summary class="note" style="cursor:pointer">Keep updating even when this site is closed</summary>' +
+      '<div class="note" style="margin-top:6px">Run this once in ' + (isWin ? '<b>PowerShell</b>' : '<b>Terminal</b>') + '. The computer then checks the site for a new extension build in the background and the extension reloads itself, even if M2028 is not open.<br><code>' + ea(installCmd()) + '</code> <button class="cp" data-copy="' + ea(installCmd()) + '">Copy</button></div></details>';
     if (nextSteps) {
       h += '<div style="font-weight:600;margin-top:8px">Files are ready. One last step, only once:</div><ol>' +
         '<li>Open <code>' + EXT_URL + '</code>' + cpBtn(EXT_URL) + ' and switch on <b>Developer mode</b>. If an old M2028 card says <i>Failed to load</i>, click <b>Remove</b> on it first.</li>' +
@@ -8776,8 +8799,11 @@ document.addEventListener("click",function(e){
     return sigStale();                      // same version number, but the files on the site are different
   }
   function fetchLatest() {
-    return fetch(new URL('manifest.json', location.href).href, { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (m) { latest = m && m.version || null; })
+    return fetchFile('manifest.json').then(function (d) {
+      if (!d) { latest = null; return; }
+      var m = JSON.parse(new TextDecoder().decode(d));
+      latest = m && m.version || null;
+    })
       .then(function () { return latest ? fetchSig() : null; })
       .then(function (g) { latestSig = g; })
       .catch(function () { latest = null; });
@@ -8880,32 +8906,71 @@ document.addEventListener("click",function(e){
     refreshLinked().then(function () { if (popOpen && !busy) paint(); });
     fetchLatest().then(function () { if (popOpen && !busy) paint(); syncExtBtn(); });
   };
+  // A pending extension update is shown as a fixed banner, not just a quieter chip, and the banner
+  // button actually performs the update. This is the closest a page can get to forcing a sideloaded
+  // extension forward: it writes the new files on its own and the extension reloads into them.
+  var updBannerEl = null, updBannerHideUntil = 0;
+  function showUpdateBanner(msg, label, kind) {
+    if (UNSUPPORTED) return;
+    if (!updBannerEl) {
+      updBannerEl = document.createElement('div');
+      updBannerEl.id = 'm2028xUpd';
+      updBannerEl.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:99998;display:flex;align-items:center;gap:10px;max-width:min(94vw,560px);padding:10px 12px 10px 14px;border-radius:14px;background:var(--s1,#17181c);color:var(--tx,#eee);border:1px solid var(--wn,#e8a03c);box-shadow:0 12px 40px rgba(0,0,0,.45);font:600 12.5px system-ui,sans-serif;line-height:1.35';
+      var t = document.createElement('span'); t.className = 'm2028xUpdMsg'; t.style.flex = '1';
+      var b = document.createElement('button'); b.className = 'm2028xUpdGo';
+      b.style.cssText = 'flex:none;padding:7px 12px;border-radius:9px;border:0;background:var(--wn,#e8a03c);color:#1a1200;font:inherit;font-weight:800;cursor:pointer';
+      b.onclick = function () {
+        if (updBannerEl && updBannerEl.getAttribute('data-kind') === 'fix') window.m2028ExtOpen();
+        else window.m2028ExtAction();
+      };
+      var x = document.createElement('button'); x.textContent = '\u00d7'; x.setAttribute('aria-label', 'Hide');
+      x.style.cssText = 'flex:none;background:none;border:0;color:inherit;font-size:18px;line-height:1;cursor:pointer;opacity:.7';
+      x.onclick = function () { updBannerHideUntil = Date.now() + 10 * 60 * 1000; hideUpdateBanner(); };
+      updBannerEl.appendChild(t); updBannerEl.appendChild(b); updBannerEl.appendChild(x);
+      document.body.appendChild(updBannerEl);
+    }
+    updBannerEl.setAttribute('data-kind', kind || 'update');
+    updBannerEl.querySelector('.m2028xUpdMsg').textContent = msg;
+    updBannerEl.querySelector('.m2028xUpdGo').textContent = label || 'Update now';
+    updBannerEl.style.display = 'flex';
+  }
+  function hideUpdateBanner() { if (updBannerEl) updBannerEl.style.display = 'none'; }
+  function syncUpdateBanner() {
+    if (!extHasNew()) { hideUpdateBanner(); return; }
+    if (Date.now() < updBannerHideUntil) return;
+    var auto = '';
+    try { var g = JSON.parse(localStorage.getItem('m2028_ext_auto')); if (g && g.v === autoKey() && Date.now() - g.at < 120000) auto = ' \u2014 updating\u2026'; } catch (e) {}
+    showUpdateBanner('M2028 extension v' + latest + ' is ready' + auto, oneClickOK() ? 'Update now' : 'How to update', 'update');
+  }
   // Single header control: shows install/update state right in the widget (no separate floating notice),
   // and either opens the install/update flow or the Hub, depending on what's current.
   function syncExtBtn() {
-    var lbl = document.getElementById('extOpenBtnLbl'); if (!lbl) return;
-    var es = window.m2028ExtState || {}, installed = document.documentElement.hasAttribute('data-m2028-ext');
+    var installed = document.documentElement.hasAttribute('data-m2028-ext');
     var hasNew = extHasNew();
-    lbl.textContent = installed ? '\u26A1 Open Hub' : '\uD83E\uDDE9 Extension';
+    syncUpdateBanner();
+    var lbl = document.getElementById('extOpenBtnLbl'); if (!lbl) return;
+    lbl.textContent = hasNew ? '\u2B06 Update v' + latest : (installed ? '\u26A1 Open Hub' : '\uD83E\uDDE9 Extension');
     var btn = document.getElementById('extOpenBtn');
-    if (btn) btn.style.color = '';
+    if (btn) btn.style.color = hasNew ? 'var(--wn,#e8a03c)' : '';
   }
   window.m2028ExtAction = function () {
     var installed = isInstalled(), hasNew = extHasNew();
-    if (installed) { if (typeof openExtensionHubModal === 'function') openExtensionHubModal(); return; }
-    if (oneClickOK() && !UNSUPPORTED) { oneClick(false); return; }   // install / update straight away, no steps popup
-    if (installed && !UNSUPPORTED) {                                  // update in a browser without folder access: a short note, not the steps popup
-      try { navigator.clipboard.writeText(installCmd()); } catch (e) {}
-      toast('Update command copied. Paste it in ' + (isWin ? 'PowerShell' : 'Terminal') + ' and press Enter, then click \u27f3 on the M2028 card at ' + EXT_URL + '.', false, 20000, EXT_URL);
-      return;
+    if (installed && hasNew) {                                        // update first, always
+      if (oneClickOK() && !UNSUPPORTED) { oneClick(false); return; }
+      window.m2028ExtOpen(); return;
     }
+    if (installed) { if (typeof openExtensionHubModal === 'function') openExtensionHubModal(); return; }
+    if (oneClickOK() && !UNSUPPORTED) { oneClick(false); return; }   // install straight away, no steps popup
     window.m2028ExtOpen();                                            // first-time install only
   };
   window.m2028ExtDlRender = function () { syncExtBtn(); if (popOpen && !busy) paint(); };
-  setInterval(function () { fetchLatest().then(function () { syncExtBtn(); autoUpdate(); }); }, 600000);
-  fetchLatest().then(syncExtBtn);
-  // quietly check for updates (the widget button shows "Update available"); nothing pops up by itself
-  setTimeout(function () { fetchLatest().then(syncExtBtn); }, 4500);
+  // Each page load and every two minutes: re-read the live deploy (fresh URLs), show the update
+  // banner, and write the new files with no click when the extension folder is already allowed.
+  function refreshExt() { return fetchLatest().then(function () { syncExtBtn(); autoUpdate(); }); }
+  window.m2028ExtRefresh = refreshExt;
+  setInterval(refreshExt, 120000);
+  refreshExt();
+  setTimeout(refreshExt, 4500);
   // Auto-update: when the extension is older than the site AND the folder is already allowed, update with no click and no popup.
   var _permHandle = null, _gestureArmed = false;
   function markAuto() { try { localStorage.setItem('m2028_ext_auto', JSON.stringify({ v: autoKey(), at: Date.now() })); } catch (e) {} }
@@ -8938,7 +9003,7 @@ document.addEventListener("click",function(e){
   function autoUpdate() {
     if (!oneClickOK() || UNSUPPORTED || busy || popOpen || !extHasNew()) return;
     var g = null; try { g = JSON.parse(localStorage.getItem('m2028_ext_auto')); } catch (e) {}
-    if (g && g.v === autoKey() && Date.now() - g.at < 600000) return;     // tried this version a moment ago: do not loop
+    if (g && g.v === autoKey() && Date.now() - g.at < 120000) return;     // tried this version a moment ago: do not loop
     getDirHandle().then(function (h) {
       if (!h) return;
       return hasPerm(h).then(function (ok) {
@@ -8956,7 +9021,13 @@ document.addEventListener("click",function(e){
     var es = window.m2028ExtState || {};
     if (!es.version && Date.now() - c.at < 120000) return setTimeout(verifyAfterUpdate, 3000);
     try { localStorage.removeItem('m2028_ext_updchk'); } catch (e) {}
-    if (es.version && newer(c.v, es.version)) toast('The new files were saved, but Chrome still runs v' + es.version + '. Open ' + EXT_URL + ' and click \u27f3 on the M2028 card once. If it stays old, Chrome loaded a different folder than \u201c' + (c.f || 'the linked one') + '\u201d.', true, 30000, EXT_URL);
+    if (!es.version || newer(c.v, es.version)) {
+      var msg = es.version
+        ? 'The files were saved, but Chrome still runs v' + es.version + '. Open ' + EXT_URL + ' and click \u27f3 on the M2028 card once. If it stays old, Chrome loaded a different folder than \u201c' + (c.f || 'the linked one') + '\u201d.'
+        : 'The extension files were updated but the extension did not check in. Open ' + EXT_URL + ' and reload the M2028 card once.';
+      showUpdateBanner(msg, 'Fix update', 'fix');
+      toast(msg, true, 30000, EXT_URL);
+    }
   }
   setTimeout(verifyAfterUpdate, 6000);
   setTimeout(function () { fetchLatest().then(function () { syncExtBtn(); autoUpdate(); }); }, 7000);

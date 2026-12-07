@@ -2961,10 +2961,252 @@ window.openYearRecap=function(y){mkRecap();yr=y||new Date().getFullYear();
   $("recapTitle").textContent="🎆 "+yr+" Recap";$("recapBody").innerHTML=recapHTML(yr);openMo("recapMo")};
 function addBtn(){const b=document.querySelector('#streakMo button[onclick*="openScorecard"]');
   if(!b||$("recapBtn"))return;const n=document.createElement("button");n.id="recapBtn";n.className="btn b-gh";n.style.flex="0 0 auto";
-  n.textContent="🎆 Year Recap";n.setAttribute("onclick","closeMo('streakMo');openYearRecap()");b.after(n)}
+  n.textContent="🎆 Year Recap";n.onclick=function(){closeMo('streakMo');openWrappedRecap()};b.after(n)}
+
+/* ---------- 7b. Year recap story (Wrapped) ---------- */
+const WR_SEEN="m2028_wrappedSeenY",WR_TRACK="m2028_wrappedTrack";
+let _wrSlides=[],_wrSlide=0,_wrYear=null,_wrKey=null,_wrPt=null,_wrMusicOn=!1,_wrMuted=!1,_wrSynth=null,_wrAudio=null,_wrTrackAsked=0,_wrTimers=[],_wrBodyOv="";
+function wrStyle(){
+  if($("m2028-wrapped-css"))return;
+  const st=document.createElement("style");st.id="m2028-wrapped-css";
+  st.textContent=`
+.wr-ov{position:fixed;inset:0;z-index:99990;background:#0b0b12;color:#fff;overflow:hidden;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:pan-y;font-family:inherit;animation:wrIn .3s ease}
+.wr-ov *{box-sizing:border-box}
+.wr-ov:before{content:"";position:absolute;width:70vw;height:70vw;border-radius:50%;left:-20vw;top:-25vw;background:radial-gradient(circle,rgba(255,255,255,.10),transparent 65%);pointer-events:none}
+.wr-top{position:absolute;top:0;left:0;right:0;z-index:6;display:flex;gap:4px;padding:12px 14px 8px;pointer-events:none}
+.wr-top i{flex:1;height:3px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
+.wr-top i b{display:block;height:100%;width:0;background:#fff;border-radius:3px;transition:width .35s ease}
+.wr-top i.done b{width:100%}
+.wr-close{position:absolute;top:18px;right:14px;z-index:8;background:rgba(255,255,255,.12);border:0;color:#fff;border-radius:50%;width:34px;height:34px;font-size:20px;line-height:1;cursor:pointer}
+.wr-mus{position:absolute;top:18px;right:56px;z-index:8;background:rgba(255,255,255,.12);border:0;color:#fff;border-radius:50%;width:34px;height:34px;font-size:16px;cursor:pointer;opacity:.5}
+.wr-mus.on{opacity:1;background:rgba(255,255,255,.28)}
+.wr-stage{position:absolute;inset:0}
+.wr-s{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:64px 26px 96px;text-align:center;opacity:0;transform:translateX(48px) scale(.985);transition:opacity .38s ease,transform .38s ease;pointer-events:none}
+.wr-s.on{opacity:1;transform:none;pointer-events:auto}
+.wr-s.past{transform:translateX(-48px) scale(.985)}
+.wr-k{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,255,255,.65);font-weight:700;margin-bottom:10px}
+.wr-big{font-size:clamp(54px,16vw,120px);font-weight:800;line-height:.95;letter-spacing:-.03em}
+.wr-mid{font-size:clamp(26px,7vw,44px);font-weight:800;line-height:1.1;max-width:11em}
+.wr-sub{font-size:14px;color:rgba(255,255,255,.72);margin-top:14px;max-width:22em;line-height:1.5}
+.wr-hint{position:absolute;bottom:30px;left:0;right:0;font-size:12px;color:rgba(255,255,255,.55);animation:wrPulse 1.8s ease-in-out infinite}
+.wr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:min(420px,86vw);margin-top:18px}
+.wr-tile{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:14px 8px}
+.wr-tile b{display:block;font-size:clamp(22px,6vw,30px);font-weight:800}
+.wr-tile span{font-size:10px;color:rgba(255,255,255,.6);text-transform:uppercase;letter-spacing:.06em}
+.wr-bars{width:min(430px,88vw);margin-top:16px;display:flex;flex-direction:column;gap:11px}
+.wr-brow{display:flex;align-items:center;gap:9px;font-size:12px;text-align:left}
+.wr-brow em{font-style:normal;flex:0 0 34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,.85)}
+.wr-brow i{flex:1;height:9px;border-radius:6px;background:rgba(255,255,255,.14);overflow:hidden}
+.wr-brow i b{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#7cf3c1,#4fd8a0);width:0;transition:width .7s ease}
+.wr-brow u{text-decoration:none;flex:0 0 58px;text-align:right;color:rgba(255,255,255,.65);font-size:11px}
+.wr-months{display:flex;align-items:flex-end;gap:4px;height:150px;width:min(460px,92vw);margin-top:18px}
+.wr-mo{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;height:100%;justify-content:flex-end}
+.wr-mo i{width:100%;max-width:22px;border-radius:6px 6px 3px 3px;background:rgba(255,255,255,.16);min-height:2px;transition:height .7s ease}
+.wr-mo.hot i{background:linear-gradient(180deg,#ffd98a,#ff9b6a)}
+.wr-mo span{font-size:8px;color:rgba(255,255,255,.55)}
+.wr-ach{width:min(430px,88vw);margin-top:14px;display:flex;flex-direction:column;gap:8px;text-align:left}
+.wr-ach div{background:rgba(255,255,255,.08);border-radius:12px;padding:10px 13px;font-size:12.5px;color:rgba(255,255,255,.88);line-height:1.4}
+.wr-ach b{color:#7cf3c1}
+.wr-btns{display:flex;gap:10px;margin-top:22px;flex-wrap:wrap;justify-content:center}
+.wr-btn{background:#fff;color:#111;border:0;border-radius:999px;padding:12px 22px;font-size:14px;font-weight:700;cursor:pointer}
+.wr-btn.gh{background:rgba(255,255,255,.12);color:#fff}
+.wr-nav{position:absolute;z-index:7;bottom:26px;right:16px;display:flex;gap:8px}
+.wr-nav button{width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.1);color:#fff;font-size:20px;cursor:pointer}
+.wr-nav button:disabled{opacity:.25}
+.wr-year{background:linear-gradient(145deg,#5b2ea6,#1b6f5c 55%,#0b0b12);background-size:160% 160%;animation:wrFlow 9s ease infinite,wrIn .3s ease}
+.wr-g2{background:linear-gradient(160deg,#0f2d54,#4a1d63 60%,#0b0b12)}
+.wr-g3{background:linear-gradient(160deg,#123f2b,#0b0b12 70%)}
+.wr-g4{background:linear-gradient(160deg,#4a2412,#2a0f2e 65%,#0b0b12)}
+.wr-g5{background:linear-gradient(160deg,#12314a,#0b0b12 65%)}
+.wr-g6{background:linear-gradient(160deg,#3b1450,#101a34 65%,#0b0b12)}
+.wr-g7{background:linear-gradient(160deg,#3c2a08,#14202b 70%,#0b0b12)}
+.wr-g8{background:linear-gradient(160deg,#0f3c3a,#2a1236 70%,#0b0b12)}
+.wr-g9{background:linear-gradient(160deg,#2a1d4f,#0e3a2e 60%,#0b0b12)}
+@keyframes wrFlow{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+@keyframes wrPulse{0%,100%{opacity:.45}50%{opacity:1}}
+@keyframes wrIn{from{opacity:0}to{opacity:1}}
+@media(max-height:560px){.wr-s{justify-content:flex-start;overflow-y:auto;padding-top:54px}.wr-big{font-size:44px}.wr-months{height:110px}}
+`;
+  document.head.appendChild(st);
+}
+function wrDate(s){const d=new Date(s+"T00:00:00");return isNaN(d)?s:d.toLocaleDateString("en-IN",{day:"numeric",month:"short"})}
+function wrBuild(y){
+  const H=recapData(y),L=allSess().filter(x=>x.d&&x.d.indexOf(y+"-")===0),T={},D={},MS=Array(12).fill(0);
+  L.forEach(x=>{const s=x.sub||"General";T[s]=(T[s]||0)+(x.dur||0);D[x.d]=(D[x.d]||0)+(x.dur||0);const mi=+x.d.slice(5,7)-1;mi>=0&&mi<12&&(MS[mi]+=x.dur||0)});
+  const studyT=sum(MS),poms=L.filter(x=>!x.part).length,bd=Object.keys(D).sort((a,b)=>D[b]-D[a])[0];
+  const bm=studyT?MS.indexOf(Math.max(...MS)):-1;
+  const hp=H.M.map(m=>m.due?m.done/m.due:0),hm=hp.some(x=>x>0)?hp.indexOf(Math.max(...hp)):-1;
+  const ls=H.R.slice().sort((a,b)=>b.best-a.best)[0];
+  const cons=H.R.filter(r=>r.due>=10).sort((a,b)=>b.count/b.due-a.count/a.due)[0];
+  const subs=Object.keys(T).sort((a,b)=>T[b]-T[a]);
+  return{H,L,T,D,MS,studyT,poms,bd,bm,hm,ls,cons,top:H.R[0],subs,hs:getHabs().length};
+}
+function wrSlidesHTML(d,y){
+  const H=d.H,out=[],ach=[];
+  out.push({g:"wr-year",h:`<div class="wr-k">M2028 Wrapped</div><div class="wr-big" style="font-size:clamp(64px,19vw,150px)">${y}</div><div class="wr-sub">Your year in habits, streaks and deep work. Let's take a look back.</div><div class="wr-hint">Tap anywhere to begin</div>`});
+  out.push({g:"wr-g2",h:`<div class="wr-k">You showed up</div><div class="wr-big" data-n="${H.tot}">0</div><div class="wr-sub">habit check-ins this year</div><div class="wr-grid"><div class="wr-tile"><b data-n="${H.perfect}">0</b><span>Perfect days</span></div><div class="wr-tile"><b data-n="${d.hs}">0</b><span>Habits tracked</span></div></div>`});
+  out.push({g:"wr-g3",h:`<div class="wr-k">Streaks</div><div class="wr-big" data-n="${calcStreak()}">0</div><div class="wr-sub">day streak right now</div><div class="wr-grid"><div class="wr-tile"><b data-n="${S.go("bestSt",0)}">0</b><span>Best all-time streak</span></div>${d.ls?`<div class="wr-tile"><b data-n="${d.ls.best}">0</b><span>Longest habit streak</span></div>`:""}</div>${d.ls?`<div class="wr-sub">${esc(d.ls.label)} kept it going for ${d.ls.best} day${d.ls.best===1?"":"s"} in a row.</div>`:""}`});
+  if(d.top){const p=d.top.due?Math.round(d.top.count/d.top.due*100):0;out.push({g:"wr-g4",h:`<div class="wr-k">Your hero habit</div><div class="wr-mid">${esc(d.top.label)}</div><div class="wr-big" data-n="${p}" data-suf="%">0</div><div class="wr-sub">consistency — done ${d.top.count} of ${d.top.due} due days</div>`});}
+  out.push({g:"wr-g5",h:`<div class="wr-k">Deep work</div><div class="wr-big">${d.studyT?fd(d.studyT):"0m"}</div><div class="wr-sub">focused study time</div><div class="wr-grid"><div class="wr-tile"><b data-n="${d.poms}">0</b><span>Pomodoros</span></div><div class="wr-tile"><b>${d.bm>=0?MN[d.bm]:"—"}</b><span>Best study month</span></div></div>${d.bd?`<div class="wr-sub">Your biggest study day was ${wrDate(d.bd)} — ${fd(d.D[d.bd])}.</div>`:""}`});
+  if(d.subs.length){const mx=d.T[d.subs[0]]||1;out.push({g:"wr-g6",h:`<div class="wr-k">What you studied</div><div class="wr-mid">Top subjects</div><div class="wr-bars">${d.subs.slice(0,5).map(s=>`<div class="wr-brow"><em>${esc(s)}</em><i><b data-w="${Math.round(d.T[s]/mx*100)}"></b></i><u>${fd(d.T[s])}</u></div>`).join("")}</div>`});}
+  const mxp=Math.max(1,...H.M.map(m=>m.due?m.done/m.due:0));
+  out.push({g:"wr-g7",h:`<div class="wr-k">Month by month</div><div class="wr-mid">Your year in rhythm</div><div class="wr-months">${H.M.map((m,i)=>{const fut=y===new Date().getFullYear()&&i>new Date().getMonth();const hgt=fut?2:Math.max(2,Math.round((m.due?m.done/m.due:0)/mxp*100));return`<div class="wr-mo${i===d.hm?" hot":""}"><i data-h="${hgt}" style="height:2%"></i><span>${MN[i]}</span></div>`}).join("")}</div><div class="wr-sub">${d.hm>=0?MN[d.hm]+" was your strongest habit month.":"Start checking in to fill this chart."}</div>`});
+  if(d.ls&&d.ls.best>1)ach.push(`Longest streak: <b>${d.ls.best} days</b> — ${esc(d.ls.label)}`);
+  if(d.cons)ach.push(`Most consistent: <b>${esc(d.cons.label)}</b> (${Math.round(d.cons.count/d.cons.due*100)}%)`);
+  if(H.perfect)ach.push(`Perfect days: <b>${H.perfect}</b>`);
+  if(d.bd)ach.push(`Best study day: <b>${wrDate(d.bd)}</b> — ${fd(d.D[d.bd])}`);
+  if(d.studyT)ach.push(`Best study month: <b>${MN[d.bm]}</b> — ${fd(d.MS[d.bm])}`);
+  if(H.tot)ach.push(`Habit check-ins: <b>${H.tot}</b>`);
+  if(!ach.length)ach.push("Your story is just getting started — check in tomorrow to begin.");
+  out.push({g:"wr-g8",h:`<div class="wr-k">Highlights</div><div class="wr-mid">Moments that mattered</div><div class="wr-ach">${ach.map(a=>`<div>${a}</div>`).join("")}</div>`});
+  out.push({g:"wr-g9",h:`<div class="wr-k">That's a wrap</div><div class="wr-mid">See you in ${y+1}</div><div class="wr-sub">${H.tot} check-ins, ${d.studyT?fd(d.studyT):"0m"} studied, ${H.perfect} perfect days. Keep the streak alive.</div><div class="wr-btns"><button class="wr-btn" data-wr="replay">Watch again</button><button class="wr-btn gh" data-wr="stats">Full stats</button><button class="wr-btn gh" data-wr="close">Close</button></div>`});
+  return out;
+}
+function wrAnimate(s){
+  if(!s)return;
+  s.querySelectorAll("[data-n]").forEach(el=>{
+    const to=+el.getAttribute("data-n")||0,suf=el.getAttribute("data-suf")||"",t0=performance.now();
+    el.textContent="0";
+    (function f(t){const p=Math.min(1,(t-t0)/850);el.textContent=Math.round(to*(1-Math.pow(1-p,3)))+(p>=1?suf:"");if(p<1)requestAnimationFrame(f)})(t0);
+  });
+  s.querySelectorAll("[data-w]").forEach(el=>{const w=+el.getAttribute("data-w")||0;el.style.width="0";_wrTimers.push(setTimeout(()=>el.style.width=w+"%",60))});
+  s.querySelectorAll("[data-h]").forEach(el=>{const h=+el.getAttribute("data-h")||0;el.style.height="2%";_wrTimers.push(setTimeout(()=>el.style.height=h+"%",60))});
+}
+function wrUpdate(){
+  const o=$("wrappedMo");if(!o)return;
+  o.querySelectorAll(".wr-top i").forEach((el,i)=>{el.classList.toggle("done",i<_wrSlide);el.classList.toggle("cur",i===_wrSlide)});
+  _wrSlides.forEach((s,i)=>{s.classList.toggle("on",i===_wrSlide);s.classList.toggle("past",i<_wrSlide)});
+  const p=$("wrPrev"),n=$("wrNext");p&&(p.disabled=_wrSlide===0);n&&(n.disabled=_wrSlide===_wrSlides.length-1);
+  wrAnimate(_wrSlides[_wrSlide]);
+}
+function wrGo(n){if(n<0||n>=_wrSlides.length||n===_wrSlide)return;_wrSlide=n;wrUpdate()}
+function wrMusUI(){const b=$("wrMus");if(b){b.classList.toggle("on",_wrMusicOn);b.textContent=_wrMusicOn?"🎵":"🔇"}}
+function wrStartMusic(){
+  _wrMusicOn=!0;wrMusUI();
+  if(_wrAudio&&_wrAudio.src){
+    try{
+      const p=_wrAudio.play();
+      if(p&&p.then)p.then(()=>wrSynthStop()).catch(()=>wrSynthStart());
+      else wrSynthStart();
+    }catch(e){wrSynthStart()}
+  }else{wrSynthStart();wrFindTrack()}
+}
+function wrStopMusic(){_wrMusicOn=!1;wrMusUI();wrSynthStop();if(_wrAudio)try{_wrAudio.pause()}catch(e){}}
+function wrSynthStart(){
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+    if(!_wrSynth)_wrSynth={ctx:new AC(),i:0,next:0,timer:null,master:null};
+    const st=_wrSynth;
+    if(st.ctx.state==="suspended")st.ctx.resume();
+    if(st.timer)return;
+    const master=st.ctx.createGain();master.gain.value=.16;master.connect(st.ctx.destination);
+    st.master=master;st.next=st.ctx.currentTime+.08;
+    const MEL=[0,4,7,12,7,4,9,7,0,4,7,12,7,4,2,4,9,7,4,0,4,7,9,12,5,7,9,12,9,7,4,2],
+      ROOT=[0,7,9,5],CH=[[0,4,7],[7,11,14],[9,12,16],[5,9,12]];
+    function note(f,when,dur,type,vol){
+      const o=st.ctx.createOscillator(),g=st.ctx.createGain();
+      o.type=type;o.frequency.value=f;o.connect(g);g.connect(master);
+      g.gain.setValueAtTime(.0001,when);g.gain.exponentialRampToValueAtTime(vol,when+.02);g.gain.exponentialRampToValueAtTime(.0001,when+dur);
+      o.start(when);o.stop(when+dur+.05);
+    }
+    st.tick=function(){
+      if(st.ctx.state!=="running")return;
+      while(st.next<st.ctx.currentTime+.45){
+        const idx=st.i%32,bar=Math.floor(idx/8),step=idx%8,t=st.next;
+        note(523.25*Math.pow(2,MEL[idx]/12),t,.22,"triangle",.5);
+        if(step===0||step===4)note(130.81*Math.pow(2,ROOT[bar]/12),t,.42,"sine",.9);
+        if(step%2===0){const ch=CH[bar];note(261.63*Math.pow(2,ch[0]/12),t,.16,"triangle",.16);note(261.63*Math.pow(2,ch[1]/12),t+.06,.14,"triangle",.12);note(261.63*Math.pow(2,ch[2]/12),t+.12,.14,"triangle",.12)}
+        st.i++;st.next+=.25;
+      }
+    };
+    st.timer=setInterval(st.tick,180);st.tick();
+  }catch(e){}
+}
+function wrSynthStop(){if(_wrSynth&&_wrSynth.timer){clearInterval(_wrSynth.timer);_wrSynth.timer=null;try{_wrSynth.master.disconnect()}catch(e){}}}
+function wrFindTrack(){
+  if(_wrTrackAsked)return;_wrTrackAsked=1;
+  try{const c=JSON.parse(localStorage.getItem(WR_TRACK)||"null");if(c&&c.u&&Date.now()-c.t<2592e6){wrPlayTrack(c.u);return}}catch(e){}
+  const ctl=typeof AbortController!=="undefined"?new AbortController():null,to=setTimeout(()=>{try{ctl&&ctl.abort()}catch(e){}},5e3);
+  const q="collection:(opensource_audio) AND mediatype:(audio) AND (title:(happy OR jolly OR upbeat OR cheerful OR joyful OR smile))";
+  fetch("https://archive.org/advancedsearch.php?q="+encodeURIComponent(q)+"&fl[]=identifier&fl[]=title&rows=6&page=1&output=json&sort[]=downloads+desc",ctl?{signal:ctl.signal}:{})
+    .then(r=>r.json()).then(j=>{const docs=j&&j.response&&j.response.docs||[];if(!docs.length)throw 0;return wrMeta(docs[0].identifier)})
+    .then(u=>{clearTimeout(to);if(!u)return;try{localStorage.setItem(WR_TRACK,JSON.stringify({u,t:Date.now()}))}catch(e){}if(_wrMusicOn)wrPlayTrack(u)})
+    .catch(()=>clearTimeout(to));
+}
+function wrMeta(id){
+  return fetch("https://archive.org/metadata/"+encodeURIComponent(id)).then(r=>r.json()).then(m=>{
+    const fs=m&&m.files||[];
+    const ok=fs.filter(f=>/mp3|ogg|vorbis/i.test(f.format||"")&&(+f.size||0)>3e5&&(+f.size||0)<12e6);
+    const good=ok.find(f=>/happy|jolly|joy|smile|cheer|upbeat|sunny|fun/i.test(f.name||""));
+    const f=good||ok[0];if(!f)return null;
+    return "https://archive.org/download/"+encodeURIComponent(id)+"/"+String(f.name||"").split("/").map(encodeURIComponent).join("/");
+  });
+}
+function wrPlayTrack(u){
+  try{
+    if(!_wrAudio){_wrAudio=new Audio();_wrAudio.loop=!0;_wrAudio.volume=.32;_wrAudio.preload="auto"}
+    if(_wrAudio.src!==u)_wrAudio.src=u;
+    if(_wrMusicOn){const p=_wrAudio.play();p&&p.catch&&p.catch(()=>{});wrSynthStop()}
+  }catch(e){}
+}
+function openWrappedRecap(y){
+  let year=y||new Date().getFullYear();year>new Date().getFullYear()&&(year=new Date().getFullYear());
+  $("wrappedMo")&&$("wrappedMo").remove();
+  wrStyle();_wrClearTimers();
+  _wrBodyOv=document.body.style.overflow;document.body.style.overflow="hidden";
+  const d=wrBuild(year),SL=wrSlidesHTML(d,year);
+  const o=document.createElement("div");o.className="wr-ov";o.id="wrappedMo";o.setAttribute("role","dialog");o.setAttribute("aria-label",year+" year recap");
+  o.innerHTML=`<div class="wr-top">${SL.map((s,i)=>`<i${i===0?' class="cur"':""}><b></b></i>`).join("")}</div><button class="wr-mus" id="wrMus" title="Music">🔇</button><button class="wr-close" id="wrClose" title="Close">×</button><div class="wr-stage">${SL.map((s,i)=>`<div class="wr-s ${s.g}${i===0?" on":""}">${s.h}</div>`).join("")}</div><div class="wr-nav"><button id="wrPrev" aria-label="Previous">‹</button><button id="wrNext" aria-label="Next">›</button></div>`;
+  document.body.appendChild(o);
+  _wrSlides=[...o.querySelectorAll(".wr-s")];_wrSlide=0;_wrYear=year;
+  $("wrClose").onclick=closeWrappedRecap;
+  $("wrMus").onclick=function(){if(_wrMusicOn){_wrMuted=!0;wrStopMusic()}else{_wrMuted=!1;wrStartMusic()}};
+  $("wrPrev").onclick=()=>wrGo(_wrSlide-1);
+  $("wrNext").onclick=()=>wrGo(_wrSlide+1);
+  o.addEventListener("click",e=>{
+    if(e.target.closest("button")||e.target.closest("a"))return;
+    const r=o.getBoundingClientRect();wrGo(e.clientX<r.left+r.width*.32?_wrSlide-1:_wrSlide+1);
+  });
+  o.addEventListener("pointerdown",e=>{_wrPt={x:e.clientX,y:e.clientY};(!_wrMusicOn&&!_wrMuted)&&wrStartMusic()},{passive:true});
+  o.addEventListener("pointerup",e=>{
+    if(!_wrPt)return;const dx=e.clientX-_wrPt.x,dy=e.clientY-_wrPt.y;_wrPt=null;
+    Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)&&wrGo(_wrSlide+(dx<0?1:-1));
+  },{passive:true});
+  o.querySelectorAll("[data-wr]").forEach(b=>b.addEventListener("click",()=>{
+    const a=b.getAttribute("data-wr");
+    if(a==="replay")wrGo(0);
+    else if(a==="stats"){const yr=_wrYear;closeWrappedRecap();openYearRecap(yr)}
+    else closeWrappedRecap();
+  }));
+  _wrKey=e=>{if(e.key==="Escape")closeWrappedRecap();else if(e.key==="ArrowRight"||e.key===" "||e.key==="Enter"){e.preventDefault();wrGo(_wrSlide+1)}else if(e.key==="ArrowLeft"){e.preventDefault();wrGo(_wrSlide-1)}};
+  document.addEventListener("keydown",_wrKey);
+  wrUpdate();
+  _wrMuted||wrStartMusic();
+}
+function _wrClearTimers(){_wrTimers.forEach(clearTimeout);_wrTimers=[]}
+function closeWrappedRecap(){
+  wrStopMusic();_wrClearTimers();
+  if(_wrKey){document.removeEventListener("keydown",_wrKey);_wrKey=null}
+  const o=$("wrappedMo");if(o)o.remove();
+  document.body.style.overflow=_wrBodyOv||"";
+  _wrSlides=[];_wrSlide=0;
+}
+function maybeAutoWrapped(now){
+  const d=now instanceof Date?now:new Date();
+  if(d.getMonth()!==11||d.getDate()<25)return false;
+  try{if(localStorage.getItem(WR_SEEN)===String(d.getFullYear()))return false}catch(e){}
+  const app=$("appShell");if(!app||app.style.display==="none")return false;
+  if(document.querySelector(".ov.op"))return false;
+  try{localStorage.setItem(WR_SEEN,String(d.getFullYear()))}catch(e){}
+  setTimeout(()=>{if(!$("wrappedMo"))openWrappedRecap(d.getFullYear())},1600);
+  return true;
+}
+window.openWrappedRecap=openWrappedRecap;
+window.m2028Wrapped={open:openWrappedRecap,close:closeWrappedRecap,auto:maybeAutoWrapped};
 
 /* ---------- boot ---------- */
 addBtn();migrate();stale();lastSig="";try{renderPomLog()}catch(e){}
+setTimeout(()=>{try{maybeAutoWrapped()}catch(e){}},2400);
 setTimeout(()=>{migrate();stale();lastSig="";try{renderPomLog()}catch(e){}},3500);
 })();
 

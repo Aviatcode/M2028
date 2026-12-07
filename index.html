@@ -2965,12 +2965,12 @@ function addBtn(){const b=document.querySelector('#streakMo button[onclick*="ope
 
 /* ---------- 7b. Year recap story (Wrapped) ---------- */
 const WR_SEEN="m2028_wrappedSeenY",WR_TRACK="m2028_wrappedTrack";
-let _wrSlides=[],_wrSlide=0,_wrYear=null,_wrKey=null,_wrPt=null,_wrMusicOn=!1,_wrMuted=!1,_wrSynth=null,_wrAudio=null,_wrTrackAsked=0,_wrTimers=[],_wrBodyOv="";
+let _wrSlides=[],_wrSlide=0,_wrYear=null,_wrKey=null,_wrPt=null,_wrMusicOn=!1,_wrMuted=!1,_wrSynth=null,_wrAudio=null,_wrTrackAsked=0,_wrTimers=[],_wrBodyOv="",_wrSkipClick=0,_wrWhSum=0,_wrWhDir=0,_wrWhLast=0,_wrWhLock=0;
 function wrStyle(){
   if($("m2028-wrapped-css"))return;
   const st=document.createElement("style");st.id="m2028-wrapped-css";
   st.textContent=`
-.wr-ov{position:fixed;inset:0;z-index:99990;background:#0b0b12;color:#fff;overflow:hidden;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:pan-y;font-family:inherit;animation:wrIn .3s ease}
+.wr-ov{position:fixed;inset:0;z-index:99990;background:#0b0b12;color:#fff;overflow:hidden;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:pan-y;overscroll-behavior:none;font-family:inherit;animation:wrIn .3s ease}
 .wr-ov *{box-sizing:border-box}
 .wr-ov:before{content:"";position:absolute;width:70vw;height:70vw;border-radius:50%;left:-20vw;top:-25vw;background:radial-gradient(circle,rgba(255,255,255,.10),transparent 65%);pointer-events:none}
 .wr-top{position:absolute;top:0;left:0;right:0;z-index:6;display:flex;gap:4px;padding:12px 14px 8px;pointer-events:none}
@@ -3080,6 +3080,28 @@ function wrUpdate(){
   wrAnimate(_wrSlides[_wrSlide]);
 }
 function wrGo(n){if(n<0||n>=_wrSlides.length||n===_wrSlide)return;_wrSlide=n;wrUpdate()}
+function wrWheel(e){
+  if(e.ctrlKey||e.metaKey)return;
+  let dx=e.deltaX,dy=e.deltaY;
+  if(e.deltaMode===1){dx*=32;dy*=32}
+  if(e.shiftKey&&!dx){dx=dy;dy=0}
+  if(!dx&&!dy)return;
+  const now=e.timeStamp||Date.now();
+  if(now-_wrWhLast>250){_wrWhSum=0;_wrWhDir=0}
+  _wrWhLast=now;
+  if(!_wrWhDir){
+    if(Math.abs(dy)>=12&&Math.abs(dy)>Math.abs(dx)*1.4)return;
+    if(Math.abs(dx)<4)return;
+    _wrWhDir=dx>0?1:-1;
+  }else if((dx>0)!==(_wrWhDir>0))return;
+  if(e.cancelable)e.preventDefault();
+  if(now<_wrWhLock)return;
+  _wrWhSum+=dx;
+  if(Math.abs(_wrWhSum)<40)return;
+  const dir=_wrWhSum>0?1:-1;
+  _wrWhSum=0;_wrWhDir=0;_wrWhLock=now+450;
+  wrGo(_wrSlide+dir);
+}
 function wrMusUI(){const b=$("wrMus");if(b){b.classList.toggle("on",_wrMusicOn);b.textContent=_wrMusicOn?"🎵":"🔇"}}
 function wrStartMusic(){
   _wrMusicOn=!0;wrMusUI();
@@ -3155,7 +3177,7 @@ function openWrappedRecap(y){
   wrStyle();_wrClearTimers();
   _wrBodyOv=document.body.style.overflow;document.body.style.overflow="hidden";
   const d=wrBuild(year),SL=wrSlidesHTML(d,year);
-  const o=document.createElement("div");o.className="wr-ov";o.id="wrappedMo";o.setAttribute("role","dialog");o.setAttribute("aria-label",year+" year recap");
+  const o=document.createElement("div");o.className="wr-ov";o.id="wrappedMo";o.setAttribute("role","dialog");o.setAttribute("aria-label",year+" year recap");o.setAttribute("data-tab-swipe","off");
   o.innerHTML=`<div class="wr-top">${SL.map((s,i)=>`<i${i===0?' class="cur"':""}><b></b></i>`).join("")}</div><button class="wr-mus" id="wrMus" title="Music">🔇</button><button class="wr-close" id="wrClose" title="Close">×</button><div class="wr-stage">${SL.map((s,i)=>`<div class="wr-s ${s.g}${i===0?" on":""}">${s.h}</div>`).join("")}</div><div class="wr-nav"><button id="wrPrev" aria-label="Previous">‹</button><button id="wrNext" aria-label="Next">›</button></div>`;
   document.body.appendChild(o);
   _wrSlides=[...o.querySelectorAll(".wr-s")];_wrSlide=0;_wrYear=year;
@@ -3164,14 +3186,18 @@ function openWrappedRecap(y){
   $("wrPrev").onclick=()=>wrGo(_wrSlide-1);
   $("wrNext").onclick=()=>wrGo(_wrSlide+1);
   o.addEventListener("click",e=>{
+    if(Date.now()-_wrSkipClick<350){_wrSkipClick=0;return}
     if(e.target.closest("button")||e.target.closest("a"))return;
     const r=o.getBoundingClientRect();wrGo(e.clientX<r.left+r.width*.32?_wrSlide-1:_wrSlide+1);
   });
   o.addEventListener("pointerdown",e=>{_wrPt={x:e.clientX,y:e.clientY};(!_wrMusicOn&&!_wrMuted)&&wrStartMusic()},{passive:true});
   o.addEventListener("pointerup",e=>{
     if(!_wrPt)return;const dx=e.clientX-_wrPt.x,dy=e.clientY-_wrPt.y;_wrPt=null;
+    if(Math.abs(dx)>10||Math.abs(dy)>10)_wrSkipClick=Date.now();
     Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)&&wrGo(_wrSlide+(dx<0?1:-1));
   },{passive:true});
+  _wrWhSum=0;_wrWhDir=0;_wrWhLast=0;_wrWhLock=0;
+  o.addEventListener("wheel",wrWheel,{passive:false});
   o.querySelectorAll("[data-wr]").forEach(b=>b.addEventListener("click",()=>{
     const a=b.getAttribute("data-wr");
     if(a==="replay")wrGo(0);

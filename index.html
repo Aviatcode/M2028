@@ -4474,18 +4474,24 @@ html:has(body.light)::after,html:has(body.pink)::after{display:none}
 <script id="m2028-widget-limits">
 (function(){
   'use strict';
-  var DEFAULT={minW:180,minH:120,maxW:2000,maxH:1400};
-  var CANVAS={minW:140,minH:70,maxW:2000,maxH:1600};
-  var CUSTOM={minW:220,minH:160,maxW:2000,maxH:1200};
+  var DEFAULT={minW:180,minH:120,maxW:10000,maxH:1400};
+  var CANVAS={minW:140,minH:70,maxW:10000,maxH:1600};
+  var CUSTOM={minW:220,minH:160,maxW:10000,maxH:720};
+  var CUSTOM_TYPES={
+    note:{maxH:720},
+    checklist:{maxH:640},
+    links:{maxH:440},
+    countdown:{maxH:480}
+  };
   var WIDGETS={
-    screentime:{minW:260,minH:220,maxH:1200},
-    habits:{minW:240,minH:220,maxH:1200},
-    cal:{minW:260,minH:220,maxH:1600},
-    tasks:{minW:260,minH:240,maxH:1600},
-    meds:{minW:240,minH:200,maxH:1200},
-    goal:{minW:220,minH:180,maxH:900},
-    progress:{minW:220,minH:180,maxH:1000},
-    plan:{minW:220,minH:180,maxH:1000}
+    screentime:{minW:260,minH:220,maxH:560},
+    habits:{minW:240,minH:220,maxH:560},
+    cal:{minW:260,minH:220,maxH:520},
+    tasks:{minW:260,minH:240,maxH:640},
+    meds:{minW:240,minH:200,maxH:560},
+    goal:{minW:220,minH:180,maxH:360},
+    progress:{minW:220,minH:180,maxH:420},
+    plan:{minW:220,minH:180,maxH:420}
   };
   function keyOf(el){
     if(!el||!el.dataset)return'';
@@ -4498,7 +4504,11 @@ html:has(body.light)::after,html:has(body.pink)::after{display:none}
     var k=keyOf(el),out={},prop;
     var base=(kind==='canvas')?CANVAS:DEFAULT;
     for(prop in base)out[prop]=base[prop];
-    if(custom(el,k))for(prop in CUSTOM)out[prop]=CUSTOM[prop];
+    if(custom(el,k)){
+      for(prop in CUSTOM)out[prop]=CUSTOM[prop];
+      var ct=CUSTOM_TYPES[el&&el.dataset&&el.dataset.cwtype];
+      if(ct)for(prop in ct)out[prop]=ct[prop];
+    }
     var w=WIDGETS[k];
     if(w)for(prop in w)out[prop]=w[prop];
     return out;
@@ -4538,7 +4548,8 @@ html:has(body.light)::after,html:has(body.pink)::after{display:none}
       // drop legacy clipping styles from the old resizer
       el.style.maxHeight='';
       el.classList.remove('dash-w-sized','has-w');el.style.removeProperty('--ww');el.style.height='';
-      el.classList.toggle('dash-w-full',!bx&&FULL_DEFAULT(id)&&el.classList.contains('dash-w-full')||(!bx&&FULL_DEFAULT(id)));
+      if(bx&&typeof bx.w==='number')el.classList.remove('dash-w-full');
+      else if(FULL_DEFAULT(id))el.classList.add('dash-w-full');
       if(!bx)return;
       if(bx.w&&isDesk()){
         var want=bx.w*(cw+16)-16,wpx=L?L.width(el,'dash',want,cw):want,f=Math.min(1,Math.max(0,(wpx+16)/(cw+16)));
@@ -6730,10 +6741,10 @@ function tint(){try{
 })();
 </script>
 <style id="m2028-static-widgets">
-/* Resized widgets are static (no inner scroll trap) — only habits/tasks/meds/checklists scroll inside */
-html body .dash-w.dash-w-sized:not(#dw-habits):not(#dw-tasks):not(#dw-meds):not([data-cwtype="checklist"])>.wc,
-html body .cv-canvas .cv-item.dash-w:not(#dw-habits):not(#dw-tasks):not(#dw-meds):not([data-cwtype="checklist"])>.wc{overflow:hidden!important;overscroll-behavior:auto!important;touch-action:pan-y}
-html body .dash-w.dash-w-sized:not(#dw-habits):not(#dw-tasks):not(#dw-meds):not([data-cwtype="checklist"]) *{overscroll-behavior:auto}
+/* Resized widgets are static (no inner scroll trap) — data-heavy cards scroll inside instead of clipping */
+html body .dash-w.dash-w-sized:not(#dw-habits):not(#dw-tasks):not(#dw-meds):not(#dw-goal):not(#dw-plan):not([data-cwtype="checklist"]):not([data-cwtype="links"])>.wc,
+html body .cv-canvas .cv-item.dash-w:not(#dw-habits):not(#dw-tasks):not(#dw-meds):not(#dw-goal):not(#dw-plan):not([data-cwtype="checklist"]):not([data-cwtype="links"])>.wc{overflow:hidden!important;overscroll-behavior:auto!important;touch-action:pan-y}
+html body .dash-w.dash-w-sized:not(#dw-habits):not(#dw-tasks):not(#dw-meds):not(#dw-goal):not(#dw-plan):not([data-cwtype="checklist"]):not([data-cwtype="links"]) *{overscroll-behavior:auto}
 </style>
 <style id="m2028-list-fit">
 /* Lists in small/narrow widgets: wrap at word boundaries instead of clipping */
@@ -15645,7 +15656,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
 (function(){
   'use strict';
   var D=document,W=window;
-  var EDGE=24,THRESH=56,FAST=36,FAST_MS=260,CLICK_BLOCK=420,WHEEL_THRESH=40,WHEEL_COOL=650,WHEEL_RESET=180;
+  var EDGE=24,THRESH=48,FAST=30,FAST_MS=280,CLICK_BLOCK=420,WHEEL_THRESH=40,WHEEL_COOL=650,WHEEL_RESET=180;
   var pts={},track=null,multi=null,clickBlock=null,touchLock=false,wheelTotal=0,wheelLast=0,wheelQuietAt=0;
   function viewEl(id){return D.getElementById('v-'+id);}
   function currentTab(){
@@ -15721,7 +15732,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
     }
     return false;
   }
-  function blockedTarget(el){
+  function blockedTarget(el,loose){
     if(!el||el.nodeType!==1)return true;
     if(D.getElementById('m2028Tour')||D.getElementById('m2028AppOv')||D.getElementById('xdlOv'))return true;
     var inst=D.getElementById('m2028Inst');
@@ -15733,19 +15744,24 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
     if(dw&&dw.classList.contains('reorder-on'))return true;
     var openOv=D.querySelector('.ov.op,.ov.on');
     if(openOv&&openOv.getClientRects().length)return true;
-    if(el.closest&&el.closest('input,textarea,select,button,a,label,[role="button"],[contenteditable="true"],[contenteditable=""],.tb,.tnb,.bnb,.sdbar,.tnb-menu,.collapse-nav,.ov.op,.ov.on,.m2028-sheet,.dragHandle,.resizeHandle,.jn-pin,#dr-ta,[data-tab-swipe="off"]'))return true;
+    var sel='input,textarea,select,[contenteditable="true"],[contenteditable=""],.tb,.tnb,.bnb,.sdbar,.tnb-menu,.collapse-nav,.ov.op,.ov.on,.m2028-sheet,.dragHandle,.resizeHandle,.jn-pin,#dr-ta,[data-tab-swipe="off"]';
+    if(!loose)sel+=',button,a,label,[role="button"]';
+    if(el.closest&&el.closest(sel))return true;
     if(el.closest){
       var ov=el.closest('.ov');
       if(ov&&W.getComputedStyle(ov).display!=='none'&&ov.getClientRects().length)return true;
     }
     return inScrollerX(el);
   }
-  function blockClickAt(x,y){
+  function blockClickAt(x,y,sx,sy){
     if(clickBlock){D.removeEventListener('click',clickBlock,true);clickBlock=null}
     var until=Date.now()+CLICK_BLOCK;
     clickBlock=function(ev){
       if(Date.now()>until){D.removeEventListener('click',clickBlock,true);clickBlock=null;return}
-      if(Math.abs((ev.clientX||0)-x)>64||Math.abs((ev.clientY||0)-y)>64)return;
+      var ex=ev.clientX||0,ey=ev.clientY||0;
+      var nearEnd=Math.abs(ex-x)<=72&&Math.abs(ey-y)<=72;
+      var nearStart=sx!=null&&Math.abs(ex-sx)<=72&&Math.abs(ey-sy)<=72;
+      if(!nearEnd&&!nearStart)return;
       try{ev.preventDefault();ev.stopPropagation()}catch(e){}
       D.removeEventListener('click',clickBlock,true);clickBlock=null;
     };
@@ -15757,13 +15773,13 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
   function onDown(e){
     if(e.pointerType!=='touch')return;
     if(!appVisible()||D.getElementById('m2028Tour'))return;
-    var id=e.pointerId,ok=!blockedTarget(e.target);
+    var draw=drawOpen(),id=e.pointerId,ok=!blockedTarget(e.target,!draw);
     pts[id]={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,ok:ok};
     var ids=Object.keys(pts),n=ids.length;
     if(n===1){
       track=null;multi=null;
       if(!ok)return;
-      if(drawOpen()){
+      if(draw){
         var st=drawState();
         if(st&&(st.present||(st.A&&st.A.type==='text')))return;
         if(e.clientX<=EDGE||e.clientX>=W.innerWidth-EDGE)track=beginSingle(e,true);
@@ -15775,7 +15791,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
     }
     if(track){track.cancelled=true;track=null}
     multi=null;
-    if(n===2&&drawOpen()&&pts[ids[0]].ok&&pts[ids[1]].ok){
+    if(n===2&&draw&&pts[ids[0]].ok&&pts[ids[1]].ok){
       var st2=drawState();
       if(st2&&st2.present)return;
       var a=pts[ids[0]],b=pts[ids[1]];
@@ -15796,7 +15812,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
       multi.fired=true;
       if(targetTab(dx))cancelDraw();
       try{e.stopPropagation()}catch(_){}
-      if(switchTab(dx))blockClickAt((a.x+b.x)/2,(a.y+b.y)/2);
+      if(switchTab(dx))blockClickAt((a.x+b.x)/2,(a.y+b.y)/2,(a.sx+b.sx)/2,(a.sy+b.sy)/2);
     }
   }
   function onMove(e){
@@ -15807,9 +15823,9 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
     var tr=track;if(!tr||tr.id!==e.pointerId||tr.cancelled)return;
     var dx=e.clientX-tr.sx,dy=e.clientY-tr.sy,adx=Math.abs(dx),ady=Math.abs(dy);
     if(!tr.horiz){
-      if(adx<12&&ady<12)return;
-      if(ady>adx*0.9){tr.cancelled=true;return}
-      if(adx<ady*1.15)return;
+      if(adx<10&&ady<10)return;
+      if(ady>=18&&ady>adx*1.25){tr.cancelled=true;return}
+      if(adx<10||adx<=ady*1.2)return;
       tr.horiz=true;
     }
     if(adx>=THRESH&&adx>ady*1.15&&!tr.fired){
@@ -15824,11 +15840,11 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
     delete pts[e.pointerId];
     if(tr&&tr.id===e.pointerId){
       var dx=e.clientX-tr.sx,dy=e.clientY-tr.sy,adx=Math.abs(dx),ady=Math.abs(dy),dt=Date.now()-tr.t;
-      var horiz=tr.horiz||(adx>=12&&adx>ady*1.15);
+      var horiz=tr.horiz||(adx>=10&&adx>ady*1.2);
       var fired=horiz&&adx>ady*1.15&&(adx>=THRESH||(adx>=FAST&&dt<=FAST_MS));
       if(fired&&!tr.cancelled){
         if(tr.draw&&targetTab(dx))cancelDraw();
-        if(switchTab(dx))blockClickAt(e.clientX,e.clientY);
+        if(switchTab(dx))blockClickAt(e.clientX,e.clientY,tr.sx,tr.sy);
       }
       track=null;
     }
@@ -15881,7 +15897,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
   D.addEventListener('touchend',onTouchEnd,true);
   D.addEventListener('touchcancel',onTouchEnd,true);
   D.addEventListener('wheel',onWheel,{capture:true,passive:false});
-  W.M2028TabSwipe={version:'1.1.0'};
+  W.M2028TabSwipe={version:'1.2.0'};
 })();
 </script>
 <script id="m2028-ext-theme">

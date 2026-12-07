@@ -14,6 +14,16 @@ const STORAGE_KEY_ACTIVE = 'm2028_active_session';
 const STORAGE_KEY_TIMER = 'm2028_timer_state';
 const STORAGE_KEY_STOPWATCH = 'm2028_stopwatch_state';
 
+const ALARM_TRACKER = 'm2028_tracker_flush';
+const ALARM_WATCHDOG = 'm2028_watchdog';
+const ALARM_SYNC_RETRY = 'm2028_sync_retry';
+const ALARM_LIMIT_HIT = 'm2028_limit_hit';
+const STATS_MAX_DAYS = 14;
+const STATS_EMERGENCY_DAYS = 4;
+const STORAGE_SOFT_LIMIT_BYTES = 7 * 1024 * 1024;
+const STORAGE_HARD_LIMIT_BYTES = 9 * 1024 * 1024;
+const FAVICON_MAX_CHARS = 2048;
+
 // Predefined domain categories
 const CATEGORY_MAP = {
   // Productive / Work / Study / Dev
@@ -185,8 +195,8 @@ async function handleContentDetected(message, sender) {
       rules[d] = cat;
       const learned = data.m2028_learned || {};
       learned[d] = { cat: cat, at: Date.now(), why: String(message.why || '').slice(0, 40), score: Number(message.score) || 0 };
-      await chrome.storage.local.set({ m2028_custom_rules: rules, m2028_learned: learned });
-      await syncBlocking();
+      const saved = await writeStorage({ m2028_custom_rules: rules, m2028_learned: learned });
+      if (saved) await syncBlocking();
     }
   }
   try {
@@ -211,7 +221,7 @@ async function forgetNotBlockedSites() {
   const found = [...new Set([...Object.keys(rules), ...Object.keys(learned)])].filter(isNotBlockedSite);
   if (!found.length) return;
   found.forEach(d => { delete rules[d]; delete learned[d]; });
-  await chrome.storage.local.set({ m2028_custom_rules: rules, m2028_learned: learned });
+  await writeStorage({ m2028_custom_rules: rules, m2028_learned: learned });
 }
 
 // Turn a stored target ("youtube.com" or "category:adult") into concrete domains
@@ -437,9 +447,17 @@ async function doEnforceLock() {
     out[STORAGE_KEY_LOCK] = lock;
     out[STORAGE_KEY_LOCK_MIRROR] = lock;
   }
-  if (Object.keys(out).length) await chrome.storage.local.set(out);
+  if (Object.keys(out).length) {
+    const saved = await writeStorage(out);
+    if (!saved) throw new Error('could not persist lock state');
+  }
 }
-function enforceLock() { return queueLock(doEnforceLock).catch(e => console.warn('enforceLock error:', e)); }
+function enforceLock() {
+  return queueLock(doEnforceLock).catch(e => {
+    console.warn('enforceLock error:', e);
+    scheduleSyncRetry();
+  });
+}
 
 // op: 'remove' | 'raise' | 'cancel'. Removal/raising only schedules a change; it applies after COOLOFF_MS.
 async function doLockRequest(m) {
@@ -465,7 +483,8 @@ async function doLockRequest(m) {
     return { ok: false, error: 'Unknown request' };
   }
   lock.rev = (lock.rev || 0) + 1;
-  await chrome.storage.local.set({ [STORAGE_KEY_LOCK]: lock, [STORAGE_KEY_LOCK_MIRROR]: lock });
+  const saved = await writeStorage({ [STORAGE_KEY_LOCK]: lock, [STORAGE_KEY_LOCK_MIRROR]: lock });
+  if (!saved) return { ok: false, error: 'Storage is full, please try again.' };
   return { ok: true };
 }
 function lockRequest(m) { return queueLock(() => doLockRequest(m)).catch(e => ({ ok: false, error: String(e) })); }
@@ -509,10 +528,24 @@ async function redirectOpenTabs(entries) {
 // and sync it to declarativeNetRequest. Dynamic DNR rules work at the network layer,
 // so once a rule exists, Chrome enforces it instantly even if this service worker is asleep.
 let syncQueue = Promise.resolve();
+let _syncRetryTimer = null;
+function cancelSyncRetry() {
+  if (_syncRetryTimer) { clearTimeout(_syncRetryTimer); _syncRetryTimer = null; }
+  try { chrome.alarms.clear(ALARM_SYNC_RETRY); } catch (e) {}
+}
+function scheduleSyncRetry() {
+  if (_syncRetryTimer) return;
+  _syncRetryTimer = setTimeout(() => { _syncRetryTimer = null; syncBlocking(); }, 30000);
+  if (_syncRetryTimer && _syncRetryTimer.unref) _syncRetryTimer.unref();
+  try { chrome.alarms.create(ALARM_SYNC_RETRY, { when: Date.now() + 60000 }); } catch (e) {}
+}
 function syncBlocking() {
   const run = syncQueue.then(doSyncBlocking, doSyncBlocking);
-  syncQueue = run.catch(() => {});
-  return run;
+  syncQueue = run.then(cancelSyncRetry, (err) => {
+    console.warn('syncBlocking failed, retrying soon:', err && err.message ? err.message : err);
+    scheduleSyncRetry();
+  });
+  return syncQueue;
 }
 async function doSyncBlocking() {
   if (!chrome.declarativeNetRequest) return;
@@ -591,13 +624,14 @@ async function doSyncBlocking() {
     const newlyLimited = [...overLimitDomains].filter(d => !prevLimited.has(d));
     const newlyAdultKeywords = adultKeywords && !prevBlocked.has('#adult-keywords');
 
-    await chrome.storage.local.set({
+    const cached = await writeStorage({
       [STORAGE_KEY_BLOCK_CACHE]: [...blockedDomains, ...(adultKeywords ? ['#adult-keywords'] : [])],
       [STORAGE_KEY_LIMIT_CACHE]: [...overLimitDomains],
       [STORAGE_KEY_USAGE_TRACK]: track,
       [STORAGE_KEY_LIMIT_USAGE]: usageOut,
       [STORAGE_KEY_LIMIT_TIMES]: timesOut
     });
+    if (!cached) throw new Error('could not persist blocking cache');
     limitedHostsCache = allLimited;
     refreshLimitBadge();
 
@@ -665,6 +699,7 @@ async function doSyncBlocking() {
     }
   } catch (err) {
     console.warn('syncBlocking error:', err);
+    throw err;
   }
 }
 
@@ -717,8 +752,8 @@ function restoreTrackerOnce() {
         const t = r && r[STORAGE_KEY_TRACKER];
         if (!t || !t.domain) return;
         currentDomain = t.domain;
-        currentTitle = t.title || '';
-        currentFavicon = t.favicon || '';
+        currentTitle = safeTitle(t.title);
+        currentFavicon = safeFavicon(t.favicon);
         currentTabId = (t.tab != null) ? t.tab : null;
         isWindowFocused = t.focused !== false;
         isUserActive = t.active !== false;
@@ -734,9 +769,9 @@ function restoreTrackerOnce() {
 }
 function persistTracker() {
   try {
-    chrome.storage.local.set({
+    writeStorage({
       [STORAGE_KEY_TRACKER]: {
-        domain: currentDomain, title: currentTitle, favicon: currentFavicon, start: sessionStartTime, tab: currentTabId,
+        domain: currentDomain, title: safeTitle(currentTitle), favicon: safeFavicon(currentFavicon), start: sessionStartTime, tab: currentTabId,
         focused: isWindowFocused, active: isUserActive, idle: idleState, audible: activeTabAudible, at: Date.now()
       }
     }).catch(() => {});
@@ -750,6 +785,120 @@ function getTodayKey() {
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+// Keep favicon metadata tiny. Data URLs from Discord and friends can be several KB and used to fill the
+// extension's 10 MB storage quota after a few days, which silently stopped every usage/block write.
+function safeFavicon(url) {
+  if (typeof url !== 'string') return '';
+  const v = url.trim();
+  if (!v) return '';
+  if (/^data:/i.test(v)) return v.length <= FAVICON_MAX_CHARS ? v : '';
+  if (/^https?:\/\//i.test(v)) return v.length <= 1024 ? v : '';
+  return '';
+}
+function safeTitle(title) {
+  return typeof title === 'string' ? title.slice(0, 180) : '';
+}
+
+// Drop old days and shrink old records before they can fill chrome.storage.local. Today's full per-domain
+// data is kept because daily limits are calculated from it; old days lose oversized icons and long tails.
+function compactStats(stats, today, keepDays) {
+  if (!stats || typeof stats !== 'object' || Array.isArray(stats)) return {};
+  const keys = Object.keys(stats).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort();
+  const keep = new Set(keys.slice(Math.max(0, keys.length - (keepDays || STATS_MAX_DAYS))));
+  if (stats[today]) keep.add(today);
+  for (const k of Object.keys(stats)) if (!keep.has(k)) delete stats[k];
+  for (const k of Object.keys(stats)) {
+    const day = stats[k];
+    if (!day || typeof day !== 'object') { delete stats[k]; continue; }
+    if (!day.domains || typeof day.domains !== 'object' || Array.isArray(day.domains)) day.domains = {};
+    const isToday = k === today;
+    for (const [d, rec] of Object.entries(day.domains)) {
+      if (!rec || typeof rec !== 'object') { delete day.domains[d]; continue; }
+      rec.favicon = safeFavicon(rec.favicon);
+      if (typeof rec.title === 'string' && rec.title.length > (isToday ? 180 : 120)) rec.title = rec.title.slice(0, isToday ? 180 : 120);
+    }
+    if (!isToday) {
+      const entries = Object.entries(day.domains);
+      if (entries.length > 160) {
+        entries.sort((a, b) => (Number(b[1].seconds) || 0) - (Number(a[1].seconds) || 0));
+        day.domains = Object.fromEntries(entries.slice(0, 160));
+      }
+    }
+  }
+  return stats;
+}
+
+// Emergency storage compaction. Returns true when something was removed.
+async function maintainStorage(force, keepDays) {
+  try {
+    let used = 0;
+    try { used = await chrome.storage.local.getBytesInUse(null); } catch (e) {}
+    if (!force && used && used < STORAGE_SOFT_LIMIT_BYTES) return false;
+    const raw = await chrome.storage.local.get([STORAGE_KEY_STATS, 'm2028_block_attempts']);
+    const retainDays = keepDays || (force ? STATS_EMERGENCY_DAYS : STATS_MAX_DAYS);
+    const stats = compactStats(raw[STORAGE_KEY_STATS] || {}, getTodayKey(), retainDays);
+    const out = { [STORAGE_KEY_STATS]: stats };
+    const attempts = raw.m2028_block_attempts;
+    if (attempts && typeof attempts === 'object') {
+      if (attempts.days && typeof attempts.days === 'object') {
+        Object.keys(attempts.days).sort().slice(0, force ? -14 : -60).forEach(k => { delete attempts.days[k]; });
+      }
+      out.m2028_block_attempts = attempts;
+    }
+    await chrome.storage.local.set(out);
+    try { used = await chrome.storage.local.getBytesInUse(null); } catch (e) { used = 0; }
+    if (used > STORAGE_HARD_LIMIT_BYTES) {
+      const tiny = compactStats(stats, getTodayKey(), 2);
+      await chrome.storage.local.set({ [STORAGE_KEY_STATS]: tiny });
+      await chrome.storage.local.remove(['m2028_active_session', 'm2028_video_tabs']).catch(() => {});
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// The normal storage API rejects when the 10 MB local quota is full. Compact first, then retry once; the
+// caller can avoid advancing its clock so the time is retried instead of being lost.
+async function writeStorage(obj) {
+  try {
+    await chrome.storage.local.set(obj);
+    return true;
+  } catch (e) {
+    console.warn('storage.local.set failed, compacting:', e && e.message ? e.message : e);
+    await maintainStorage(true);
+    try {
+      await chrome.storage.local.set(obj);
+      return true;
+    } catch (e2) {
+      console.warn('storage.local.set still failing after compaction:', e2 && e2.message ? e2.message : e2);
+      return false;
+    }
+  }
+}
+
+// One-time cleanup for profiles that already stored multi-KB data favicons for days before 2.9.6. This is what
+// actually reclaims the space on update; later bloat is prevented by safeFavicon + the 7 MB maintenance pass.
+const STORAGE_MIGRATION_V296 = 'm2028_storage_v296';
+async function migrateStorageOnce() {
+  try {
+    const r = await chrome.storage.local.get(STORAGE_MIGRATION_V296);
+    if (r[STORAGE_MIGRATION_V296]) return;
+    const ok = await maintainStorage(true, STATS_MAX_DAYS);
+    if (!ok) return;
+    const extra = await chrome.storage.local.get([STORAGE_KEY_TRACKER, STORAGE_KEY_ACTIVE]);
+    const clean = {};
+    if (extra[STORAGE_KEY_TRACKER] && extra[STORAGE_KEY_TRACKER].favicon !== safeFavicon(extra[STORAGE_KEY_TRACKER].favicon)) {
+      clean[STORAGE_KEY_TRACKER] = Object.assign({}, extra[STORAGE_KEY_TRACKER], { favicon: safeFavicon(extra[STORAGE_KEY_TRACKER].favicon) });
+    }
+    if (extra[STORAGE_KEY_ACTIVE] && extra[STORAGE_KEY_ACTIVE].favicon !== safeFavicon(extra[STORAGE_KEY_ACTIVE].favicon)) {
+      clean[STORAGE_KEY_ACTIVE] = Object.assign({}, extra[STORAGE_KEY_ACTIVE], { favicon: safeFavicon(extra[STORAGE_KEY_ACTIVE].favicon) });
+    }
+    if (Object.keys(clean).length) await chrome.storage.local.set(clean);
+    await chrome.storage.local.set({ [STORAGE_MIGRATION_V296]: Date.now() });
+  } catch (e) {}
 }
 
 // Helper: Extract domain from URL
@@ -1139,10 +1288,13 @@ async function flushTime() {
   // Keep the sub-second remainder instead of rounding it away on every flush. Title/favicon churn used to trigger a
   // flush every few seconds, so the old reset-to-now threw away most of the elapsed time and a 7-minute limit could
   // take 15+ minutes to fire.
-  sessionStartTime += deltaSeconds * 1000;
+  const startBeforeFlush = sessionStartTime;
+  const nextStart = startBeforeFlush + deltaSeconds * 1000;
+  sessionStartTime = nextStart;
   const today = getTodayKey();
   const domain = currentDomain;
   const category = getCategory(domain);
+  const favicon = safeFavicon(currentFavicon);
 
   try {
     const res = await chrome.storage.local.get([STORAGE_KEY_STATS]);
@@ -1160,8 +1312,8 @@ async function flushTime() {
     if (!stats[today].domains[domain]) {
       stats[today].domains[domain] = {
         seconds: 0,
-        title: currentTitle || domain,
-        favicon: currentFavicon || '',
+        title: safeTitle(currentTitle) || domain,
+        favicon: favicon,
         category: category
       };
     }
@@ -1177,32 +1329,29 @@ async function flushTime() {
     if (!stats[today].domains[domain].first) stats[today].domains[domain].first = now - deltaSeconds * 1000;
     stats[today].domains[domain].last = now;
     stats[today].domains[domain].category = category;   // keep it current: category fixes now apply to sites already seen today
-    if (currentTitle) stats[today].domains[domain].title = currentTitle;
-    if (currentFavicon) stats[today].domains[domain].favicon = currentFavicon;
+    if (currentTitle) stats[today].domains[domain].title = safeTitle(currentTitle);
+    if (favicon) stats[today].domains[domain].favicon = favicon;
+    compactStats(stats, today, STATS_MAX_DAYS);
 
-    // Prune stats older than 14 days
-    const days = Object.keys(stats).sort();
-    if (days.length > 14) {
-      const toRemove = days.slice(0, days.length - 14);
-      toRemove.forEach(k => delete stats[k]);
-    }
-
-    await chrome.storage.local.set({
+    const stored = await writeStorage({
       [STORAGE_KEY_STATS]: stats,
       [STORAGE_KEY_ACTIVE]: {
         domain: currentDomain,
-        title: currentTitle,
-        favicon: currentFavicon,
+        title: safeTitle(currentTitle),
+        favicon: favicon,
         category: category,
         startedAt: sessionStartTime,
         todayTotal: stats[today].domains[domain].seconds
       },
       [STORAGE_KEY_TRACKER]: {
-        domain: currentDomain, title: currentTitle, favicon: currentFavicon, start: sessionStartTime, tab: currentTabId,
+        domain: currentDomain, title: safeTitle(currentTitle), favicon: favicon, start: sessionStartTime, tab: currentTabId,
         focused: isWindowFocused, active: isUserActive, idle: idleState, audible: activeTabAudible, at: Date.now()
       }
     });
+    // If storage was completely full, do not pretend this time was saved: retry it on the next heartbeat.
+    if (!stored && sessionStartTime === nextStart) sessionStartTime = startBeforeFlush;
   } catch (err) {
+    if (sessionStartTime === nextStart) sessionStartTime = startBeforeFlush;
     console.error('Error flushing time stats:', err);
   }
 }
@@ -1235,14 +1384,14 @@ async function refreshLimitBadge() {
     if (best && best.rem > 0) {
       const secs = Math.ceil(best.rem);
       _limitBadge = { text: secs >= 60 ? Math.ceil(secs / 60) + 'm' : secs + 's', bg: secs <= 60 ? '#d7574f' : secs <= 300 ? '#f2b544' : '#35c48f' };
-      try { chrome.alarms.create('m2028_limit_hit', { when: Date.now() + Math.max(1000, secs * 1000) }); } catch (e) {}
+      try { chrome.alarms.create(ALARM_LIMIT_HIT, { when: Date.now() + Math.max(1000, secs * 1000) }); } catch (e) {}
       // close to the limit: re-check every few seconds so it cuts off on time even between alarms
       if (secs <= 120) {
         _limitTimer = setTimeout(async () => { try { await flushTime(); await syncBlocking(); } catch (e) {} }, Math.max(1500, Math.min(secs, 15) * 1000));
       }
     } else {
       _limitBadge = { text: '', bg: _limitBadge.bg };
-      try { chrome.alarms.clear('m2028_limit_hit'); } catch (e) {}
+      try { chrome.alarms.clear(ALARM_LIMIT_HIT); } catch (e) {}
     }
     if (!(pom && pom.run && pom.endTs)) updatePomoBadge(null);   // the Pomodoro owns the badge while it is running
   } catch (e) {}
@@ -1256,8 +1405,8 @@ async function updateActiveTarget(url, title, favicon, tabId) {
   // made it into the daily limit.
   if (domain && domain === currentDomain) {
     if (tabId !== undefined) currentTabId = tabId;
-    currentTitle = title || '';
-    currentFavicon = favicon || '';
+    currentTitle = safeTitle(title);
+    currentFavicon = safeFavicon(favicon);
     persistTracker();
     return;
   }
@@ -1266,18 +1415,18 @@ async function updateActiveTarget(url, title, favicon, tabId) {
 
   currentDomain = domain;
   if (tabId !== undefined) currentTabId = tabId;
-  currentTitle = title || '';
-  currentFavicon = favicon || '';
+  currentTitle = safeTitle(title);
+  currentFavicon = safeFavicon(favicon);
   sessionStartTime = Date.now();
   persistTracker();
   refreshLimitBadge();
 
   try {
     if (currentDomain) {
-      await chrome.storage.local.set({
+      await writeStorage({
         [STORAGE_KEY_ACTIVE]: {
           domain: currentDomain,
-          title: currentTitle,
+          title: safeTitle(currentTitle),
           favicon: currentFavicon,
           category: getCategory(currentDomain),
           startedAt: sessionStartTime
@@ -1388,23 +1537,23 @@ async function isOverLimitLive(d) {
 // ============================================================
 async function guardTab(tabId, url) {
   try {
+    ensureDetectionAlarms();
     if (!url || tabId == null || tabId < 0) return;
     if (url.indexOf(chrome.runtime.getURL('')) === 0) return;       // never touch our own pages
     const d = extractDomain(url);
     if (!d || d === 'local-file' || d.indexOf('chrome://') === 0) return;
     const data = await chrome.storage.local.get([STORAGE_KEY_BLOCK_CACHE, STORAGE_KEY_LIMIT_CACHE]);
-    let blocked = data[STORAGE_KEY_BLOCK_CACHE] || [];
     const limited = data[STORAGE_KEY_LIMIT_CACHE] || [];
-    if (!blocked.length) {
-      // Cache not built yet (service worker just woke up): read the real blocklist so nothing slips through
-      const live = await chrome.storage.local.get([STORAGE_KEY_BLOCKLIST, 'm2028_custom_rules']);
-      const set = new Set();
-      for (const b of (live[STORAGE_KEY_BLOCKLIST] || [])) {
-        expandTargetDomains(b.target, live.m2028_custom_rules || {}).forEach(x => set.add(x));
-        if (b.target === 'category:adult') set.add('#adult-keywords');
-      }
-      blocked = [...set];
+    // Always merge the live lists over the caches. The caches are only updated by syncBlocking; if a sync ever
+    // fails, the old cache could otherwise let a blocked site through until the next successful sync.
+    const live = await chrome.storage.local.get([STORAGE_KEY_BLOCKLIST, 'm2028_custom_rules']);
+    const liveList = live[STORAGE_KEY_BLOCKLIST] || [];
+    const set = new Set(data[STORAGE_KEY_BLOCK_CACHE] || []);
+    for (const b of liveList) {
+      expandTargetDomains(b.target, live.m2028_custom_rules || {}).forEach(x => set.add(x));
+      if (b.target === 'category:adult') set.add('#adult-keywords');
     }
+    const blocked = [...set];
     const hit = (list) => list.some((x) => x && x.charAt(0) !== '#' && (d === x || d.endsWith('.' + x)));
     let reason = null;
     let label = d;
@@ -1416,10 +1565,7 @@ async function guardTab(tabId, url) {
     if (!reason && blocked.indexOf('#adult-keywords') !== -1 && adultSearchQuery(url)) { reason = 'block'; label = 'adult search'; }
     if (!reason) {
       const kwCat = Object.keys(HOST_KEYWORDS).find(c => HOST_KEYWORDS[c].test(d));
-      if (kwCat) {
-        const liveBl = await chrome.storage.local.get(STORAGE_KEY_BLOCKLIST);
-        if ((liveBl[STORAGE_KEY_BLOCKLIST] || []).some(b => b && b.target === 'category:' + kwCat)) reason = 'block';
-      }
+      if (kwCat && liveList.some(b => b && b.target === 'category:' + kwCat)) reason = 'block';
     }
     if (!reason) return;
     await chrome.tabs.update(tabId, {
@@ -1490,7 +1636,7 @@ function recordBlockAttempt(tabId, url) {
       a.days[dk] = a.days[dk] || { total: 0, targets: {}, domains: {} };
       bump(a.days[dk]);
       Object.keys(a.days).sort().slice(0, -60).forEach(k => { delete a.days[k]; });   // keep the last 60 days
-      await chrome.storage.local.set({ [STORAGE_KEY_ATTEMPTS]: a });
+      await writeStorage({ [STORAGE_KEY_ATTEMPTS]: a });
     }).catch(() => {});
   } catch (e) {}
 }
@@ -1797,9 +1943,20 @@ function nextPomoPhaseEnd(phaseEnd, lenMs) {
 // Only create them when missing: creating an alarm that already exists restarts its countdown, and the worker wakes up (and
 // runs this line) often, so the heartbeat could be pushed back again and again.
 function ensureAlarm(name, info) {
-  try { chrome.alarms.get(name, (a) => { void chrome.runtime.lastError; if (!a) chrome.alarms.create(name, info); }); } catch (e) {}
+  try {
+    chrome.alarms.get(name, (a) => {
+      void chrome.runtime.lastError;
+      if (!a) { try { chrome.alarms.create(name, info); } catch (e) {} }
+    });
+  } catch (e) {}
 }
-ensureAlarm('m2028_tracker_flush', { periodInMinutes: 0.5 });
+function ensureDetectionAlarms() {
+  ensureAlarm(ALARM_TRACKER, { periodInMinutes: 0.5 });
+  // A lost worker/alarm used to stop limits and blocking until the next browser restart. This watchdog is
+  // also repaired by any navigation/tab event, and it re-runs the whole detection path every minute.
+  ensureAlarm(ALARM_WATCHDOG, { periodInMinutes: 1 });
+}
+ensureDetectionAlarms();
 
 // ---- Self-reload after an update ----------------------------------------------------------------------------------
 // The installer (or the website's updater) writes new files into the extension folder. Chrome keeps running the old
@@ -1855,12 +2012,24 @@ self.addEventListener('online', () => { checkForNewFiles(); });
 ensureAlarm('m2028_pomo_tick', { periodInMinutes: 0.5 });
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name === 'm2028_tracker_flush') acctPush(false).catch(function () {});
-  if (alarm.name === 'm2028_tracker_flush') checkForNewFiles();
-  if (alarm.name === 'm2028_limit_hit') {
+  // Any alarm firing proves the worker is alive, so use it to recreate missing detection alarms.
+  ensureDetectionAlarms();
+  if (alarm.name === ALARM_TRACKER) acctPush(false).catch(function () {});
+  if (alarm.name === ALARM_TRACKER) checkForNewFiles();
+  if (alarm.name === ALARM_WATCHDOG) {
+    // Self-healing pass: refresh tracking, flush, rebuild rules and reclaim storage every minute.
+    try {
+      await checkCurrentTab();
+      await flushTime();
+      await syncBlocking();
+      await maintainStorage();
+    } catch (e) {}
+  } else if (alarm.name === ALARM_SYNC_RETRY) {
+    await syncBlocking();
+  } else if (alarm.name === ALARM_LIMIT_HIT) {
     // the limit should be used up about now: credit the time and block, no waiting for the heartbeat
     try { await checkCurrentTab(); await flushTime(); await syncBlocking(); } catch (e) {}
-  } else if (alarm.name === 'm2028_tracker_flush') {
+  } else if (alarm.name === ALARM_TRACKER) {
     // Re-read the active tab every heartbeat so the tracker can never stay
     // stuck on a stale tab if a tab/window event was missed.
     await checkCurrentTab();
@@ -2314,10 +2483,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 // Initial boot check
-initTrackingState();
-forgetNotBlockedSites().catch(() => {}).then(syncBlocking);
+function reviveDetection() {
+  ensureDetectionAlarms();
+  // Migration rewrites m2028_time_stats; let it finish before the tracker flush can overwrite it.
+  migrateStorageOnce().catch(() => {}).then(() => initTrackingState().catch(() => {}));
+  forgetNotBlockedSites().catch(() => {}).then(syncBlocking);
+  checkForNewFiles();
+}
+reviveDetection();
 ensureVideoScript();
-checkForNewFiles();
+// Chrome can suspend/restart the worker or update it while the browser stays open. Rebuild alarms and all
+// derived caches whenever the browser or the extension starts, instead of waiting for a tab event.
+try { chrome.runtime.onStartup.addListener(reviveDetection); } catch (e) {}
+try { chrome.runtime.onInstalled.addListener(reviveDetection); } catch (e) {}
 
 // Sync storage changes with background alarms and extension badges
 chrome.storage.onChanged.addListener((changes, area) => {

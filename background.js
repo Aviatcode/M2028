@@ -1578,6 +1578,18 @@ async function guardTab(tabId, url) {
   } catch (e) {}
 }
 
+// Page-side bouncer: detect.js asks this on every entry (including SPA address changes and restored tabs).
+// It uses the same guard as tab/navigation events, so banned sites and used-up limits are enforced at the
+// door no matter which route noticed the address first.
+async function handlePageCheck(message, sender) {
+  const tab = sender && sender.tab;
+  if (!tab || tab.id == null || sender.id !== chrome.runtime.id) return { ok: false };
+  const url = (message && typeof message.url === 'string' && message.url) || tab.url || '';
+  if (!/^https?:/i.test(url)) return { ok: true };
+  await guardTab(tab.id, url);
+  return { ok: true };
+}
+
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url || changeInfo.status === 'loading') guardTab(tabId, changeInfo.url || (tab && tab.url));
 });
@@ -1646,17 +1658,20 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 
 // detect.js is injected from here instead of being listed in manifest.json. A content script that is missing on disk makes
 // Chrome refuse to load the WHOLE extension ("Could not load javascript 'detect.js'"); this way a missing file only turns the
-// auto-detector off. It still does nothing unless at least one category is blocked.
+// auto-detector off. It is loaded whenever something is blocked or limited, because it is also the page-side bouncer that
+// asks this worker to check the current address; category scanning inside it still only runs for enabled categories.
 async function injectDetector(tabId, url) {
   try {
     if (tabId == null || tabId < 0 || !url || !/^https?:/i.test(url) || !chrome.scripting) return;
-    const r = await chrome.storage.local.get(STORAGE_KEY_BLOCKLIST);
-    if (!(r[STORAGE_KEY_BLOCKLIST] || []).some(b => b && typeof b.target === 'string' && b.target.indexOf('category:') === 0)) return;
+    const r = await chrome.storage.local.get([STORAGE_KEY_BLOCKLIST, STORAGE_KEY_LIMITS]);
+    const hasBlock = (r[STORAGE_KEY_BLOCKLIST] || []).length > 0;
+    const hasLimit = (r[STORAGE_KEY_LIMITS] || []).length > 0;
+    if (!hasBlock && !hasLimit) return;
     await chrome.scripting.executeScript({ target: { tabId: tabId }, files: ['detect.js'] });
   } catch (e) { /* page not allowed, or detect.js not installed: ignore */ }
 }
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.status === 'complete' && tab && tab.url) injectDetector(tabId, tab.url);
+  if ((changeInfo.url || changeInfo.status === 'complete') && tab && tab.url) injectDetector(tabId, changeInfo.url || tab.url);
 });
 
 // Daily limits: re-check shortly after every tab switch / navigation instead of waiting for the 30 s heartbeat.
@@ -2453,6 +2468,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       case 'CONTENT_DETECTED': {
         sendResponse(await handleContentDetected(message, sender));
+        break;
+      }
+      case 'PAGE_CHECK': {
+        sendResponse(await handlePageCheck(message, sender));
         break;
       }
       case 'LOCK_REQUEST': {

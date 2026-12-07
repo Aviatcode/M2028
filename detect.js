@@ -1,15 +1,42 @@
 /**
- * M2028 content detector (all categories).
- * It does NOTHING unless you have blocked at least one category in the Block tab. For every category you have turned on
- * it reads the page - address, title, description, headings, visible text, page type labels (og:type, JSON-LD, rating
- * labels) and video elements - scores it, and when the page is clearly that kind of site it asks the background worker
- * to block it and remember the site, so it is blocked instantly next time without you adding anything by hand.
+ * M2028 page detector + bouncer.
+ * It asks the background worker to check every page it lands on against the banned list and today's time
+ * limits (instantly, before the page is used). On top of that it does NOTHING unless you have blocked at
+ * least one category in the Block tab. For every category you have turned on it reads the page - address,
+ * title, description, headings, visible text, page type labels (og:type, JSON-LD, rating labels) and video
+ * elements - scores it, and when the page is clearly that kind of site it asks the background worker to
+ * block it and remember the site, so it is blocked instantly next time without you adding anything by hand.
  */
 (function () {
   'use strict';
   if (window.top !== window) return;                       // top page only
   if (window.__m2028Detect) return; window.__m2028Detect = true;   // injected once per page
   if (!/^https?:$/.test(location.protocol)) return;
+
+  // Bouncer: the instant this page is entered (including single-page address changes and coming back
+  // to an old tab), ask the background worker whether this exact address is blocked or over its daily
+  // limit. This runs before the category/SAFE checks below, so a hand-blocked site on the safe list is
+  // stopped too. The background guard is the single authority; this is only its page-side door check.
+  var lastChecked = '';
+  function bouncerCheck() {
+    if (!/^https?:$/.test(location.protocol)) return;
+    var href = location.href;
+    if (href === lastChecked) return;
+    lastChecked = href;
+    try { chrome.runtime.sendMessage({ type: 'PAGE_CHECK', url: href }, function () { void chrome.runtime.lastError; }); } catch (e) {}
+  }
+  bouncerCheck();
+  try {
+    ['pushState', 'replaceState'].forEach(function (k) {
+      var orig = history[k];
+      if (typeof orig !== 'function') return;
+      history[k] = function () { var r = orig.apply(this, arguments); setTimeout(bouncerCheck, 0); return r; };
+    });
+  } catch (e) {}
+  window.addEventListener('pageshow', function () { lastChecked = ''; bouncerCheck(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { lastChecked = ''; bouncerCheck(); } });
+  setInterval(function () { if (location.href !== lastChecked) bouncerCheck(); }, 1200);
+
   var HOST = location.hostname.toLowerCase().replace(/^www\./, '');
 
   // Never scanned: search engines, reference, news, schools, government, work tools, and the big sites that are already

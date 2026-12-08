@@ -16774,5 +16774,95 @@ html.m2028-chrome-hidden:not(.m2028-side-open)[data-navpos="right"] #sdHandle{tr
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();
 })();
 </script>
+<script id="m2028-tabswipe">
+/* Swipe between tabs with your fingers - anywhere in the app, the pointer position does not matter.
+   Laptop: two-finger trackpad swipe. Phone / tablet: one-finger horizontal swipe.
+   The page follows your fingers (smoothed), then slides out and the next tab slides in. Fingers left = next tab, fingers right = previous tab.
+   Trackpad direction can be flipped: localStorage m2028_swdir = "-1". */
+(function(){
+var st=document.createElement("style");st.textContent="html,body{overscroll-behavior-x:none}";document.head.appendChild(st);
+var S={el:null,x:0,tx:0,raf:0,busy:0},TH=70;
+function RM(){return window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches}
+function width(){return Math.max(320,innerWidth)}
+function sign(){try{return localStorage.getItem("m2028_swdir")==="-1"?-1:1}catch(e){return 1}}
+function tabs(){try{var h=getNavHidden(),t=orderedNavTabs().filter(function(x){return!h[x.id]});return t.length?t:[NAV_TABS[0]]}catch(e){return[]}}
+function curId(){var e=document.querySelector(".vw.on");return e?e.id.replace("v-",""):"dash"}
+function neighbour(dir){var l=tabs(),c=curId(),i=-1;for(var k=0;k<l.length;k++)if(l[k].id===c){i=k;break}return i<0?null:(l[i+dir]||null)}
+function off(){var o=document.querySelectorAll(".ov.op");for(var i=0;i<o.length;i++)if(o[i].offsetWidth>0&&getComputedStyle(o[i]).visibility!=="hidden")return true;
+ var b=document.body.classList;return b.contains("fl-edit")||b.contains("cv-edit")||b.contains("jn-edit")}
+function paint(){S.raf=0;var d=S.tx-S.x;if(Math.abs(d)<.4)S.x=S.tx;else S.x+=d*.38;
+ if(S.el){S.el.style.transform=S.x?"translate3d("+S.x+"px,0,0)":"";S.el.style.opacity=S.x?String(1-Math.min(.5,Math.abs(S.x)/(width()*.55))):""}
+ if(S.x!==S.tx)S.raf=requestAnimationFrame(paint)}
+function drag(px){var m=width()*.5;S.tx=Math.max(-m,Math.min(m,px));if(!S.raf)S.raf=requestAnimationFrame(paint)}
+function begin(){S.el=document.querySelector(".vw.on");S.x=S.tx=0;if(S.el){S.el.style.willChange="transform,opacity";S.el.style.transition="none"}}
+function reset(el){if(el){el.style.transition="";el.style.transform="";el.style.opacity="";el.style.willChange=""}}
+function springBack(){var el=S.el;cancelAnimationFrame(S.raf);S.raf=0;if(!el)return;
+ var from=S.x,op=el.style.opacity||"1";reset(el);S.x=S.tx=0;
+ if(!from||RM()||!el.animate)return;S.busy=1;
+ var a=el.animate([{transform:"translate3d("+from+"px,0,0)",opacity:op},{transform:"translate3d(0,0,0)",opacity:1}],{duration:260,easing:"cubic-bezier(.22,.8,.3,1)"});
+ a.onfinish=a.oncancel=function(){S.busy=0}}
+function commit(dir){var nb=neighbour(dir),old=S.el;if(!nb||!old){springBack();return false}
+ cancelAnimationFrame(S.raf);S.raf=0;
+ var w=width(),from=S.x,off2=Math.min(w*.28,240),op=parseFloat(old.style.opacity||"1");
+ function swap(){reset(old);S.x=S.tx=0;
+  try{showV(nb.id)}catch(e){S.busy=0;return}
+  var nv=document.getElementById("v-"+nb.id);
+  try{window.scrollTo(0,0)}catch(e){}
+  try{var b=document.querySelector(".nb.on,.bnbt.on");if(b&&b.scrollIntoView)b.scrollIntoView({inline:"center",block:"nearest",behavior:"smooth"})}catch(e){}
+  if(nv&&!RM()&&nv.animate){nv.style.willChange="transform,opacity";
+   var a=nv.animate([{transform:"translate3d("+dir*off2+"px,0,0)",opacity:0},{transform:"translate3d(0,0,0)",opacity:1}],{duration:280,easing:"cubic-bezier(.22,.8,.3,1)"});
+   a.onfinish=a.oncancel=function(){nv.style.willChange="";S.busy=0}}else S.busy=0}
+ S.busy=1;
+ if(RM()||!old.animate){swap();return true}
+ var o=old.animate([{transform:"translate3d("+from+"px,0,0)",opacity:op},{transform:"translate3d("+(-dir*off2)+"px,0,0)",opacity:0}],{duration:120,easing:"cubic-bezier(.4,0,1,1)",fill:"forwards"});
+ o.onfinish=function(){o.cancel();swap()};
+ return true}
+
+/* ---- laptop: two-finger trackpad (wheel events, pointer position is ignored) ---- */
+var G={on:0,acc:0,done:0,last:0,t:null};
+function wEnd(){if(!G.done&&!S.busy)springBack();G.on=0;G.acc=0;G.done=0;G.last=0}
+function onWheel(e){
+ if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+ var dx=e.deltaX,dy=e.deltaY;if(e.deltaMode===1){dx*=16;dy*=16}var ax=Math.abs(dx);
+ if(!G.on){if(ax<2||ax<Math.abs(dy)*1.2||off())return;if(S.busy){e.preventDefault();return}G.on=1;G.acc=0;G.done=0;G.last=0;begin()}
+ else if(G.done&&ax>=8&&ax>G.last+6&&!S.busy){G.done=0;G.acc=0;begin()} /* fingers touched down again while the last swipe was still coasting */
+ G.last=ax;e.preventDefault();clearTimeout(G.t);G.t=setTimeout(wEnd,130);
+ if(G.done||S.busy)return;
+ G.acc+=dx*sign();var dir=G.acc>0?1:-1,has=!!neighbour(dir);
+ drag(-G.acc*(has?.5:.14));
+ if(has&&(Math.abs(G.acc)>=TH||(ax>=45&&Math.abs(G.acc)>=30))){G.done=1;commit(dir)}}
+document.addEventListener("wheel",onWheel,{passive:false});
+
+/* ---- phone / tablet: one-finger horizontal swipe ---- */
+var T=null;
+function tBlocked(t,dx){for(var n=t;n&&n.nodeType===1&&n!==document.documentElement;n=n.parentNode){
+ var tg=n.tagName;if(tg==="INPUT"||tg==="TEXTAREA"||tg==="SELECT"||tg==="AUDIO"||tg==="VIDEO"||n.isContentEditable||n.getAttribute("draggable")==="true")return true;
+ if(n.scrollWidth>n.clientWidth+8){var ox=getComputedStyle(n).overflowX;
+  if(ox==="auto"||ox==="scroll"){if(dx<0&&n.scrollLeft+n.clientWidth<n.scrollWidth-1)return true;if(dx>0&&n.scrollLeft>0)return true}}}
+ return false}
+function tCancel(){T=null;if(S.el&&!S.busy)springBack()}
+function tStart(e){if(e.touches.length!==1){if(T&&T.st)tCancel();T=null;return}
+ if(S.busy||off()){T=null;return}
+ var t=e.touches[0];if(t.clientX<18||t.clientX>innerWidth-18){T=null;return} /* keep the system back-swipe edges free */
+ T={x:t.clientX,y:t.clientY,tg:e.target,st:0,s:[]}}
+function tMove(e){if(!T)return;if(e.touches.length!==1){tCancel();return}
+ var t=e.touches[0],dx=t.clientX-T.x,dy=t.clientY-T.y;
+ if(!T.st){if(Math.abs(dx)<7&&Math.abs(dy)<7)return;
+  if(Math.abs(dx)<Math.abs(dy)*1.3||tBlocked(T.tg,dx)){T=null;return}
+  T.st=1;begin()}
+ if(e.cancelable)e.preventDefault();
+ var has=!!neighbour(dx<0?1:-1);
+ T.s.push([Date.now(),dx]);if(T.s.length>6)T.s.shift();
+ drag(dx*(has?.55:.16))}
+function tEnd(){if(!T)return;var m=T;T=null;if(!m.st)return;
+ var s=m.s,l=s[s.length-1],f=s[0],v=0;if(l&&f&&l[0]>f[0])v=(l[1]-f[1])/(l[0]-f[0]);
+ var dx=l?l[1]:0,dir=dx<0?1:-1,go=Math.abs(dx)>width()*.22||(Math.abs(v)>.45&&Math.abs(dx)>28);
+ if(go&&(v===0||v*dx>0)&&neighbour(dir)){try{if(navigator.vibrate)navigator.vibrate(6)}catch(e){}commit(dir)}else springBack()}
+document.addEventListener("touchstart",tStart,{passive:true});
+document.addEventListener("touchmove",tMove,{passive:false});
+document.addEventListener("touchend",tEnd,{passive:true});
+document.addEventListener("touchcancel",tCancel,{passive:true});
+})();
+</script>
 </body>
 </html>

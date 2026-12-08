@@ -16819,18 +16819,21 @@ function commit(dir){var nb=neighbour(dir),old=S.el;if(!nb||!old){springBack();r
  return true}
 
 /* ---- laptop: two-finger trackpad (wheel events, pointer position is ignored) ---- */
-var G={on:0,acc:0,done:0,last:0,t:null};
+var G={on:0,acc:0,done:0,last:0,t:null,t0:0,lock:0};
 function wEnd(){if(!G.done&&!S.busy)springBack();G.on=0;G.acc=0;G.done=0;G.last=0}
 function onWheel(e){
  if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
  var dx=e.deltaX,dy=e.deltaY;if(e.deltaMode===1){dx*=16;dy*=16}var ax=Math.abs(dx);
+ var now=Date.now();
+ /* one swipe = one tab: after a switch, ignore every event (including the trackpad's coasting) until the trackpad has been quiet for 250 ms */
+ if(G.lock){var quiet=now-G.t0>=250;G.t0=now;if(!quiet){if(ax>=1&&ax>=Math.abs(dy))e.preventDefault();return}G.lock=0}
+ G.t0=now;
  if(!G.on){if(ax<2||ax<Math.abs(dy)*1.2||off())return;if(S.busy){e.preventDefault();return}G.on=1;G.acc=0;G.done=0;G.last=0;begin()}
- else if(G.done&&ax>=8&&ax>G.last+6&&!S.busy){G.done=0;G.acc=0;begin()} /* fingers touched down again while the last swipe was still coasting */
  G.last=ax;e.preventDefault();clearTimeout(G.t);G.t=setTimeout(wEnd,130);
  if(G.done||S.busy)return;
  G.acc+=dx*sign();var dir=G.acc>0?1:-1,has=!!neighbour(dir);
  drag(-G.acc*(has?.5:.14));
- if(has&&(Math.abs(G.acc)>=TH||(ax>=45&&Math.abs(G.acc)>=30))){G.done=1;commit(dir)}}
+ if(has&&(Math.abs(G.acc)>=TH||(ax>=45&&Math.abs(G.acc)>=30))){G.done=1;G.lock=1;commit(dir)}}
 document.addEventListener("wheel",onWheel,{passive:false});
 
 /* ---- phone / tablet: one-finger horizontal swipe ---- */

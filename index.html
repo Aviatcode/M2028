@@ -16363,8 +16363,10 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
       }
       var horiz=tr.horiz||(adx>=10&&adx>ady*1.2);
       var fired=horiz&&adx>ady*1.15&&(adx>=THRESH||(adx>=FAST&&dt<=FAST_MS));
-      if(fired&&!tr.cancelled){
-        if(tr.draw&&targetTab(dx))cancelDraw();
+      /* One-finger swipes on normal tabs belong to the newer tabswipe script (it also animates the page),
+         so this older detector only changes tabs while the Draw canvas is open. */
+      if(fired&&!tr.cancelled&&tr.draw){
+        if(targetTab(dx))cancelDraw();
         if(switchTab(dx,true))blockClickAt(e.clientX,e.clientY,tr.sx,tr.sy);
       }
       track=null;
@@ -16523,7 +16525,8 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
   D.addEventListener('touchmove',onTouchMove,{capture:true,passive:false});
   D.addEventListener('touchend',onTouchEnd,true);
   D.addEventListener('touchcancel',onTouchEnd,true);
-  W.addEventListener('wheel',onWheel,{capture:true,passive:false});
+  /* Trackpad swipes are handled only by the newer tabswipe script at the end of the page: two handlers were
+     both switching tabs, so one swipe jumped two or three tabs. */
   W.M2028TabSwipe={version:'2.0.0',armed:function(){return drawArmed},debug:function(on){DEBUG=!!on;try{localStorage.setItem('m2028_swipe_debug',on?'1':'0')}catch(e){}return DEBUG}};
 })();
 </script>
@@ -16794,6 +16797,7 @@ function width(){return Math.max(320,innerWidth)}
 function sign(){try{return localStorage.getItem("m2028_swdir")==="-1"?-1:1}catch(e){return 1}}
 function tabs(){try{var h=getNavHidden(),t=orderedNavTabs().filter(function(x){return!h[x.id]});return t.length?t:[NAV_TABS[0]]}catch(e){return[]}}
 function curId(){var e=document.querySelector(".vw.on");return e?e.id.replace("v-",""):"dash"}
+function drawOn(){var e=document.getElementById("v-draw");return !!(e&&e.classList.contains("on"))}
 function neighbour(dir){var l=tabs(),c=curId(),i=-1;for(var k=0;k<l.length;k++)if(l[k].id===c){i=k;break}return i<0?null:(l[i+dir]||null)}
 function off(){var o=document.querySelectorAll(".ov.op");for(var i=0;i<o.length;i++)if(o[i].offsetWidth>0&&getComputedStyle(o[i]).visibility!=="hidden")return true;
  var b=document.body.classList;return b.contains("fl-edit")||b.contains("cv-edit")||b.contains("jn-edit")}
@@ -16829,6 +16833,7 @@ function commit(dir){var nb=neighbour(dir),old=S.el;if(!nb||!old){springBack();r
 var G={on:0,acc:0,done:0,last:0,t:null,t0:0,lock:0};
 function wEnd(){if(!G.done&&!S.busy)springBack();G.on=0;G.acc=0;G.done=0;G.last=0}
 function onWheel(e){
+ if(drawOn())return; /* Draw has its own finger / two-finger rules; the older detector handles that tab */
  if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
  var dx=e.deltaX,dy=e.deltaY;if(e.deltaMode===1){dx*=16;dy*=16}var ax=Math.abs(dx);
  var now=Date.now();
@@ -16852,7 +16857,7 @@ function tBlocked(t,dx){for(var n=t;n&&n.nodeType===1&&n!==document.documentElem
  return false}
 function tCancel(){T=null;if(S.el&&!S.busy)springBack()}
 function tStart(e){if(e.touches.length!==1){if(T&&T.st)tCancel();T=null;return}
- if(S.busy||off()){T=null;return}
+ if(S.busy||off()||drawOn()){T=null;return}
  var t=e.touches[0];if(t.clientX<18||t.clientX>innerWidth-18){T=null;return} /* keep the system back-swipe edges free */
  T={x:t.clientX,y:t.clientY,tg:e.target,st:0,s:[]}}
 function tMove(e){if(!T)return;if(e.touches.length!==1){tCancel();return}

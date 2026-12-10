@@ -1240,6 +1240,106 @@ async function acctPush(force) {
   } finally { _acctBusy = false; }
 }
 
+// Pomodoro -> your account, straight from the background worker.
+// A phase can finish while the popup is closed (or the popup is not the thing running the timer). Before, that
+// finish was only written to chrome.storage.local, so the website's study analysis and the other devices never
+// saw it until the popup happened to open. These helpers push the finished phase (timer state, session log and
+// daily counts) right away, merging instead of overwriting what other devices stored in the meantime.
+const POMO_CLOUD_KEYS = ['pomLive', 'pomSessions', 'pd'];
+const POMO_CLOUD_RETRY_MS = 30000;
+let _pomoCloudBusy = false, _pomoCloudPending = 0;
+
+function pomoCloudSig(x) {
+  return ((x && x.d) || '') + '|' + ((x && x.t) || '') + '|' + ((x && x.sub) || '') + '|' + ((x && x.dur) || '');
+}
+function pomoCloudMergeSessions(local, cloud) {
+  const out = Array.isArray(local) ? local.slice() : [];
+  const seen = new Set(out.map(pomoCloudSig));
+  (Array.isArray(cloud) ? cloud : []).forEach(function (x) {
+    if (!x || typeof x !== 'object') return;
+    const sig = pomoCloudSig(x);
+    if (seen.has(sig)) return;
+    seen.add(sig);
+    out.push(x);
+  });
+  out.sort(function (a, b) { return Number((a && (a.ms || 0)) || 0) - Number((b && (b.ms || 0)) || 0); });
+  return out;
+}
+function pomoCloudMergePd(local, cloud) {
+  const out = Object.assign({}, (local && typeof local === 'object') ? local : {});
+  Object.keys(cloud || {}).forEach(function (d) {
+    out[d] = Math.max(Number(out[d]) || 0, Number(cloud[d]) || 0);
+  });
+  return out;
+}
+// Newest timer state: the revision counter when either side has one (it keeps working across devices whose
+// clocks disagree), otherwise the website's own `u` timestamp.
+function pomoCloudNewer(cloud, local) {
+  if (!cloud || typeof cloud !== 'object') return false;
+  if (!local || typeof local !== 'object') return true;
+  const lr = Number(local.rev) || 0, cr = Number(cloud.rev) || 0;
+  if (lr || cr) {
+    if (cr !== lr) return cr > lr;
+  }
+  return (Number(cloud.u) || 0) > (Number(local.u) || 0);
+}
+function pomoCloudSame(a, b) {
+  try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return false; }
+}
+async function pushPomodoroCloud(keys) {
+  if (!Array.isArray(keys) || !keys.length) keys = POMO_CLOUD_KEYS.slice();
+  if (_pomoCloudBusy) { _pomoCloudPending = Date.now(); return; }
+  _pomoCloudBusy = true;
+  _pomoCloudPending = 0;
+  try {
+    const got = await acctSession();
+    if (!got.s) { _pomoCloudPending = Date.now(); return; }
+    const uid = got.s.user.id;
+    const H = { apikey: ACCT_KEY, Authorization: 'Bearer ' + got.s.access_token, 'Content-Type': 'application/json' };
+    const base = ACCT_URL + '/rest/v1/user_data';
+    const local = await chrome.storage.local.get(['pom_state', 'm_pomLive', 'm_pomSessions', 'pomSessions', 'm_pd', 'pd']);
+    const live = local.pom_state || local.m_pomLive;
+    const sessions = Array.isArray(local.m_pomSessions) ? local.m_pomSessions : (Array.isArray(local.pomSessions) ? local.pomSessions : []);
+    const pd = (local.m_pd && typeof local.m_pd === 'object') ? local.m_pd : ((local.pd && typeof local.pd === 'object') ? local.pd : {});
+    const q = '?user_id=eq.' + encodeURIComponent(uid) + '&data_key=in.(' + keys.map(encodeURIComponent).join(',') + ')&select=data_key,data_value';
+    const g = await fetch(base + q, { headers: H });
+    if (g.status === 401 || g.status === 403) { _pomoCloudPending = Date.now(); return; }
+    if (!g.ok) throw new Error('read ' + g.status);
+    const rows = await g.json();
+    const cloud = {};
+    (Array.isArray(rows) ? rows : []).forEach(function (r) { if (r && r.data_key) cloud[r.data_key] = r.data_value; });
+    const patch = {};
+    if (keys.indexOf('pomLive') >= 0 && live && typeof live === 'object') {
+      if (pomoCloudNewer(cloud.pomLive, live)) {
+        // Another device has a newer timer: adopt it here instead of overwriting it.
+        await chrome.storage.local.set({ pom_state: cloud.pomLive, m_pomLive: cloud.pomLive });
+      } else if (!pomoCloudSame(live, cloud.pomLive)) {
+        patch.pomLive = live;
+      }
+    }
+    if (keys.indexOf('pomSessions') >= 0) {
+      const merged = pomoCloudMergeSessions(sessions, cloud.pomSessions);
+      if (!pomoCloudSame(merged, cloud.pomSessions)) patch.pomSessions = merged;
+    }
+    if (keys.indexOf('pd') >= 0) {
+      const merged = pomoCloudMergePd(pd, cloud.pd);
+      if (!pomoCloudSame(merged, cloud.pd)) patch.pd = merged;
+    }
+    const names = Object.keys(patch);
+    if (!names.length) return;
+    const nowIso = new Date().toISOString();
+    const body = names.map(function (k) { return { user_id: uid, data_key: k, data_value: patch[k], updated_at: nowIso }; });
+    const pr = await fetch(base + '?on_conflict=user_id,data_key', {
+      method: 'POST',
+      headers: Object.assign({ Prefer: 'resolution=merge-duplicates,return=minimal' }, H),
+      body: JSON.stringify(body)
+    });
+    if (!pr.ok) throw new Error('write ' + pr.status);
+  } catch (e) {
+    _pomoCloudPending = Date.now();
+  } finally { _pomoCloudBusy = false; }
+}
+
 // Flush current tracking delta into chrome.storage.local
 async function flushTime() {
   await restoreTrackerOnce();
@@ -1744,17 +1844,21 @@ if (chrome.idle) {
 }
 
 // Pomodoro Helper: log session to shared history
-async function logPomoSession(sub, dur) {
-  const d = getTodayKey();
-  const timeStr = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+async function logPomoSession(sub, dur, when) {
+  const stamp = Number(when) || Date.now();
+  const dt = new Date(stamp);
+  const d = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+  const timeStr = dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
   const res = await chrome.storage.local.get(['m_pomSessions', 'pomSessions', 'm_pd', 'pd']);
   let sessions = res.m_pomSessions || res.pomSessions || [];
   if (!Array.isArray(sessions)) sessions = [];
   sessions.push({
+    id: 'p' + stamp + Math.random().toString(36).slice(2, 6),
     d: d,
     sub: sub || 'General',
     dur: dur || 3000,
-    t: timeStr
+    t: timeStr,
+    ms: stamp
   });
 
   let pd = res.m_pd || res.pd || {};
@@ -2030,6 +2134,9 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   // Any alarm firing proves the worker is alive, so use it to recreate missing detection alarms.
   ensureDetectionAlarms();
   if (alarm.name === ALARM_TRACKER) acctPush(false).catch(function () {});
+  if (alarm.name === ALARM_TRACKER && _pomoCloudPending && Date.now() - _pomoCloudPending >= POMO_CLOUD_RETRY_MS) {
+    pushPomodoroCloud().catch(function () {});
+  }
   if (alarm.name === ALARM_TRACKER) checkForNewFiles();
   if (alarm.name === ALARM_WATCHDOG) {
     // Self-healing pass: refresh tracking, flush, rebuild rules and reclaim storage every minute.
@@ -2137,7 +2244,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
       const onTime = !phaseEnd || Math.abs(Date.now() - phaseEnd) <= POMO_ON_TIME_MS;
       if (st.mode === 'focus') {
         st.cur = (st.cur || 0) + 1;
-        await logPomoSession(st.sub || 'General', st.phaseLen || 3000);
+        await logPomoSession(st.sub || 'General', st.phaseLen || 3000, phaseEnd);
 
         const isLong = st.cur % tot === 0;
         const breakLen = isLong ? 1800 : (st.phaseLen === 1500 ? 300 : 600);
@@ -2163,10 +2270,12 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         st.endTs = nextPomoPhaseEnd(phaseEnd, breakLen * 1000);
         st.u = Date.now();
         st.dev = 'extension';
+        st.rev = (Number(st.rev) || 0) + 1;
 
         await schedulePomoAlarms(st);
         await chrome.storage.local.set({ pom_state: st, m_pomLive: st });
         updatePomoBadge(st);
+        await pushPomodoroCloud();
       } else {
         // Break over
         if (st.cur >= tot) {
@@ -2191,10 +2300,12 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
           st.endTs = null;
           st.u = Date.now();
           st.dev = 'extension';
+          st.rev = (Number(st.rev) || 0) + 1;
 
           await schedulePomoAlarms(st);
           await chrome.storage.local.set({ pom_state: st, m_pomLive: st });
           updatePomoBadge(st);
+          await pushPomodoroCloud();
         } else {
           playPomoSound('end', phaseEnd);
           if (onTime) {
@@ -2216,10 +2327,12 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
           st.endTs = nextPomoPhaseEnd(phaseEnd, 3000 * 1000);
           st.u = Date.now();
           st.dev = 'extension';
+          st.rev = (Number(st.rev) || 0) + 1;
 
           await schedulePomoAlarms(st);
           await chrome.storage.local.set({ pom_state: st, m_pomLive: st });
           updatePomoBadge(st);
+          await pushPomodoroCloud();
         }
       }
     } catch (e) {
@@ -2532,7 +2645,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
     }
   }
   if (changes[STORAGE_KEY_AI]) { aiCfg = null; aiBackoffUntil = 0; }
-  if (changes[STORAGE_KEY_AUTH]) { acctPush(true).catch(function () {}); }
+  if (changes[STORAGE_KEY_AUTH]) {
+    acctPush(true).catch(function () {});
+    if (_pomoCloudPending) pushPomodoroCloud().catch(function () {});
+  }
   if (changes[STORAGE_KEY_LIMITS] || changes.m2028_custom_rules || changes[STORAGE_KEY_BLOCKLIST] ||
       changes[STORAGE_KEY_REDIRECTS] || changes[STORAGE_KEY_LOCK] || changes[STORAGE_KEY_LOCK_MIRROR]) {
     if (changes[STORAGE_KEY_LIMITS] || changes.m2028_custom_rules) limitedHostsCache = null;

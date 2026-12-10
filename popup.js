@@ -1829,6 +1829,7 @@
   function savePomoState(st) {
     st.u = Date.now();
     st.dev = 'extension';
+    st.rev = (Number(st.rev) || 0) + 1;
     try {
       localStorage.setItem('pom_state', JSON.stringify(st));
       localStorage.setItem('m_pomLive', JSON.stringify(st));
@@ -3943,6 +3944,11 @@
     if (key === 'pomLive') {
       if (!cloud || typeof cloud !== 'object') return local;
       if (!local || typeof local !== 'object') return cloud;
+      const lr = Number(local.rev) || 0, cr = Number(cloud.rev) || 0;
+      if (lr || cr) {
+        if (cr !== lr) return cr > lr ? cloud : local;
+        return (cloud.u || 0) > (local.u || 0) ? cloud : local;
+      }
       return (cloud.u || 0) > (local.u || 0) ? cloud : local;
     }
     if (key === 'pd') {
@@ -4051,7 +4057,16 @@
       // Timer state: take the cloud copy only if it is newer than the one running here
       if (dataMap.pomLive && typeof dataMap.pomLive === 'object') {
         readExtValue('pomLive', function (loc) {
-          if (loc && (loc.u || 0) >= (dataMap.pomLive.u || 0)) return;
+          const rem = dataMap.pomLive;
+          const lr = Number(loc && loc.rev) || 0, rr = Number(rem.rev) || 0;
+          const newer = (lr || rr)
+            ? (rr > lr || (rr === lr && (rem.u || 0) > ((loc && loc.u) || 0)))
+            : (rem.u || 0) > ((loc && loc.u) || 0);
+          if (loc && !newer) {
+            // Our timer is the newest one: make sure the cloud (and the other devices) get it too.
+            if (_canon(loc) !== _canon(rem)) pushCloudData('pomLive', loc);
+            return;
+          }
           try {
             localStorage.setItem('pom_state', JSON.stringify(dataMap.pomLive));
             localStorage.setItem('m_pomLive', JSON.stringify(dataMap.pomLive));
@@ -4167,7 +4182,11 @@
               const cloudVal = cur[0].data_value;
               if (key === 'pomLive') {
                 // Whoever has the newer timer state wins; never push an older one over it
-                if (cloudVal && (cloudVal.u || 0) > ((val && val.u) || 0)) return;
+                const cvRev = Number(cloudVal && cloudVal.rev) || 0, vRev = Number(val && val.rev) || 0;
+                if (cvRev || vRev) {
+                  if (cvRev > vRev) val = Object.assign({}, val, { rev: cvRev + 1 }); // our edit had not seen the newest cloud revision yet: keep it, above that revision
+                  else if (cvRev === vRev && cloudVal && (cloudVal.u || 0) > ((val && val.u) || 0)) return;
+                } else if (cloudVal && (cloudVal.u || 0) > ((val && val.u) || 0)) return;
               } else {
                 const merged = mergeKeyValue(key, val, cloudVal);
                 if (JSON.stringify(merged) !== JSON.stringify(val)) {
@@ -4585,12 +4604,12 @@
       adoptWebAppData();
       adoptWallpaperFromWebTab();
       if (_authSession) pullCloudData(true, ['habs', 'hd', 'hubNotes', 'pomSubjects', 'pomSessions', 'pd', 'pomSoundStyle', 'pomLive']);
-    }, 10000);
+    }, 5000);
     initPomo();
     setInterval(function () {
       // Timer started / paused on the website or phone: pick it up within seconds while the Pomo tab is open
       if (_authSession && activeTabName === 'pomo' && !document.hidden) pullCloudData(true, ['pomLive']);
-    }, 3000);
+    }, 2000);
     initTimeTracker();
     renderHabits();
     renderTasks();

@@ -16092,7 +16092,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
   'use strict';
   var D=document,W=window;
   var EDGE=24,THRESH=48,FAST=30,FAST_MS=280,CLICK_BLOCK=420,WHEEL_THRESH=20,WHEEL_GAP=350,WHEEL_RESET=180;
-  var pts={},track=null,multi=null,tmulti=null,clickBlock=null,touchLock=false,wheelTotal=0,wheelSumX=0,wheelSumY=0,wheelDir=0,wheelLast=0,wheelQuietAt=0,multiSwitchedAt=0,drawArmed=false;
+  var pts={},track=null,multi=null,tmulti=null,clickBlock=null,touchLock=false,wheelTotal=0,wheelSumX=0,wheelSumY=0,wheelDir=0,wheelLast=0,wheelQuietAt=0,multiSwitchedAt=0,drawArmed=false,gestureSwitched=false;
   function viewEl(id){return D.getElementById('v-'+id);}
   function currentTab(){
     var v=D.querySelector('.vw.on');
@@ -16206,10 +16206,13 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
         {duration:id==='draw'?150:230,easing:'cubic-bezier(.22,1,.36,1)'});
     }catch(e){}
   }
-  function switchTab(dx){
+  // One swipe = at most one tab. The pointer-event detector and the touch-event detector can both see the
+  // same two-finger gesture; without this flag a slow swipe switched two or three tabs.
+  function switchTab(dx,touch){
+    if(touch&&gestureSwitched)return false;
     var id=targetTab(dx);
     if(!id||typeof W.showV!=='function')return false;
-    try{W.showV(id);slideIn(id,dx);return true}catch(e){return false}
+    try{W.showV(id);slideIn(id,dx);if(touch)gestureSwitched=true;return true}catch(e){return false}
   }
   function inScrollerX(el,dir,touch){
     for(var n=el;n&&n.nodeType===1&&n!==D.body;n=n.parentElement){
@@ -16271,6 +16274,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
     var ids=Object.keys(pts),n=ids.length;
     if(n===1){
       track=null;multi=null;
+      gestureSwitched=false;
       if(!ok)return;
       if(draw){
         var st=drawState();
@@ -16317,7 +16321,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
       if(Date.now()-multiSwitchedAt<300)return;
       if(targetTab(dx))cancelDraw();
       try{e.stopPropagation()}catch(_){}
-      if(switchTab(dx)){multiSwitchedAt=Date.now();blockClickAt((a.x+b.x)/2,(a.y+b.y)/2,(a.sx+b.sx)/2,(a.sy+b.sy)/2)}
+      if(switchTab(dx,true)){multiSwitchedAt=Date.now();blockClickAt((a.x+b.x)/2,(a.y+b.y)/2,(a.sx+b.sx)/2,(a.sy+b.sy)/2)}
     }
   }
   function onMove(e){
@@ -16361,17 +16365,19 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
       var fired=horiz&&adx>ady*1.15&&(adx>=THRESH||(adx>=FAST&&dt<=FAST_MS));
       if(fired&&!tr.cancelled){
         if(tr.draw&&targetTab(dx))cancelDraw();
-        if(switchTab(dx))blockClickAt(e.clientX,e.clientY,tr.sx,tr.sy);
+        if(switchTab(dx,true))blockClickAt(e.clientX,e.clientY,tr.sx,tr.sy);
       }
       track=null;
     }
     if(Object.keys(pts).length<2)multi=null;
+    if(!Object.keys(pts).length)gestureSwitched=false;
   }
   function onCancel(e){
     if(e.pointerType!=='touch')return;
     delete pts[e.pointerId];
     if(track&&track.id===e.pointerId)track=null;
     if(Object.keys(pts).length<2)multi=null;
+    if(!Object.keys(pts).length)gestureSwitched=false;
   }
   /* Touchpad swipe = one small state machine per gesture, so scrolling stays cheap and smooth:
      0 reading the first few pixels  1 ignored (vertical scroll or blocked)  2 following a sideways swipe  3 switched, swallowing the inertia tail.
@@ -16444,6 +16450,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
         if(st&&st.present)return;
       }
       tmulti={a:a.identifier,b:b.identifier,x0:(a.clientX+b.clientX)/2,y0:(a.clientY+b.clientY)/2,lastX:(a.clientX+b.clientX)/2,lastY:(a.clientY+b.clientY)/2,d0:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1,horiz:false,fired:false,bad:false};
+      gestureSwitched=false;
       touchLock=true;
     }else if(e.touches.length>2&&tmulti)tmulti.bad=true;
   }
@@ -16468,7 +16475,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
           if(Date.now()-multiSwitchedAt<300)return;
           if(targetTab(dx))cancelDraw();
           try{e.stopPropagation()}catch(_){}
-          if(switchTab(dx)){multiSwitchedAt=Date.now();blockClickAt(cx,cy,tmulti.x0,tmulti.y0)}
+          if(switchTab(dx,true)){multiSwitchedAt=Date.now();blockClickAt(cx,cy,tmulti.x0,tmulti.y0)}
         }
         return;
       }
@@ -16493,7 +16500,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
       if(!tmulti.fired)tmulti.bad=true;
       tmulti=null;
     }
-    if(!e.touches||!e.touches.length)touchLock=false;
+    if(!e.touches||!e.touches.length){touchLock=false;gestureSwitched=false;}
   }
   var _sv=W.showV;
   if(typeof _sv==='function'&&!_sv.__swipeArm){

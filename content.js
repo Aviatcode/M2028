@@ -542,6 +542,11 @@
         sendResponse({ success: false, error: 'No active session found in web tab' });
         return true;
       }
+      if (request.type === 'M2028_FORCE_SYNC') {
+        try { window.postMessage({ from: 'M2028_EXT', type: 'FORCE_SYNC' }, '*'); } catch (e) {}
+        sendResponse({ success: true });
+        return true;
+      }
     });
   }
 

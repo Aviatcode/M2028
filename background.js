@@ -1340,6 +1340,71 @@ async function pushPomodoroCloud(keys) {
   } finally { _pomoCloudBusy = false; }
 }
 
+// Force push: one click sends this browser's pomodoro data, timer totals and website block lists to the
+// account. Unlike the automatic sync this lets THIS device win (the timer gets the next revision, lists merge
+// instead of being skipped) and then asks any open M2028 website tab to pull the account data right away.
+async function forcePushAll() {
+  const parts = [];
+  try {
+    const got = await acctSession();
+    if (!got.s) return { ok: false, err: got.why || 'Sign in first.' };
+    const sess = got.s, uid = sess.user.id;
+    const H = { apikey: ACCT_KEY, Authorization: 'Bearer ' + sess.access_token, 'Content-Type': 'application/json' };
+    const base = ACCT_URL + '/rest/v1/user_data';
+    const local = await chrome.storage.local.get(['pom_state', 'm_pomLive', 'm_pomSessions', 'pomSessions', 'm_pd', 'pd', 'm_pomSubjects', 'pomSubjects', 'm_pomSoundStyle', 'pomSoundStyle', STORAGE_KEY_LIMITS, STORAGE_KEY_BLOCKLIST, STORAGE_KEY_REDIRECTS]);
+    const live = local.pom_state || local.m_pomLive;
+    const sessions = Array.isArray(local.m_pomSessions) ? local.m_pomSessions : (Array.isArray(local.pomSessions) ? local.pomSessions : null);
+    const pd = (local.m_pd && typeof local.m_pd === 'object') ? local.m_pd : ((local.pd && typeof local.pd === 'object') ? local.pd : null);
+    const subjects = Array.isArray(local.m_pomSubjects) ? local.m_pomSubjects : (Array.isArray(local.pomSubjects) ? local.pomSubjects : null);
+    const sound = local.m_pomSoundStyle || local.pomSoundStyle || null;
+    const limits = Array.isArray(local[STORAGE_KEY_LIMITS]) ? local[STORAGE_KEY_LIMITS] : [];
+    const blocklist = Array.isArray(local[STORAGE_KEY_BLOCKLIST]) ? local[STORAGE_KEY_BLOCKLIST] : [];
+    const redirects = (local[STORAGE_KEY_REDIRECTS] && typeof local[STORAGE_KEY_REDIRECTS] === 'object') ? local[STORAGE_KEY_REDIRECTS] : {};
+    const q = '?user_id=eq.' + encodeURIComponent(uid) + '&data_key=in.(pomLive,pomSessions,pd,pomSubjects,pomSoundStyle,blockState)&select=data_key,data_value';
+    const g = await fetch(base + q, { headers: H });
+    if (g.status === 401 || g.status === 403) return { ok: false, err: 'Sign-in expired. Open a website tab to refresh it.' };
+    if (!g.ok) throw new Error('read ' + g.status);
+    const rows = await g.json();
+    const cloud = {};
+    (Array.isArray(rows) ? rows : []).forEach(function (r) { if (r && r.data_key) cloud[r.data_key] = r.data_value; });
+    const patch = {};
+    if (live && typeof live === 'object') {
+      const next = Object.assign({}, live);
+      next.rev = Math.max(Number(next.rev) || 0, Number(cloud.pomLive && cloud.pomLive.rev) || 0) + 1;
+      next.u = Date.now();
+      patch.pomLive = next;
+      await chrome.storage.local.set({ pom_state: next, m_pomLive: next });
+      parts.push('timer');
+    }
+    if (sessions) { patch.pomSessions = pomoCloudMergeSessions(sessions, cloud.pomSessions); parts.push('pomodoro sessions'); }
+    if (pd) { patch.pd = pomoCloudMergePd(pd, cloud.pd); parts.push('daily counts'); }
+    if (subjects) { patch.pomSubjects = subjects; parts.push('subjects'); }
+    if (sound) { patch.pomSoundStyle = sound; parts.push('sound'); }
+    if (limits.length || blocklist.length || Object.keys(redirects).length) {
+      patch.blockState = { limits: limits, blocklist: blocklist, redirects: redirects, at: Date.now() };
+      parts.push('block tab');
+    }
+    const names = Object.keys(patch);
+    if (!names.length) return { ok: false, err: 'Nothing to push yet.' };
+    const nowIso = new Date().toISOString();
+    const body = names.map(function (k) { return { user_id: uid, data_key: k, data_value: patch[k], updated_at: nowIso }; });
+    const pr = await fetch(base + '?on_conflict=user_id,data_key', {
+      method: 'POST',
+      headers: Object.assign({ Prefer: 'resolution=merge-duplicates,return=minimal' }, H),
+      body: JSON.stringify(body)
+    });
+    if (!pr.ok) throw new Error('write ' + pr.status);
+    await acctPush(true); // today's screen-time / timer totals for this device
+    try {
+      const tabs = await chrome.tabs.query({ url: ['*://aviatcode.github.io/M2028/*', '*://localhost/*', '*://127.0.0.1/*'] });
+      (tabs || []).forEach(function (t) { if (t && t.id != null) chrome.tabs.sendMessage(t.id, { type: 'M2028_FORCE_SYNC' }).catch(function () {}); });
+    } catch (e) {}
+    return { ok: true, pushed: parts };
+  } catch (e) {
+    return { ok: false, err: (e && e.message) || 'Push failed' };
+  }
+}
+
 // Flush current tracking delta into chrome.storage.local
 async function flushTime() {
   await restoreTrackerOnce();
@@ -2563,6 +2628,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await acctPush(true);
         const rr = await chrome.storage.local.get(STORAGE_KEY_ACCT_STATE);
         sendResponse({ success: true, state: rr[STORAGE_KEY_ACCT_STATE] || {} });
+        break;
+      }
+      case 'M2028_FORCE_SYNC_ALL': {
+        sendResponse(await forcePushAll());
         break;
       }
       case 'M2028_VIDEO': {

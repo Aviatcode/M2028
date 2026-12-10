@@ -3275,8 +3275,7 @@
       updateNotesStats(val);
     };
 
-    // Pick up notes written on the website before the user starts typing here
-    if (_authSession) pullCloudData(true, ['hubNotes']);
+    // Notes are device-local now: this scratchpad is never pulled from or pushed to the cloud.
 
     if (copyBtn) {
       copyBtn.onclick = function () {
@@ -3486,7 +3485,7 @@
 
   let _authSession = null;
   let _lastPull = 'not yet';
-  const SYNC_KEYS = ['habs', 'hd', 'hubNotes', 'cd', 'customWidgets', 'pomSessions', 'pd', 'pomLive', 'pomSubjects', 'pomSoundStyle', 'theme', 'customColors', 'profilePic'];
+  const SYNC_KEYS = ['habs', 'hd', 'cd', 'customWidgets', 'pomSessions', 'pd', 'pomLive', 'pomSubjects', 'pomSoundStyle', 'theme', 'customColors', 'profilePic'];
   const _pushTimers = {};
   const _lastSync = {};
   const THREEWAY = ['habs', 'hd', 'cd', 'customWidgets', 'pomSubjects'];
@@ -4015,19 +4014,7 @@
 
       // 2. Tasks: the website keeps tasks on each device only, so they are not pulled from the cloud here
 
-      // 2b. Notes (shared with the website's Hub notes)
-      if (typeof dataMap.hubNotes === 'string') {
-        try { localStorage.setItem('m_hubNotes', JSON.stringify(dataMap.hubNotes)); } catch (e) {}
-        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-          chrome.storage.local.set({ m_hubNotes: dataMap.hubNotes, hubNotes: dataMap.hubNotes, m_hubNotesTs: _lastSync.hubNotes || Date.now() });
-        }
-        const notesArea = document.getElementById('notesInput');
-        // Never replace text the user is typing right now
-        if (notesArea && document.activeElement !== notesArea && notesArea.value !== dataMap.hubNotes) {
-          notesArea.value = dataMap.hubNotes;
-          updateNotesStats(dataMap.hubNotes);
-        }
-      }
+      // 2b. Notes are device-local: old cloud copies are ignored.
 
       // 3. Countdowns: merged too
       await Promise.all(['customWidgets', 'cd'].filter(function (k) { return dataMap[k] !== undefined; }).map(function (k) {
@@ -4362,6 +4349,29 @@
       });
     }
 
+    const authForceSyncBtn = document.getElementById('authForceSyncBtn');
+    if (authForceSyncBtn) {
+      authForceSyncBtn.addEventListener('click', function () {
+        const statusEl = document.getElementById('authSyncStatusText');
+        const oldHtml = authForceSyncBtn.innerHTML;
+        authForceSyncBtn.disabled = true;
+        authForceSyncBtn.textContent = '⏳ Pushing everything...';
+        if (statusEl) statusEl.textContent = 'Pushing pomodoro, timers and blocks to the cloud...';
+        chrome.runtime.sendMessage({ type: 'M2028_FORCE_SYNC_ALL' }, function (r) {
+          if (chrome.runtime.lastError) {
+            if (statusEl) statusEl.textContent = 'Push failed: ' + chrome.runtime.lastError.message;
+          } else if (r && r.ok) {
+            if (statusEl) statusEl.textContent = 'Pushed to cloud: ' + (r.pushed || []).join(', ') + '. Open website tabs will refresh.';
+            pullCloudData(true);
+          } else if (statusEl) {
+            statusEl.textContent = 'Push failed: ' + ((r && r.err) || 'unknown');
+          }
+          authForceSyncBtn.disabled = false;
+          authForceSyncBtn.innerHTML = oldHtml;
+        });
+      });
+    }
+
     const authOpenAppBtn = document.getElementById('authOpenAppBtn');
     if (authOpenAppBtn) authOpenAppBtn.addEventListener('click', openFullApp);
 
@@ -4603,7 +4613,7 @@
     setInterval(function () {
       adoptWebAppData();
       adoptWallpaperFromWebTab();
-      if (_authSession) pullCloudData(true, ['habs', 'hd', 'hubNotes', 'pomSubjects', 'pomSessions', 'pd', 'pomSoundStyle', 'pomLive']);
+      if (_authSession) pullCloudData(true, ['habs', 'hd', 'pomSubjects', 'pomSessions', 'pd', 'pomSoundStyle', 'pomLive']);
     }, 5000);
     initPomo();
     setInterval(function () {

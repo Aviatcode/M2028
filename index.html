@@ -16083,451 +16083,585 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
   };
 })();
 </script>
-<script id="m2028-tab-swipe">
-/* Left/right tab swipe for touch screens. One finger on normal tabs; on the Draw
-   canvas a single finger swipes between tabs until you tap the canvas once, which
-   turns finger drawing on for that visit. Two fingers and edge swipes always change
-   tabs, so drawing never traps the swipe. */
+<style id="m2028-swipe-css">
+/* M2028 swipe surface. Only the active page view is ever transformed, never body/html, so a wallpaper
+   (which is a fixed body::before layer) cannot move with the page swipe. The extra compositor hints
+   keep that fixed layer steady while the page view slides. */
+html,body{overscroll-behavior-x:none}
+html{overflow-x:hidden}
+@supports (overflow:clip){html{overflow-x:clip}}
+html body:not(.x)::before,html.haswp body::before,html.haswp body::after{
+  -webkit-backface-visibility:hidden;backface-visibility:hidden;
+  transform:translate3d(0,0,0);-webkit-transform:translate3d(0,0,0);
+  will-change:transform
+}
+html.m2028-swiping,html.m2028-swiping body{overflow-x:hidden!important;overscroll-behavior:none!important}
+html.m2028-swiping body{-webkit-user-select:none;user-select:none}
+html.m2028-swiping .vw.on{will-change:transform;animation:none!important}
+</style>
+<script id="m2028-tabswipe">
+/* ============================================================================
+   M2028 tab swipe engine 3.0
+   ----------------------------------------------------------------------------
+   Touch screen:
+     • Two fingers, anywhere in the active app  -> always changes exactly one tab.
+       Pointer/target/cursor checks never decide this. Works on Draw, over sheets,
+       widgets, popups, edit mode, the wallpaper page and the install card.
+     • One finger, normal pages                  -> follows the page and changes tab.
+     • One finger, Draw page                     -> draws after the first tap; a
+       two-finger swipe (or an edge swipe while drawing is on) always changes tab.
+   Trackpad:
+     • A horizontal two-finger swipe changes one tab at a time, again regardless
+       of what is under the cursor.
+   Visuals:
+     • Only .vw.on is translated. body/html/wallpaper never move.
+     • One gesture = at most one tab. Inertia/coasting is swallowed until quiet.
+   ========================================================================== */
 (function(){
-  'use strict';
-  var D=document,W=window;
-  var EDGE=24,THRESH=48,FAST=30,FAST_MS=280,CLICK_BLOCK=420,WHEEL_THRESH=20,WHEEL_GAP=350,WHEEL_RESET=180;
-  var pts={},track=null,multi=null,tmulti=null,clickBlock=null,touchLock=false,wheelTotal=0,wheelSumX=0,wheelSumY=0,wheelDir=0,wheelLast=0,wheelQuietAt=0,multiSwitchedAt=0,drawArmed=false,gestureSwitched=false;
-  function viewEl(id){return D.getElementById('v-'+id);}
-  function currentTab(){
-    var v=D.querySelector('.vw.on');
-    return v&&v.id?v.id.slice(2):'dash';
+'use strict';
+var D=document,W=window,root=D.documentElement;
+var VERSION='3.0.0';
+if(W.M2028TabSwipe&&W.M2028TabSwipe.__engine===VERSION)return;
+
+var EDGE_SYSTEM=18;              /* keep the OS back-swipe edge free on normal pages */
+var EDGE_DRAW_MIN=18,EDGE_DRAW_MAX=48; /* one-finger edge swipe while Draw is drawing */
+var TWO_THRESHOLD=56,ONE_THRESHOLD=58;
+var WHEEL_THRESHOLD=30,WHEEL_QUIET=250,WHEEL_END=140;
+var CLICK_BLOCK_MS=520;
+
+var DEBUG=false;
+try{DEBUG=localStorage.getItem('m2028_swipe_debug')==='1'}catch(e){}
+function debug(msg){if(!DEBUG)return;try{console.log('[M2028 swipe] '+msg)}catch(e){}}
+function now(){return (W.performance&&W.performance.now)?W.performance.now():Date.now()}
+function reduced(){try{return !!(W.matchMedia&&W.matchMedia('(prefers-reduced-motion: reduce)').matches)}catch(e){return false}}
+function width(){return Math.max(320,W.innerWidth||320)}
+function viewEl(id){return D.getElementById('v-'+id)}
+function currentView(){return D.querySelector('.vw.on')}
+function currentId(){var v=currentView();return v&&v.id?v.id.slice(2):'dash'}
+function isDrawOpen(){var v=viewEl('draw');return !!(v&&v.classList.contains('on'))}
+function drawState(){try{return W.M2028Draw&&W.M2028Draw.state||null}catch(e){return null}}
+function drawPresent(){var s=drawState();return !!(s&&s.present)}
+function cancelDraw(){try{if(W.M2028Draw&&typeof W.M2028Draw.cancel==='function')W.M2028Draw.cancel()}catch(e){}}
+function vibrate(){try{if(navigator.vibrate)navigator.vibrate(6)}catch(e){}}
+
+function appActive(){
+  if(D.hidden)return false;
+  var a=D.getElementById('appShell');
+  if(!a)return false;
+  var cs=W.getComputedStyle(a);
+  return cs.display!=='none'&&cs.visibility!=='hidden'&&cs.opacity!=='0';
+}
+
+function allViewIds(){
+  var out=[],vs=D.querySelectorAll('.vw'),i,id;
+  for(i=0;i<vs.length;i++){
+    id=vs[i].id?vs[i].id.slice(2):'';
+    if(id&&id!=='login'&&viewEl(id))out.push(id);
   }
-  function appVisible(){
-    var a=D.getElementById('appShell');
-    if(!a)return true;
-    var cs=W.getComputedStyle(a);
-    return cs.display!=='none'&&cs.visibility!=='hidden';
+  return out;
+}
+
+/* The visible tab order (the same order the user swiped the nav into). Hidden tabs are skipped,
+   but Draw is just another visible tab and is always included when it is shown. */
+function visibleIds(){
+  var out=[],seen={},i,id,list=[],hidden={};
+  try{if(typeof getNavHidden==='function')hidden=getNavHidden()||{}}catch(e){}
+  try{if(typeof orderedNavTabs==='function')list=orderedNavTabs()||[]}catch(e){}
+  for(i=0;i<list.length;i++){
+    id=list[i]&&list[i].id;
+    if(!id||seen[id]||hidden[id]||!viewEl(id))continue;
+    if(id==='block'&&typeof isLaptopVersion==='function'&&!isLaptopVersion())continue;
+    seen[id]=1;out.push(id);
   }
-  function drawOpen(){var v=viewEl('draw');return !!(v&&v.classList.contains('on'));}
-  function drawState(){try{return W.M2028Draw&&W.M2028Draw.state||null}catch(e){return null}}
-  function drawPresent(){var st=drawState();return !!(st&&st.present)}
-  function cancelDraw(){try{if(W.M2028Draw&&typeof W.M2028Draw.cancel==='function')W.M2028Draw.cancel()}catch(e){}}
-  function drawToast(msg){
-    var r=D.getElementById('dr-root');if(!r)return;
-    var old=r.querySelector('.dr-swipe-toast');if(old)old.remove();
-    var t=D.createElement('div');t.className='dr-toast dr-swipe-toast';t.style.zIndex='30';t.textContent=msg;r.appendChild(t);
-    setTimeout(function(){if(t.parentNode)t.parentNode.removeChild(t)},3600);
+  if(out.length)return out;
+  var all=allViewIds();
+  for(i=0;i<all.length;i++)if(!seen[all[i]]){seen[all[i]]=1;out.push(all[i])}
+  return out;
+}
+
+function targetId(dir){
+  var ids=visibleIds(),cur=currentId(),i=ids.indexOf(cur);
+  if(i>=0){
+    var j=i+dir;
+    return j>=0&&j<ids.length?ids[j]:null;
   }
-  function drawCanArm(el){
-    if(!el||el.nodeType!==1||!el.closest)return false;
-    if(el.closest('button,a,input,textarea,select,[contenteditable="true"],[contenteditable=""],.dr-top,.dr-props,.dr-side,.dr-bl,.dr-br,.dr-pbar,.dr-drop,[data-tab-swipe="off"]'))return false;
-    return !!el.closest('#dr-stage');
+  var all=allViewIds(),k=all.indexOf(cur);
+  if(k<0)return dir>0?(ids[0]||null):(ids[ids.length-1]||null);
+  for(var n=k+dir;n>=0&&n<all.length;n+=dir){
+    if(ids.indexOf(all[n])>=0)return all[n];
   }
-  function drawAnnounce(){
-    setTimeout(function(){if(drawOpen()&&!drawArmed&&!drawPresent())drawToast('Tap once to enable drawing \u00b7 swipe to change tabs')},500);
-  }
-  function sideDockEdge(e){
-    var p=D.documentElement.getAttribute('data-navpos');
-    if(p!=='left'&&p!=='right')return false;
-    return p==='left'?e.clientX<=EDGE:e.clientX>=W.innerWidth-EDGE;
-  }
-  function uiShown(el){
-    if(!el||el.nodeType!==1||!el.getClientRects)return false;
-    var r=el.getClientRects();
-    if(!r||!r.length)return false;
-    return W.getComputedStyle(el).visibility!=='hidden';
-  }
-  var DEBUG=false;try{DEBUG=localStorage.getItem('m2028_swipe_debug')==='1'}catch(e){}
-  function why(r){if(DEBUG){try{console.log('[tab-swipe] ignored: '+r)}catch(e){}}return r}
-  function uiWhy(forWheel){
-    if(uiShown(D.getElementById('m2028Tour')))return 'guided tour is open';
-    if(uiShown(D.getElementById('m2028AppOv')))return 'install popup is open';
-    if(uiShown(D.getElementById('xdlOv')))return 'extension popup is open';
-    var inst=D.getElementById('m2028Inst');
-    if(inst&&inst.classList.contains('on')&&uiShown(inst))return 'install panel is open';
-    var ovs=D.querySelectorAll('.ov.op,.ov.on'),i;
-    for(i=0;i<ovs.length;i++)if(uiShown(ovs[i]))return 'a popup is open (#'+(ovs[i].id||ovs[i].className)+')';
-    if(!forWheel&&D.body&&D.body.classList.contains('onwall'))return 'wallpaper tab (touch)';
-    if(D.documentElement.classList.contains('m2028-side-open'))return 'side tab panel is open';
-    if(D.body&&/\b(fl-edit|cv-edit|jn-edit)\b/.test(D.body.className))return 'layout edit mode is on';
-    var dw=D.getElementById('dashWidgets');
-    if(dw&&dw.classList.contains('reorder-on'))return 'widget reorder mode is on';
-    return '';
-  }
-  function uiBlocked(forWheel){return !!uiWhy(forWheel)}
-  // A text field only claims the gesture while it is the one being edited.
-  function editingHere(el){
-    var t=el.closest&&el.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""],#dr-ta'),f=D.activeElement;
-    return !!(t&&f&&(f===t||t.contains(f)));
-  }
-  // Touchpad two-finger swipe: works from anywhere. It only yields when something under the pointer can still
-  // use that sideways scroll itself (a strip that is not yet at its end in that direction, a field being edited).
-  function wheelWhy(el,dx){
-    if(!el||el.nodeType!==1)return 'no element under the pointer';
-    var u=uiWhy(true);if(u)return u;
-    if(el.closest&&el.closest('.m2028-sheet,.dragHandle,.resizeHandle,[data-tab-swipe="off"]'))return 'pointer is over a handle, sheet or opted-out area';
-    if(editingHere(el))return 'a text field is being edited';
-    if(inScrollerX(el,dx))return 'a sideways scroll area under the pointer can still scroll';
-    return '';
-  }
-  function allViews(){
-    var out=[],vs=D.querySelectorAll('.vw'),i,id;
-    for(i=0;i<vs.length;i++){id=vs[i].id.slice(2);if(id&&id!=='login')out.push(id)}
-    return out;
-  }
-  function tabIds(){
-    try{
-      var hidden=(typeof getNavHidden==='function')?getNavHidden():null;
-      var list=(typeof orderedNavTabs==='function')?orderedNavTabs():null;
-      if(list&&list.length){
-        var out=[],i,id;
-        for(i=0;i<list.length;i++){
-          id=list[i]&&list[i].id;
-          if(!id||!viewEl(id))continue;
-          if(hidden&&hidden[id])continue;
-          if(id==='block'&&typeof isLaptopVersion==='function'&&!isLaptopVersion())continue;
-          out.push(id);
-        }
-        if(out.length)return out;
-      }
-    }catch(e){}
-    return allViews();
-  }
-  function targetTab(dx){
-    var ids=tabIds(),cur=currentTab(),i=ids.indexOf(cur);
-    if(i<0){ids=allViews();i=ids.indexOf(cur)}
-    var j=i+(dx<0?1:-1);
-    if(i<0||j<0||j>=ids.length||ids[j]===cur)return null;
-    return ids[j];
-  }
-  function slideIn(id,dx){
-    try{
-      if(W.matchMedia&&W.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-      var el=viewEl(id);if(!el||!el.animate)return;
-      var from=dx<0?28:-28;
-      /* Draw only fades: a transform would shrink its fixed full-screen canvas while it runs */
-      el.animate(id==='draw'?[{opacity:0},{opacity:1}]:[{opacity:0,transform:'translateX('+from+'px)'},{opacity:1,transform:'none'}],
-        {duration:id==='draw'?150:230,easing:'cubic-bezier(.22,1,.36,1)'});
-    }catch(e){}
-  }
-  // One swipe = at most one tab. The pointer-event detector and the touch-event detector can both see the
-  // same two-finger gesture; without this flag a slow swipe switched two or three tabs.
-  function switchTab(dx,touch){
-    if(touch&&gestureSwitched)return false;
-    var id=targetTab(dx);
-    if(!id||typeof W.showV!=='function')return false;
-    try{W.showV(id);slideIn(id,dx);if(touch)gestureSwitched=true;return true}catch(e){return false}
-  }
-  function inScrollerX(el,dir,touch){
-    for(var n=el;n&&n.nodeType===1&&n!==D.body;n=n.parentElement){
-      var cs=W.getComputedStyle(n),ox=cs.overflowX;
-      if((ox==='auto'||ox==='scroll'||ox==='overlay')&&n.scrollWidth>n.clientWidth+16){
-        if(n.clientWidth>=W.innerWidth*0.85&&n.clientHeight>=W.innerHeight*0.5)continue;   /* a page-sized pane, not a strip: never steals the swipe */
-        if(touch){var ta=cs.touchAction||'';if(ta==='none'||ta==='pan-y'||ta==='pinch-zoom'||ta==='pan-y pinch-zoom')continue;}   /* a finger cannot scroll it sideways anyway */
-        if(!dir)return true;
-        var max=n.scrollWidth-n.clientWidth;
-        if(dir>0?n.scrollLeft<max-1:n.scrollLeft>1)return true;   /* it can still scroll that way: let it */
-      }
+  return dir>0?(ids[0]||null):(ids[ids.length-1]||null);
+}
+
+function sideDockEdge(x){
+  var p=root.getAttribute('data-navpos');
+  if(p!=='left'&&p!=='right')return false;
+  return p==='left'?x<=24:x>=W.innerWidth-24;
+}
+
+function inHorizontalScroller(el,dir){
+  for(var n=el;n&&n.nodeType===1&&n!==D.body;n=n.parentElement){
+    var cs=W.getComputedStyle(n),ox=cs.overflowX;
+    if((ox==='auto'||ox==='scroll'||ox==='overlay')&&n.scrollWidth>n.clientWidth+8){
+      if(n.clientWidth>=W.innerWidth*0.85&&n.clientHeight>=W.innerHeight*0.5)continue;
+      if(dir===0)return true;
+      var max=n.scrollWidth-n.clientWidth;
+      if(dir<0?n.scrollLeft<max-1:n.scrollLeft>1)return true;
     }
-    return false;
   }
-  function blockedTarget(el,skipScroller){
-    if(!el||el.nodeType!==1)return true;
-    if(uiBlocked())return true;
-    if(el.closest&&el.closest('.m2028-sheet,.dragHandle,.resizeHandle,.jn-pin,[data-tab-swipe="off"],input[type="range"]'))return true;
-    if(editingHere(el))return true;
-    if(el.closest){
-      var ov=el.closest('.ov');
-      if(ov&&W.getComputedStyle(ov).display!=='none'&&ov.getClientRects().length)return true;
+  return false;
+}
+
+function typingHere(el){
+  var t=el&&el.closest?el.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""],audio,video'):null;
+  var f=D.activeElement;
+  return !!(t&&f&&(f===t||t.contains(f)));
+}
+
+function drawArmCandidate(el,x){
+  if(!isDrawOpen()||drawArmed||drawPresent())return false;
+  if(!el||!el.closest||!el.closest('#dr-stage'))return false;
+  if(el.closest('button,a,input,textarea,select,[contenteditable="true"],[contenteditable=""],.dr-top,.dr-props,.dr-side,.dr-bl,.dr-br,.dr-pbar,.dr-drop,[data-tab-swipe="off"]'))return false;
+  var p=root.getAttribute('data-navpos');
+  if((p==='left'&&x<=24)||(p==='right'&&x>=W.innerWidth-24))return false;
+  return true;
+}
+
+/* A finger swipe may start anywhere except where a sideways gesture belongs to a control
+   (text selection, a range thumb, a sideways scroller) or where the OS owns the edge. */
+function oneFingerBlocked(el,dx,sx){
+  if(!el||el.nodeType!==1)return true;
+  if(typingHere(el))return true;
+  if(el.closest&&el.closest('input[type="range"],[data-tab-swipe="off"]'))return true;
+  if(sideDockEdge(sx))return true;
+  if(inHorizontalScroller(el,dx))return true;
+  if(isDrawOpen()){
+    if(drawPresent())return true;
+    var inStage=!!(el.closest&&el.closest('#dr-stage'));
+    if(inStage){
+      if(!drawArmed)return false;                       /* not drawing yet: swipe between tabs */
+      var left=sx>=EDGE_DRAW_MIN&&sx<=EDGE_DRAW_MAX;
+      var right=sx>=W.innerWidth-EDGE_DRAW_MAX&&sx<=W.innerWidth-EDGE_DRAW_MIN;
+      return !(left||right);                            /* while drawing: only the edge swipes */
     }
-    return skipScroller?false:inScrollerX(el,0,true);
+    if(el.closest&&el.closest('.dr-top,.dr-props,.dr-side,.dr-bl,.dr-br,.dr-pbar,.dr-drop'))return true;
   }
-  function multiAllowed(el){
-    if(!el||el.nodeType!==1)return false;
-    if(uiBlocked())return false;
-    if(el.closest&&el.closest('.m2028-sheet,.dragHandle,.resizeHandle,.jn-pin,[data-tab-swipe="off"]'))return false;
-    if(editingHere(el))return false;
-    if(el.closest){
-      var ov=el.closest('.ov');
-      if(ov&&W.getComputedStyle(ov).display!=='none'&&ov.getClientRects().length)return false;
-    }
+  return false;
+}
+
+/* ------------------------------------------------------------------ */
+/* visual: follow the finger on .vw.on only - never body or html       */
+/* ------------------------------------------------------------------ */
+var S={el:null,x:0,tx:0,raf:0,busyUntil:0,anim:null};
+function busy(){return now()<S.busyUntil}
+function cancelAnim(){if(S.anim){try{S.anim.cancel()}catch(e){}S.anim=null}}
+function resetEl(el){
+  if(!el)return;
+  el.style.transition='';
+  el.style.transform='';
+  el.style.willChange='';
+  try{el.style.removeProperty('transform')}catch(e){}
+}
+function finishClass(){root.classList.remove('m2028-swiping')}
+function clearVisual(){
+  if(S.raf){cancelAnimationFrame(S.raf);S.raf=0}
+  cancelAnim();
+  if(S.el)resetEl(S.el);
+  S.el=null;S.x=0;S.tx=0;
+  finishClass();
+}
+function paint(){
+  S.raf=0;
+  if(!S.el)return;
+  var d=S.tx-S.x;
+  if(Math.abs(d)<0.4)S.x=S.tx;
+  else S.x+=d*0.5;
+  S.el.style.transform=S.x?'translate3d('+S.x.toFixed(2)+'px,0,0)':'';
+  if(S.x!==S.tx)S.raf=requestAnimationFrame(paint);
+}
+function beginVisual(){
+  var el=currentView();
+  if(!el)return;
+  if(isDrawOpen())cancelDraw();          /* a sideways tab gesture owns this touch, not the canvas */
+  try{if(el.getAnimations)el.getAnimations().forEach(function(a){if(!(W.CSSAnimation&&a instanceof W.CSSAnimation))a.cancel()})}catch(e){}
+  if(S.el&&S.el!==el)resetEl(S.el);
+  cancelAnim();
+  S.el=el;S.x=0;S.tx=0;
+  el.style.transition='none';
+  el.style.willChange='transform';
+  root.classList.add('m2028-swiping');
+}
+function dragVisual(px){
+  if(!S.el)beginVisual();
+  if(!S.el)return;
+  var dir=px<0?1:-1;
+  var has=!!targetId(dir);
+  var lim=has?width()*0.62:width()*0.12;
+  S.tx=Math.max(-lim,Math.min(lim,px));
+  if(!S.raf)S.raf=requestAnimationFrame(paint);
+}
+function springBack(){
+  var el=S.el;
+  if(!el){clearVisual();return}
+  if(S.raf){cancelAnimationFrame(S.raf);S.raf=0}
+  var from=S.x||S.tx;
+  cancelAnim();
+  resetEl(el);
+  S.el=null;S.x=0;S.tx=0;
+  if(Math.abs(from)<1||reduced()||!el.animate){finishClass();S.busyUntil=now()+180;return}
+  S.busyUntil=now()+270;
+  S.anim=el.animate(
+    [{transform:'translate3d('+from+'px,0,0)'},{transform:'translate3d(0,0,0)'}],
+    {duration:240,easing:'cubic-bezier(.22,.8,.3,1)'}
+  );
+  S.anim.onfinish=function(){
+    if(S.anim===this)S.anim=null;
+    el.style.willChange='';finishClass();
+  };
+  S.anim.oncancel=function(){if(S.anim===this)S.anim=null};
+}
+
+function blockClickAt(x,y,sx,sy){
+  var until=now()+CLICK_BLOCK_MS;
+  var fn=function(ev){
+    if(now()>until){D.removeEventListener('click',fn,true);return}
+    var ex=ev.clientX||0,ey=ev.clientY||0;
+    var nearEnd=Math.abs(ex-x)<=80&&Math.abs(ey-y)<=80;
+    var nearStart=sx!=null&&Math.abs(ex-sx)<=80&&Math.abs(ey-sy)<=80;
+    if(!nearEnd&&!nearStart)return;
+    try{ev.preventDefault();ev.stopPropagation()}catch(e){}
+    D.removeEventListener('click',fn,true);
+  };
+  D.addEventListener('click',fn,true);
+  setTimeout(function(){try{D.removeEventListener('click',fn,true)}catch(e){}},CLICK_BLOCK_MS+80);
+}
+
+function dismissKeyboard(){
+  try{
+    var a=D.activeElement;
+    if(a&&a.blur&&a.closest&&a.closest('input,textarea,[contenteditable="true"],[contenteditable=""]'))a.blur();
+  }catch(e){}
+}
+
+function switchTo(id){
+  var old=S.el;
+  clearVisual();
+  dismissKeyboard();
+  S.busyUntil=now()+430;
+  try{if(typeof W.showV==='function')W.showV(id)}catch(e){debug('showV failed: '+e)}
+  try{W.scrollTo({top:0,left:0,behavior:'auto'})}catch(e){try{W.scrollTo(0,0)}catch(_){}}
+}
+
+function commit(dir){
+  var nb=targetId(dir),el=S.el||currentView();
+  if(!nb||!el){springBack();return false}
+  if(isDrawOpen()&&nb!=='draw')cancelDraw();
+  var w=width(),from=S.x||S.tx||(dir>0?-w*.12:w*.12);
+  var out=-dir*Math.min(w*.32,260);
+  if(S.raf){cancelAnimationFrame(S.raf);S.raf=0}
+  cancelAnim();
+  S.x=0;S.tx=0;
+  S.busyUntil=now()+460;
+  root.classList.add('m2028-swiping');
+  if(reduced()||!el.animate){
+    resetEl(el);S.el=null;switchTo(nb);
     return true;
   }
-  function blockClickAt(x,y,sx,sy){
-    if(clickBlock){D.removeEventListener('click',clickBlock,true);clickBlock=null}
-    var until=Date.now()+CLICK_BLOCK;
-    clickBlock=function(ev){
-      if(Date.now()>until){D.removeEventListener('click',clickBlock,true);clickBlock=null;return}
-      var ex=ev.clientX||0,ey=ev.clientY||0;
-      var nearEnd=Math.abs(ex-x)<=72&&Math.abs(ey-y)<=72;
-      var nearStart=sx!=null&&Math.abs(ex-sx)<=72&&Math.abs(ey-sy)<=72;
-      if(!nearEnd&&!nearStart)return;
-      try{ev.preventDefault();ev.stopPropagation()}catch(e){}
-      D.removeEventListener('click',clickBlock,true);clickBlock=null;
-    };
-    D.addEventListener('click',clickBlock,true);
-  }
-  function beginSingle(e,drawMode){
-    return {id:e.pointerId,sx:e.clientX,sy:e.clientY,t:Date.now(),draw:!!drawMode,horiz:false,fired:false,cancelled:false,el:e.target};
-  }
-  function onDown(e){
-    if(e.pointerType!=='touch')return;
-    if(!appVisible()||uiShown(D.getElementById('m2028Tour')))return;
-    var draw=drawOpen(),id=e.pointerId,ok=!blockedTarget(e.target,true);
-    pts[id]={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,ok:ok};
-    var ids=Object.keys(pts),n=ids.length;
-    if(n===1){
-      track=null;multi=null;
-      gestureSwitched=false;
-      if(!ok)return;
-      if(draw){
-        var st=drawState();
-        if(st&&(st.present||(st.A&&st.A.type==='text')))return;
-        if(!drawArmed){
-          if(drawCanArm(e.target)){
-            track=beginSingle(e,true);track.armDraw=true;
-            try{e.stopPropagation()}catch(_){}
-          }
-          return;
-        }
-        if(e.clientX<=36||e.clientX>=W.innerWidth-36)track=beginSingle(e,true);
-        return;
-      }
-      if(sideDockEdge(e))return;
-      track=beginSingle(e,false);
-      return;
-    }
-    if(track){track.cancelled=true;track=null}
-    multi=null;
-    if(draw&&!drawArmed&&!drawPresent()&&drawCanArm(e.target)){try{e.stopPropagation()}catch(_){}}
-    if(n===2&&pts[ids[0]].ok&&pts[ids[1]].ok){
-      if(draw){
-        var st2=drawState();
-        if(st2&&st2.present)return;
-      }
-      var a=pts[ids[0]],b=pts[ids[1]];
-      multi={a:ids[0],b:ids[1],ax:a.sx,ay:a.sy,bx:b.sx,by:b.sy,d0:Math.hypot(a.sx-b.sx,a.sy-b.sy)||1,t:Date.now(),fired:false,bad:false};
-    }
-  }
-  function checkMulti(e){
-    if(!multi||multi.fired||multi.bad)return;
-    var a=pts[multi.a],b=pts[multi.b];
-    if(!a||!b||Object.keys(pts).length!==2){multi.bad=true;return}
-    var dx=((a.x-multi.ax)+(b.x-multi.bx))/2;
-    var dy=((a.y-multi.ay)+(b.y-multi.by))/2;
-    var dist=Math.hypot(a.x-b.x,a.y-b.y);
-    var ratio=Math.abs(dist-multi.d0)/multi.d0;
-    var dt=Date.now()-multi.t;
-    var dr=drawOpen();
-    if(ratio>(dr?0.3:0.17)||(Math.abs(dy)>(dr?20:12)&&Math.abs(dy)>Math.abs(dx)*1.05)){multi.bad=true;return}
-    if(Math.abs(dx)>=(dr?48:64)&&Math.abs(dx)>Math.abs(dy)*(dr?1.4:1.6)&&(dt<700||Math.abs(dx)>=140)){
-      multi.fired=true;
-      if(Date.now()-multiSwitchedAt<300)return;
-      if(targetTab(dx))cancelDraw();
-      try{e.stopPropagation()}catch(_){}
-      if(switchTab(dx,true)){multiSwitchedAt=Date.now();blockClickAt((a.x+b.x)/2,(a.y+b.y)/2,(a.sx+b.sx)/2,(a.sy+b.sy)/2)}
-    }
-  }
-  function onMove(e){
-    if(e.pointerType!=='touch')return;
-    var p=pts[e.pointerId];if(!p)return;
-    p.x=e.clientX;p.y=e.clientY;
-    if(multi){checkMulti(e);return}
-    var tr=track;if(!tr||tr.id!==e.pointerId||tr.cancelled)return;
-    if(tr.armDraw){try{e.stopPropagation()}catch(_){}}
-    var dx=e.clientX-tr.sx,dy=e.clientY-tr.sy,adx=Math.abs(dx),ady=Math.abs(dy);
-    if(!tr.horiz){
-      if(adx<10&&ady<10)return;
-      if(ady>=18&&ady>adx*1.25){tr.cancelled=true;return}
-      if(adx<10||adx<=ady*1.2)return;
-      tr.horiz=true;
-      if(!tr.draw&&inScrollerX(tr.el,dx<0?1:-1,true)){tr.cancelled=true;return}
-    }
-    if(adx>=THRESH&&adx>ady*1.15&&!tr.fired){
-      tr.fired=true;
-      if(tr.draw&&targetTab(dx)){cancelDraw();try{e.stopPropagation()}catch(_){}}
-    }
-  }
-  function onUp(e){
-    if(e.pointerType!=='touch')return;
-    var p=pts[e.pointerId];if(!p)return;
-    var tr=track;
-    delete pts[e.pointerId];
-    if(tr&&tr.id===e.pointerId){
-      if(tr.armDraw){try{e.stopPropagation()}catch(_){}}
-      var dx=e.clientX-tr.sx,dy=e.clientY-tr.sy,adx=Math.abs(dx),ady=Math.abs(dy),dt=Date.now()-tr.t;
-      if(tr.armDraw&&!tr.cancelled&&adx<12&&ady<12&&dt<800){
-        drawArmed=true;
-        var st=drawState();if(st&&st.penSeen&&!st.fingerDraw)st.fingerDraw=true;
-        drawToast('Drawing enabled \u2014 one finger draws. Swipe from the edge or use two fingers to change tabs.');
-        blockClickAt(e.clientX,e.clientY,tr.sx,tr.sy);
-        track=null;
-        if(Object.keys(pts).length<2)multi=null;
-        return;
-      }
-      var horiz=tr.horiz||(adx>=10&&adx>ady*1.2);
-      var fired=horiz&&adx>ady*1.15&&(adx>=THRESH||(adx>=FAST&&dt<=FAST_MS));
-      /* One-finger swipes on normal tabs belong to the newer tabswipe script (it also animates the page),
-         so this older detector only changes tabs while the Draw canvas is open. */
-      if(fired&&!tr.cancelled&&tr.draw){
-        if(targetTab(dx))cancelDraw();
-        if(switchTab(dx,true))blockClickAt(e.clientX,e.clientY,tr.sx,tr.sy);
-      }
-      track=null;
-    }
-    if(Object.keys(pts).length<2)multi=null;
-    if(!Object.keys(pts).length)gestureSwitched=false;
-  }
-  function onCancel(e){
-    if(e.pointerType!=='touch')return;
-    delete pts[e.pointerId];
-    if(track&&track.id===e.pointerId)track=null;
-    if(Object.keys(pts).length<2)multi=null;
-    if(!Object.keys(pts).length)gestureSwitched=false;
-  }
-  /* Touchpad swipe = one small state machine per gesture, so scrolling stays cheap and smooth:
-     0 reading the first few pixels  1 ignored (vertical scroll or blocked)  2 following a sideways swipe  3 switched, swallowing the inertia tail.
-     The page checks (popups, scrollers, fields) run ONCE per gesture, and never for plain vertical scrolling. */
-  var G={phase:0,sx:0,sy:0,total:0,last:0,prevMag:0,rise:0,sign:0,onDraw:false};
-  var GAP_NEW=140,WHEEL_MIN=10,WHEEL_GO=30;
-  function resetG(){G.phase=0;G.sx=0;G.sy=0;G.total=0;G.prevMag=0;G.rise=0;G.sign=0;G.onDraw=false}
-  function overDrawStage(t){return !!(t&&t.closest&&t.closest('#dr-stage,#dr-ta'))}
-  function onWheel(e){
-    if(e.ctrlKey||e.metaKey)return;                              /* pinch zoom */
-    var dx=e.deltaX,dy=e.deltaY;
-    if(e.deltaMode===1){dx*=32;dy*=32}else if(e.deltaMode===2){dx*=W.innerWidth;dy*=W.innerHeight}
-    if(e.shiftKey&&!dx&&!drawOpen()){dx=dy;dy=0}                 /* mouse: Shift+wheel = sideways (Draw keeps it for panning) */
-    if(!dx&&!dy)return;
-    var now=(W.performance&&W.performance.now)?W.performance.now():Date.now();
-    var gap=now-G.last;G.last=now;
-    var mag=Math.abs(dx)+Math.abs(dy);
-    if(gap>GAP_NEW)resetG();
-    else if(G.phase===1||G.phase===3){
-      /* a new swipe can start while the old one is still coasting: spot it by growing deltas or a reversal */
-      G.rise=mag>G.prevMag+0.5?G.rise+1:0;
-      var flip=G.phase===3&&G.sign&&Math.abs(dx)>=6&&((dx>0)!==(G.sign>0));
-      var axis=G.phase===1&&Math.abs(dx)>=10&&Math.abs(dx)>Math.abs(dy)*2.5;
-      if(flip||axis||(G.rise>=3&&mag>=14))resetG();
-    }
-    G.prevMag=mag;
-    if(G.phase===1)return;                                       /* vertical scroll / blocked: no work at all */
-    if(G.phase===3){                                             /* coasting after a switch: keep it off the canvas */
-      if(drawOpen()&&overDrawStage(e.target)){try{e.stopPropagation()}catch(_){}if(e.cancelable)e.preventDefault()}
-      return;
-    }
-    if(G.phase===0){
-      G.sx+=dx;G.sy+=dy;
-      var ax=Math.abs(G.sx),ay=Math.abs(G.sy);
-      if(ay>=24&&ay>ax*1.1){G.phase=1;return}                    /* it is a vertical scroll */
-      if(ax<WHEEL_MIN||ax<ay*1.4)return;                         /* not clearly sideways yet */
-      /* clearly sideways: decide ONCE whether this swipe may change tabs */
-      if(!appVisible()){G.phase=1;why('app is not visible');return}
-      var tg=e.target;
-      if(drawOpen()){
-        if(drawPresent()){G.phase=1;why('Draw presentation mode');return}
-        if(e.shiftKey){G.phase=1;why('Shift+scroll pans Draw');return}
-        G.onDraw=overDrawStage(tg);
-      }
-      var r=wheelWhy(tg,G.sx);
-      if(r){G.phase=1;why(r);return}
-      G.phase=2;G.total=G.sx;G.sign=G.sx>0?1:-1;
-    }else{G.total+=dx}
-    /* phase 2: follow the swipe */
-    if(e.cancelable)e.preventDefault();
-    if(G.onDraw){try{e.stopPropagation()}catch(_){}}              /* the drawing must not pan while the swipe is read */
-    if(Math.abs(G.total)<WHEEL_GO)return;
-    var dir=G.total>0?-1:1;
-    G.phase=3;G.rise=0;
-    if(targetTab(dir)){if(G.onDraw)cancelDraw();switchTab(dir)}
-  }
-  function findTouch(list,id){
-    for(var i=0;i<list.length;i++)if(list[i].identifier===id)return list[i];
-    return null;
-  }
-  function onTouchStart(e){
-    if(e.touches.length===2){
-      if(track){track.cancelled=true;track=null}
-      tmulti=null;
-      if(!appVisible()||uiShown(D.getElementById('m2028Tour')))return;
-      var a=e.touches[0],b=e.touches[1];
-      if(!multiAllowed(a.target)||!multiAllowed(b.target))return;
-      if(drawOpen()){
-        var st=drawState();
-        if(st&&st.present)return;
-      }
-      tmulti={a:a.identifier,b:b.identifier,x0:(a.clientX+b.clientX)/2,y0:(a.clientY+b.clientY)/2,lastX:(a.clientX+b.clientX)/2,lastY:(a.clientY+b.clientY)/2,d0:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1,horiz:false,fired:false,bad:false};
-      gestureSwitched=false;
-      touchLock=true;
-    }else if(e.touches.length>2&&tmulti)tmulti.bad=true;
-  }
-  function onTouchMove(e){
-    if(e.touches.length>1){
-      if(tmulti&&!tmulti.fired&&!tmulti.bad){
-        var a=findTouch(e.touches,tmulti.a),b=findTouch(e.touches,tmulti.b);
-        if(!a||!b){tmulti.bad=true;return}
-        var cx=(a.clientX+b.clientX)/2,cy=(a.clientY+b.clientY)/2;
-        tmulti.lastX=cx;tmulti.lastY=cy;
-        var dx=cx-tmulti.x0,dy=cy-tmulti.y0,adx=Math.abs(dx),ady=Math.abs(dy);
-        var dist=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
-        var ratio=Math.abs(dist-tmulti.d0)/tmulti.d0;
-        var drw=drawOpen();
-        if(ratio>(drw?0.3:0.2)||(ady>(drw?32:24)&&ady>adx*1.25)){tmulti.bad=true;return}
-        if(adx>=8&&adx>ady*1.2){
-          tmulti.horiz=true;
-          if(e.cancelable)e.preventDefault();
-        }
-        if(tmulti.horiz&&adx>=(drw?48:64)&&adx>ady*(drw?1.25:1.35)){
-          tmulti.fired=true;
-          if(Date.now()-multiSwitchedAt<300)return;
-          if(targetTab(dx))cancelDraw();
-          try{e.stopPropagation()}catch(_){}
-          if(switchTab(dx,true)){multiSwitchedAt=Date.now();blockClickAt(cx,cy,tmulti.x0,tmulti.y0)}
-        }
-        return;
-      }
-      if(tmulti&&tmulti.fired&&e.cancelable)e.preventDefault();
-      return;
-    }
-    if(tmulti){
-      if(!tmulti.fired)tmulti.bad=true;
-      tmulti=null;
-    }
-    if(touchLock){if(e.cancelable)e.preventDefault();return}
-    var t=e.touches[0],tr=track;
-    if(!tr||tr.cancelled)return;
-    var adx=Math.abs(t.clientX-tr.sx),ady=Math.abs(t.clientY-tr.sy);
-    if(adx>=10&&adx>ady*1.25){
-      touchLock=true;
-      if(e.cancelable)e.preventDefault();
-    }
-  }
-  function onTouchEnd(e){
-    if(tmulti&&e.touches.length<2){
-      if(!tmulti.fired)tmulti.bad=true;
-      tmulti=null;
-    }
-    if(!e.touches||!e.touches.length){touchLock=false;gestureSwitched=false;}
-  }
-  var _sv=W.showV;
-  if(typeof _sv==='function'&&!_sv.__swipeArm){
-    var _wrap=function(id){
-      var r=_sv.apply(this,arguments);
-      try{
-        if(id==='draw'){drawArmed=false;drawAnnounce()}
-        else drawArmed=false;
-      }catch(e){}
+  S.anim=el.animate(
+    [{transform:'translate3d('+from.toFixed(2)+'px,0,0)'},{transform:'translate3d('+out+'px,0,0)'}],
+    {duration:140,easing:'cubic-bezier(.35,0,.8,1)',fill:'forwards'}
+  );
+  S.anim.onfinish=function(){
+    if(S.anim===this)S.anim=null;
+    try{this.cancel()}catch(e){}
+    resetEl(el);S.el=null;switchTo(nb);
+  };
+  S.anim.oncancel=function(){
+    if(S.anim===this)S.anim=null;
+  };
+  return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* Draw: first tap arms finger drawing. Two-finger swipe always works. */
+/* ------------------------------------------------------------------ */
+var drawArmed=false;
+function drawToast(msg){
+  var r=D.getElementById('dr-root');if(!r)return;
+  var old=r.querySelector('.dr-swipe-toast');if(old)old.remove();
+  var t=D.createElement('div');t.className='dr-toast dr-swipe-toast';t.style.zIndex='30';t.textContent=msg;r.appendChild(t);
+  setTimeout(function(){if(t.parentNode)t.parentNode.removeChild(t)},3800);
+}
+function drawAnnounce(){
+  setTimeout(function(){
+    if(isDrawOpen()&&!drawArmed&&!drawPresent())drawToast('Two-finger swipe changes tabs · tap once to draw · edge swipe works too');
+  },500);
+}
+/* Every visit to Draw starts with drawing off, so one finger can always swipe the page first.
+   Copying the existing chain markers keeps the Notes / Draw / Solid tab wrappers working. */
+try{
+  var sv=W.showV;
+  if(typeof sv==='function'&&!sv.__swipeArm){
+    var armWrap=function(id){
+      var r=sv.apply(this,arguments);
+      try{drawArmed=false;if(id==='draw')drawAnnounce()}catch(e){}
       return r;
     };
-    _wrap.__swipeArm=1;_wrap.__dr=_sv.__dr;_wrap.__nt=_sv.__nt;
-    W.showV=_wrap;
+    armWrap.__swipeArm=1;
+    for(var mk in sv)if(mk.indexOf('__')===0)try{armWrap[mk]=sv[mk]}catch(e){}
+    W.showV=armWrap;
   }
-  D.addEventListener('pointerdown',onDown,true);
-  D.addEventListener('pointermove',onMove,{capture:true,passive:true});
-  D.addEventListener('pointerup',onUp,{capture:true,passive:true});
-  D.addEventListener('pointercancel',onCancel,{capture:true,passive:true});
-  D.addEventListener('touchstart',onTouchStart,{capture:true,passive:true});
-  D.addEventListener('touchmove',onTouchMove,{capture:true,passive:false});
-  D.addEventListener('touchend',onTouchEnd,true);
-  D.addEventListener('touchcancel',onTouchEnd,true);
-  /* Trackpad swipes are handled only by the newer tabswipe script at the end of the page: two handlers were
-     both switching tabs, so one swipe jumped two or three tabs. */
-  W.M2028TabSwipe={version:'2.0.0',armed:function(){return drawArmed},debug:function(on){DEBUG=!!on;try{localStorage.setItem('m2028_swipe_debug',on?'1':'0')}catch(e){}return DEBUG}};
+}catch(e){}
+
+/* Stop the Draw engine from receiving the first touch until drawing is armed. Touch events still
+   flow normally, so the same tap can arm drawing and the same swipe can change tabs. */
+D.addEventListener('pointerdown',function(e){
+  if(e.pointerType!=='touch')return;
+  if(!appActive())return;
+  if(!drawArmCandidate(e.target,e.clientX))return;
+  try{e.stopPropagation()}catch(_){}
+},true);
+
+/* ------------------------------------------------------------------ */
+/* Touch gesture state                                                */
+/* ------------------------------------------------------------------ */
+var G={active:false,two:false,locked:false,horiz:false,fired:false,invalid:false,
+       sx:0,sy:0,lx:0,ly:0,d0:1,t0:0,idA:null,idB:null,startTarget:null,drawArm:false};
+
+function findTouch(list,id){
+  if(!list)return null;
+  for(var i=0;i<list.length;i++)if(list[i].identifier===id)return list[i];
+  return null;
+}
+function resetGesture(){
+  G.active=false;G.two=false;G.locked=false;G.horiz=false;G.fired=false;G.invalid=false;
+  G.idA=null;G.idB=null;G.startTarget=null;G.drawArm=false;
+}
+function lockGesture(){
+  G.locked=true;G.active=false;G.two=false;G.fired=true;
+}
+
+function startOne(t){
+  if(busy()||G.locked)return;
+  if(!t)return;
+  if(t.clientX<EDGE_SYSTEM||t.clientX>W.innerWidth-EDGE_SYSTEM)return;
+  G.active=true;G.two=false;G.horiz=false;G.fired=false;G.invalid=false;
+  G.sx=t.clientX;G.sy=t.clientY;G.lx=t.clientX;G.ly=t.clientY;
+  G.t0=now();G.idA=t.identifier;G.idB=null;
+  G.startTarget=t.target;
+  G.drawArm=drawArmCandidate(t.target,t.clientX);
+}
+
+function startTwo(e){
+  if(busy()||G.locked)return;
+  var a=e.touches[0],b=e.touches[1];
+  if(!a||!b)return;
+  if(G.horiz||S.el)clearVisual();
+  G.active=true;G.two=true;G.horiz=false;G.fired=false;G.invalid=false;
+  G.sx=(a.clientX+b.clientX)/2;G.sy=(a.clientY+b.clientY)/2;
+  G.lx=G.sx;G.ly=G.sy;G.t0=now();
+  G.d0=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1;
+  G.idA=a.identifier;G.idB=b.identifier;
+  G.startTarget=a.target;G.drawArm=false;
+}
+
+function pastThreshold(dx,dy,dt,two){
+  var adx=Math.abs(dx),ady=Math.abs(dy);
+  if(adx<=ady*1.08)return false;
+  var base=two?TWO_THRESHOLD:Math.max(ONE_THRESHOLD,Math.min(84,width()*0.155));
+  if(adx>=base)return true;
+  return dt<=300&&adx>=(two?36:34)&&adx>ady*1.15;
+}
+
+function maybeCommit(dx,dy,dt,x,y,startX,startY){
+  var dir=dx<0?1:-1;
+  if(!targetId(dir))return false;
+  if(!pastThreshold(dx,dy,dt,G.two))return false;
+  if(isDrawOpen())cancelDraw();
+  vibrate();
+  blockClickAt(x,y,startX,startY);
+  commit(dir);
+  return true;
+}
+
+function onTouchStart(e){
+  if(!appActive()){G.locked=false;resetGesture();return}
+  if(e.touches.length>=2){
+    if(e.touches.length>2){if(G.active){G.invalid=true;G.locked=true}return}
+    if(G.locked)return;
+    startTwo(e);
+    return;
+  }
+  if(e.touches.length===1){
+    if(G.locked||G.active)return;
+    startOne(e.touches[0]);
+  }
+}
+
+function handleTwo(e){
+  if(e.touches.length!==2){G.invalid=true;if(G.horiz&&!G.fired)springBack();return}
+  var a=findTouch(e.touches,G.idA),b=findTouch(e.touches,G.idB);
+  if(!a||!b){G.invalid=true;if(G.horiz&&!G.fired)springBack();return}
+  var cx=(a.clientX+b.clientX)/2,cy=(a.clientY+b.clientY)/2;
+  var dx=cx-G.sx,dy=cy-G.sy,adx=Math.abs(dx),ady=Math.abs(dy);
+  var dt=now()-G.t0,dist=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+  var ratio=Math.abs(dist-G.d0)/G.d0;
+  G.lx=cx;G.ly=cy;
+
+  if(!G.horiz){
+    if(adx<7&&ady<7)return;
+    if(ady>=22&&ady>adx*1.2){G.invalid=true;return}               /* vertical pan / scroll */
+    if(ratio>0.42&&adx<30){G.invalid=true;return}                 /* pinch zoom */
+    if(adx>=8&&adx>ady*1.15){
+      G.horiz=true;beginVisual();
+    }else return;
+  }
+  if(G.invalid||!G.horiz)return;
+  if(e.cancelable)e.preventDefault();
+  try{e.stopPropagation()}catch(_){}
+  if(G.fired)return;
+  dragVisual(dx*(targetId(dx<0?1:-1)?0.82:0.12));
+  if(maybeCommit(dx,dy,dt,cx,cy,G.sx,G.sy)){
+    G.fired=true;G.locked=true;
+  }
+}
+
+function handleOne(e){
+  if(e.touches.length!==1){G.invalid=true;if(G.horiz)springBack();return}
+  var t=e.touches[0];
+  if(!t||t.identifier!==G.idA){G.invalid=true;return}
+  var dx=t.clientX-G.sx,dy=t.clientY-G.sy,adx=Math.abs(dx),ady=Math.abs(dy);
+  G.lx=t.clientX;G.ly=t.clientY;
+  if(!G.horiz){
+    if(adx<8&&ady<8)return;
+    if(ady>=18&&ady>adx*1.2){G.invalid=true;return}                /* vertical scroll */
+    if(oneFingerBlocked(G.startTarget,dx,G.sx)){G.invalid=true;return}
+    if(adx>=10&&adx>ady*1.2){G.horiz=true;beginVisual()}
+    else return;
+  }
+  if(G.invalid||!G.horiz)return;
+  if(e.cancelable)e.preventDefault();
+  try{e.stopPropagation()}catch(_){}
+  dragVisual(dx*(targetId(dx<0?1:-1)?0.85:0.12));
+}
+
+function onTouchMove(e){
+  if(!G.active||G.invalid)return;
+  if(G.two)handleTwo(e);else handleOne(e);
+}
+
+function onTouchEnd(e){
+  var touches=e.touches?e.touches.length:0;
+  if(G.two){
+    if(!G.fired&&G.horiz&&!G.invalid){
+      var dx=G.lx-G.sx,dy=G.ly-G.sy,dt=now()-G.t0;
+      if(maybeCommit(dx,dy,dt,G.lx,G.ly,G.sx,G.sy)){G.fired=true}
+      else springBack();
+    }else if(!G.horiz&&!G.fired){
+      springBack();
+    }
+    lockGesture();
+  }else if(G.active){
+    if(G.horiz&&!G.fired&&!G.invalid){
+      var dx1=G.lx-G.sx,dy1=G.ly-G.sy,dt1=now()-G.t0;
+      if(!maybeCommit(dx1,dy1,dt1,G.lx,G.ly,G.sx,G.sy))springBack();
+    }else if(G.horiz){
+      if(!G.fired)springBack();
+    }else if(!G.invalid&&G.drawArm){
+      var moved=Math.hypot(G.lx-G.sx,G.ly-G.sy);
+      if(moved<12&&now()-G.t0<800){
+        drawArmed=true;
+        var st=drawState();
+        if(st&&st.penSeen&&!st.fingerDraw)st.fingerDraw=true;
+        drawToast('Drawing enabled — one finger draws. Two-finger swipe or edge swipe changes tabs.');
+        blockClickAt(G.lx,G.ly,G.sx,G.sy);
+      }
+    }
+    lockGesture();
+  }
+  if(touches===0){
+    resetGesture();
+    if(!S.el)finishClass();
+  }
+}
+
+function onTouchCancel(e){
+  if(G.horiz&&!G.fired)springBack();
+  lockGesture();
+  if(!e.touches||!e.touches.length)resetGesture();
+}
+
+D.addEventListener('touchstart',onTouchStart,{capture:true,passive:true});
+D.addEventListener('touchmove',onTouchMove,{capture:true,passive:false});
+D.addEventListener('touchend',onTouchEnd,{capture:true,passive:true});
+D.addEventListener('touchcancel',onTouchCancel,{capture:true,passive:true});
+
+/* ------------------------------------------------------------------ */
+/* Trackpad: horizontal two-finger swipe. Cursor position is ignored.  */
+/* ------------------------------------------------------------------ */
+function sign(){try{return localStorage.getItem('m2028_swdir')==='-1'?-1:1}catch(e){return 1}}
+var Wg={on:false,acc:0,dir:0,last:0,lockUntil:0,timer:0};
+function stopWheelTimer(){if(Wg.timer){clearTimeout(Wg.timer);Wg.timer=0}}
+function wheelEnd(){
+  stopWheelTimer();Wg.on=false;Wg.acc=0;Wg.dir=0;
+  if(S.el)springBack();
+  Wg.lockUntil=now()+180;                /* swallow short inertia after a cancelled swipe */
+}
+function onWheel(e){
+  if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;   /* Shift+wheel still belongs to the page / Draw */
+  if(!appActive())return;
+  var dx=e.deltaX,dy=e.deltaY;
+  if(e.deltaMode===1){dx*=18;dy*=18}else if(e.deltaMode===2){dx*=W.innerWidth;dy*=W.innerHeight}
+  if(!dx&&!dy)return;
+  var t=now();
+  if(Wg.lockUntil){
+    if(t<Wg.lockUntil){
+      if(Math.abs(dx)>Math.abs(dy)){if(e.cancelable)e.preventDefault()}
+      Wg.lockUntil=t+WHEEL_QUIET;      /* every coasting event extends the quiet gate */
+      return;
+    }
+    Wg.lockUntil=0;
+  }
+  if(!Wg.on){
+    if(Math.abs(dx)<2||Math.abs(dx)<Math.abs(dy)*1.05)return;
+    if(busy()){if(e.cancelable)e.preventDefault();return}
+    Wg.on=true;Wg.acc=0;Wg.dir=0;beginVisual();
+  }
+  if(e.cancelable)e.preventDefault();
+  try{e.stopPropagation()}catch(_){}
+  Wg.last=t;
+  Wg.acc+=dx*sign();
+  var dir=Wg.acc>0?1:-1;
+  var has=!!targetId(dir);
+  if(!has&&Wg.dir&&dir!==Wg.dir){Wg.acc=0;dir=Wg.dir}
+  else if(!Wg.dir&&Wg.acc)Wg.dir=dir;
+  dragVisual(-Wg.acc*(has?0.55:0.14));
+  stopWheelTimer();
+  Wg.timer=setTimeout(wheelEnd,WHEEL_END);
+  if(has&&!busy()&&Math.abs(Wg.acc)>=WHEEL_THRESHOLD){
+    Wg.on=false;Wg.acc=0;Wg.lockUntil=t+WHEEL_QUIET+250;stopWheelTimer();
+    vibrate();
+    if(isDrawOpen())cancelDraw();
+    commit(dir);
+  }
+}
+D.addEventListener('wheel',onWheel,{capture:true,passive:false});
+
+/* ------------------------------------------------------------------ */
+/* Public handle (debug + manual QA)                                  */
+/* ------------------------------------------------------------------ */
+W.M2028TabSwipe={
+  __engine:VERSION,
+  version:VERSION,
+  armed:function(){return drawArmed},
+  debug:function(on){
+    DEBUG=!!on;
+    try{localStorage.setItem('m2028_swipe_debug',on?'1':'0')}catch(e){}
+    return DEBUG;
+  },
+  next:function(){return commit(1)},
+  prev:function(){return commit(-1)}
+};
 })();
 </script>
 <script id="m2028-ext-theme">
@@ -16784,101 +16918,7 @@ html.m2028-chrome-hidden:not(.m2028-side-open)[data-navpos="right"] #sdHandle{tr
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();
 })();
 </script>
-<script id="m2028-tabswipe">
-/* Swipe between tabs with your fingers - anywhere in the app, the pointer position does not matter.
-   Laptop: two-finger trackpad swipe. Phone / tablet: one-finger horizontal swipe.
-   The page follows your fingers (smoothed), then slides out and the next tab slides in. Fingers left = next tab, fingers right = previous tab.
-   Trackpad direction can be flipped: localStorage m2028_swdir = "-1". */
-(function(){
-var st=document.createElement("style");st.textContent="html,body{overscroll-behavior-x:none}";document.head.appendChild(st);
-var S={el:null,x:0,tx:0,raf:0,busy:0},TH=70;
-function RM(){return window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches}
-function width(){return Math.max(320,innerWidth)}
-function sign(){try{return localStorage.getItem("m2028_swdir")==="-1"?-1:1}catch(e){return 1}}
-function tabs(){try{var h=getNavHidden(),t=orderedNavTabs().filter(function(x){return!h[x.id]});return t.length?t:[NAV_TABS[0]]}catch(e){return[]}}
-function curId(){var e=document.querySelector(".vw.on");return e?e.id.replace("v-",""):"dash"}
-function drawOn(){var e=document.getElementById("v-draw");return !!(e&&e.classList.contains("on"))}
-function neighbour(dir){var l=tabs(),c=curId(),i=-1;for(var k=0;k<l.length;k++)if(l[k].id===c){i=k;break}return i<0?null:(l[i+dir]||null)}
-function off(){var o=document.querySelectorAll(".ov.op");for(var i=0;i<o.length;i++)if(o[i].offsetWidth>0&&getComputedStyle(o[i]).visibility!=="hidden")return true;
- var b=document.body.classList;return b.contains("fl-edit")||b.contains("cv-edit")||b.contains("jn-edit")}
-function paint(){S.raf=0;var d=S.tx-S.x;if(Math.abs(d)<.4)S.x=S.tx;else S.x+=d*.38;
- if(S.el){S.el.style.transform=S.x?"translate3d("+S.x+"px,0,0)":"";S.el.style.opacity=S.x?String(1-Math.min(.5,Math.abs(S.x)/(width()*.55))):""}
- if(S.x!==S.tx)S.raf=requestAnimationFrame(paint)}
-function drag(px){var m=width()*.5;S.tx=Math.max(-m,Math.min(m,px));if(!S.raf)S.raf=requestAnimationFrame(paint)}
-function begin(){S.el=document.querySelector(".vw.on");S.x=S.tx=0;if(S.el){S.el.style.willChange="transform,opacity";S.el.style.transition="none"}}
-function reset(el){if(el){el.style.transition="";el.style.transform="";el.style.opacity="";el.style.willChange=""}}
-function springBack(){var el=S.el;cancelAnimationFrame(S.raf);S.raf=0;if(!el)return;
- var from=S.x,op=el.style.opacity||"1";reset(el);S.x=S.tx=0;
- if(!from||RM()||!el.animate)return;S.busy=1;
- var a=el.animate([{transform:"translate3d("+from+"px,0,0)",opacity:op},{transform:"translate3d(0,0,0)",opacity:1}],{duration:260,easing:"cubic-bezier(.22,.8,.3,1)"});
- a.onfinish=a.oncancel=function(){S.busy=0}}
-function commit(dir){var nb=neighbour(dir),old=S.el;if(!nb||!old){springBack();return false}
- cancelAnimationFrame(S.raf);S.raf=0;
- var w=width(),from=S.x,off2=Math.min(w*.28,240),op=parseFloat(old.style.opacity||"1");
- function swap(){reset(old);S.x=S.tx=0;
-  try{showV(nb.id)}catch(e){S.busy=0;return}
-  var nv=document.getElementById("v-"+nb.id);
-  try{window.scrollTo(0,0)}catch(e){}
-  try{var b=document.querySelector(".nb.on,.bnbt.on");if(b&&b.scrollIntoView)b.scrollIntoView({inline:"center",block:"nearest",behavior:"smooth"})}catch(e){}
-  if(nv&&!RM()&&nv.animate){nv.style.willChange="transform,opacity";
-   var a=nv.animate([{transform:"translate3d("+dir*off2+"px,0,0)",opacity:0},{transform:"translate3d(0,0,0)",opacity:1}],{duration:280,easing:"cubic-bezier(.22,.8,.3,1)"});
-   a.onfinish=a.oncancel=function(){nv.style.willChange="";S.busy=0}}else S.busy=0}
- S.busy=1;
- if(RM()||!old.animate){swap();return true}
- var o=old.animate([{transform:"translate3d("+from+"px,0,0)",opacity:op},{transform:"translate3d("+(-dir*off2)+"px,0,0)",opacity:0}],{duration:120,easing:"cubic-bezier(.4,0,1,1)",fill:"forwards"});
- o.onfinish=function(){o.cancel();swap()};
- return true}
-
-/* ---- laptop: two-finger trackpad (wheel events, pointer position is ignored) ---- */
-var G={on:0,acc:0,done:0,last:0,t:null,t0:0,lock:0};
-function wEnd(){if(!G.done&&!S.busy)springBack();G.on=0;G.acc=0;G.done=0;G.last=0}
-function onWheel(e){
- if(drawOn())return; /* Draw has its own finger / two-finger rules; the older detector handles that tab */
- if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
- var dx=e.deltaX,dy=e.deltaY;if(e.deltaMode===1){dx*=16;dy*=16}var ax=Math.abs(dx);
- var now=Date.now();
- /* one swipe = one tab: after a switch, ignore every event (including the trackpad's coasting) until the trackpad has been quiet for 250 ms */
- if(G.lock){var quiet=now-G.t0>=250;G.t0=now;if(!quiet){if(ax>=1&&ax>=Math.abs(dy))e.preventDefault();return}G.lock=0}
- G.t0=now;
- if(!G.on){if(ax<2||ax<Math.abs(dy)*1.2||off())return;if(S.busy){e.preventDefault();return}G.on=1;G.acc=0;G.done=0;G.last=0;begin()}
- G.last=ax;e.preventDefault();clearTimeout(G.t);G.t=setTimeout(wEnd,130);
- if(G.done||S.busy)return;
- G.acc+=dx*sign();var dir=G.acc>0?1:-1,has=!!neighbour(dir);
- drag(-G.acc*(has?.5:.14));
- if(has&&(Math.abs(G.acc)>=TH||(ax>=45&&Math.abs(G.acc)>=30))){G.done=1;G.lock=1;commit(dir)}}
-document.addEventListener("wheel",onWheel,{passive:false});
-
-/* ---- phone / tablet: one-finger horizontal swipe ---- */
-var T=null;
-function tBlocked(t,dx){for(var n=t;n&&n.nodeType===1&&n!==document.documentElement;n=n.parentNode){
- var tg=n.tagName;if(tg==="INPUT"||tg==="TEXTAREA"||tg==="SELECT"||tg==="AUDIO"||tg==="VIDEO"||n.isContentEditable||n.getAttribute("draggable")==="true")return true;
- if(n.scrollWidth>n.clientWidth+8){var ox=getComputedStyle(n).overflowX;
-  if(ox==="auto"||ox==="scroll"){if(dx<0&&n.scrollLeft+n.clientWidth<n.scrollWidth-1)return true;if(dx>0&&n.scrollLeft>0)return true}}}
- return false}
-function tCancel(){T=null;if(S.el&&!S.busy)springBack()}
-function tStart(e){if(e.touches.length!==1){if(T&&T.st)tCancel();T=null;return}
- if(S.busy||off()||drawOn()){T=null;return}
- var t=e.touches[0];if(t.clientX<18||t.clientX>innerWidth-18){T=null;return} /* keep the system back-swipe edges free */
- T={x:t.clientX,y:t.clientY,tg:e.target,st:0,s:[]}}
-function tMove(e){if(!T)return;if(e.touches.length!==1){tCancel();return}
- var t=e.touches[0],dx=t.clientX-T.x,dy=t.clientY-T.y;
- if(!T.st){if(Math.abs(dx)<7&&Math.abs(dy)<7)return;
-  if(Math.abs(dx)<Math.abs(dy)*1.3||tBlocked(T.tg,dx)){T=null;return}
-  T.st=1;begin()}
- if(e.cancelable)e.preventDefault();
- var has=!!neighbour(dx<0?1:-1);
- T.s.push([Date.now(),dx]);if(T.s.length>6)T.s.shift();
- drag(dx*(has?.55:.16))}
-function tEnd(){if(!T)return;var m=T;T=null;if(!m.st)return;
- var s=m.s,l=s[s.length-1],f=s[0],v=0;if(l&&f&&l[0]>f[0])v=(l[1]-f[1])/(l[0]-f[0]);
- var dx=l?l[1]:0,dir=dx<0?1:-1,go=Math.abs(dx)>width()*.22||(Math.abs(v)>.45&&Math.abs(dx)>28);
- if(go&&(v===0||v*dx>0)&&neighbour(dir)){try{if(navigator.vibrate)navigator.vibrate(6)}catch(e){}commit(dir)}else springBack()}
-document.addEventListener("touchstart",tStart,{passive:true});
-document.addEventListener("touchmove",tMove,{passive:false});
-document.addEventListener("touchend",tEnd,{passive:true});
-document.addEventListener("touchcancel",tCancel,{passive:true});
-})();
-</script>
+<!-- M2028 tab swipe engine is defined once above. -->
 <script id="m2028-force-sync">
 (function(){
   'use strict';

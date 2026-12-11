@@ -16120,19 +16120,20 @@ html.m2028-swiping .vw.on{will-change:transform;animation:none!important}
 (function(){
 'use strict';
 var D=document,W=window,root=D.documentElement;
-var VERSION='3.0.0';
+var VERSION='3.0.1';
 if(W.M2028TabSwipe&&W.M2028TabSwipe.__engine===VERSION)return;
 
 var EDGE_SYSTEM=18;              /* keep the OS back-swipe edge free on normal pages */
 var EDGE_DRAW_MIN=18,EDGE_DRAW_MAX=48; /* one-finger edge swipe while Draw is drawing */
-var TWO_THRESHOLD=48,ONE_THRESHOLD=50;
-var WHEEL_THRESHOLD=24,WHEEL_QUIET=70,WHEEL_END=120,WHEEL_COOLDOWN=200;
+var TWO_THRESHOLD=36,ONE_THRESHOLD=44;
+var WHEEL_THRESHOLD=20,WHEEL_QUIET=60,WHEEL_END=140,WHEEL_COOLDOWN=110;
+var WHEEL_STRONG=10,WHEEL_STRONG_GAP=50;   /* a fresh stroke follows a quiet gap or a delta jump */
 var CLICK_BLOCK_MS=520;
-var SWIPE_BUSY_MS=120;           /* a fresh gesture may start this soon after a commit */
+var SWIPE_BUSY_MS=90;            /* a fresh gesture may start this soon after a commit */
 
 var DEBUG=false;
 try{DEBUG=localStorage.getItem('m2028_swipe_debug')==='1'}catch(e){}
-function debug(msg){if(!DEBUG)return;try{console.log('[M2028 swipe] '+msg)}catch(e){}}
+function debug(msg){if(!DEBUG)return;try{console.log('[M2028 swipe] '+msg);if(W.__swipeDebug)W.__swipeDebug.push(Math.round(now())+' '+msg)}catch(e){}}
 function now(){return (W.performance&&W.performance.now)?W.performance.now():Date.now()}
 function reduced(){try{return !!(W.matchMedia&&W.matchMedia('(prefers-reduced-motion: reduce)').matches)}catch(e){return false}}
 function width(){return Math.max(320,W.innerWidth||320)}
@@ -16473,10 +16474,10 @@ function startTwo(e){
 
 function pastThreshold(dx,dy,dt,two){
   var adx=Math.abs(dx),ady=Math.abs(dy);
-  if(adx<=ady*1.08)return false;
-  var base=two?TWO_THRESHOLD:Math.max(ONE_THRESHOLD,Math.min(72,width()*0.14));
+  if(adx<=ady*(two?0.85:1.05))return false;   /* two fingers are always a tab gesture unless clearly vertical */
+  var base=two?TWO_THRESHOLD:Math.max(ONE_THRESHOLD,Math.min(64,width()*0.12));
   if(adx>=base)return true;
-  return dt<=300&&adx>=(two?30:28)&&adx>ady*1.15;
+  return dt<=400&&adx>=(two?26:24)&&adx>ady*(two?0.9:1.1);
 }
 
 function maybeCommit(dx,dy,dt,x,y,startX,startY){
@@ -16515,10 +16516,10 @@ function handleTwo(e){
   G.lx=cx;G.ly=cy;
 
   if(!G.horiz){
-    if(adx<7&&ady<7)return;
+    if(adx<5&&ady<5)return;
     if(ady>=22&&ady>adx*1.2){G.invalid=true;return}               /* vertical pan / scroll */
     if(ratio>0.42&&adx<30){G.invalid=true;return}                 /* pinch zoom */
-    if(adx>=8&&adx>ady*1.15){
+    if(adx>=7&&adx>ady*0.9){
       G.horiz=true;beginVisual();
     }else return;
   }
@@ -16539,10 +16540,10 @@ function handleOne(e){
   var dx=t.clientX-G.sx,dy=t.clientY-G.sy,adx=Math.abs(dx),ady=Math.abs(dy);
   G.lx=t.clientX;G.ly=t.clientY;
   if(!G.horiz){
-    if(adx<8&&ady<8)return;
-    if(ady>=18&&ady>adx*1.2){G.invalid=true;return}                /* vertical scroll */
+    if(adx<7&&ady<7)return;
+    if(ady>=18&&ady>adx*1.15){G.invalid=true;return}               /* vertical scroll */
     if(oneFingerBlocked(G.startTarget,dx,G.sx)){G.invalid=true;return}
-    if(adx>=10&&adx>ady*1.2){G.horiz=true;beginVisual()}
+    if(adx>=9&&adx>ady*1.1){G.horiz=true;beginVisual()}
     else return;
   }
   if(G.invalid||!G.horiz)return;
@@ -16610,15 +16611,17 @@ D.addEventListener('touchcancel',onTouchCancel,{capture:true,passive:true});
 /* Trackpad: horizontal two-finger swipe. Cursor position is ignored.  */
 /* ------------------------------------------------------------------ */
 function sign(){try{return localStorage.getItem('m2028_swdir')==='-1'?-1:1}catch(e){return 1}}
-var Wg={on:false,acc:0,dir:0,timer:0,coast:false,lastEvt:0,lastAbs:0,commitAt:0,rearm:false,preAcc:0};
+var Wg={on:false,acc:0,accY:0,pendX:0,pendY:0,dir:0,timer:0,coast:false,lastEvt:0,lastStrongAt:0,lastDx:0,
+        commitAt:0,rearm:false,rearmAt:0,preAcc:0,preLevel:0,level:0,peak:0,vert:false};
 function stopWheelTimer(){if(Wg.timer){clearTimeout(Wg.timer);Wg.timer=0}}
 function endWheelGesture(){
-  stopWheelTimer();Wg.on=false;Wg.acc=0;Wg.dir=0;
+  stopWheelTimer();Wg.on=false;Wg.acc=0;Wg.accY=0;Wg.pendX=0;Wg.pendY=0;Wg.dir=0;Wg.peak=0;
   if(S.el)springBack();
 }
 function wheelEnd(){
   if(Wg.coast){stopWheelTimer();return}      /* coasting is ended by event timestamps, not by a timer */
   endWheelGesture();
+  Wg.vert=false;                             /* the stream is quiet again */
 }
 function onWheel(e){
   if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;   /* Shift+wheel still belongs to the page / Draw */
@@ -16630,31 +16633,81 @@ function onWheel(e){
   if(typeof et!=='number'||!isFinite(et)||Math.abs(et-t)>60000)et=t;   /* event generation time, not dispatch time */
   var adx=Math.abs(dx),ady=Math.abs(dy);
 
+  /* A clearly vertical stream is a page scroll, not a tab swipe. Stay out of its way. */
+  if(Wg.vert){
+    stopWheelTimer();Wg.timer=setTimeout(wheelEnd,WHEEL_END);
+    return;
+  }
+
   /* After a commit the same physical gesture keeps sending momentum events. Swallow that tail.
-     A pause in the stream marks a real new swipe; a short cooldown stops one burst from firing twice. */
+     Momentum only decays, so a delta that rises above the decaying envelope means the fingers
+     are back on the pad. A pause or a direction reversal also starts a fresh gesture. */
   if(Wg.coast){
     var gap=et-Wg.lastEvt;
+    /* Momentum keeps a steady stream. A new stroke shows up as a strong delta after a short
+       quiet gap (or as a direction reversal), never as more of the same tail. */
+    var strong=adx>=WHEEL_STRONG;
+    var fresh=strong&&(et-Wg.lastStrongAt>=WHEEL_STRONG_GAP||adx>=Math.max(12,Wg.level*1.5));
+    var reversal=adx>=8&&Wg.lastDx&&((dx>0)!==(Wg.lastDx>0));
+    var sd=dx*sign();
     Wg.lastEvt=et;
-    if(gap>=WHEEL_QUIET)Wg.rearm=true;
-    if(Wg.rearm&&et-Wg.commitAt>=WHEEL_COOLDOWN){
-      Wg.coast=false;Wg.rearm=false;
+    var exit=false;
+    if((fresh||reversal)&&et-Wg.commitAt>=WHEEL_COOLDOWN){
+      exit=true;
     }else{
-      if(Wg.rearm)Wg.preAcc+=dx*sign();   /* keep the start of a new swipe that arrived during the cooldown */
-      Wg.lastAbs=adx;
+      if(fresh||reversal){
+        Wg.rearm=true;Wg.rearmAt=et;
+        if(Wg.preAcc&&(Wg.preAcc>0)!==(sd>0))Wg.preAcc=0;
+        Wg.preAcc+=sd;                 /* keep a fast new flick that starts during the cooldown */
+        if(adx>Wg.preLevel)Wg.preLevel=adx;
+      }
+      if(Wg.rearm&&et-Wg.rearmAt>130)Wg.rearm=false;
+      if(Wg.rearm&&et-Wg.commitAt>=WHEEL_COOLDOWN)exit=true;
+      else if(gap>=WHEEL_QUIET&&!strong&&et-Wg.commitAt>=WHEEL_COOLDOWN)exit=true;
+    }
+    if(!exit){
+      if(strong){Wg.lastStrongAt=et;Wg.level=adx;}
+      Wg.lastDx=dx;
       if(adx>ady&&e.cancelable)e.preventDefault();
       return;
     }
+    Wg.coast=false;Wg.rearm=false;
+    debug('coast exit preAcc='+Math.round(Wg.preAcc)+' t='+Math.round(et));
   }
 
   if(!Wg.on){
-    if(adx<2||adx<ady*1.05)return;
+    /* Accumulate the first few events before deciding: a real trackpad swipe often starts
+       with uneven deltas, and judging each one alone makes the gesture feel unresponsive. */
+    var seed=Wg.preAcc||0;Wg.preAcc=0;
+    var pdx=seed+Wg.pendX+dx*sign(),pdy=Wg.pendY+dy;
+    Wg.pendX=pdx;Wg.pendY=pdy;
+    stopWheelTimer();Wg.timer=setTimeout(wheelEnd,WHEEL_END);
+    if(Math.abs(pdy)>Math.abs(pdx)*1.2&&Math.abs(pdy)>=18){
+      Wg.pendX=0;Wg.pendY=0;Wg.vert=true;      /* clearly vertical: leave it to the page */
+      return;
+    }
+    if(!(Math.abs(pdx)>=6&&Math.abs(pdx)>Math.abs(pdy)*0.9))return;
     if(busy()){if(e.cancelable)e.preventDefault();return}
-    Wg.on=true;Wg.acc=Wg.preAcc||0;Wg.preAcc=0;Wg.dir=0;beginVisual();
+    Wg.on=true;Wg.acc=pdx;Wg.accY=pdy;Wg.pendX=0;Wg.pendY=0;Wg.dir=0;
+    Wg.peak=Wg.preLevel||0;Wg.preLevel=0;
+    if(adx>=WHEEL_STRONG)Wg.lastStrongAt=et;
+    beginVisual();
+  }else{
+    Wg.acc+=dx*sign();
+    Wg.accY+=dy;
+    if(adx>=WHEEL_STRONG)Wg.lastStrongAt=et;
+  }
+  if(adx>Wg.peak)Wg.peak=adx;
+  /* If the movement is mostly vertical after all, hand the gesture back to the page. */
+  if(Math.abs(Wg.accY)>Math.abs(Wg.acc)*1.35&&Math.abs(Wg.accY)>=24){
+    endWheelGesture();
+    Wg.vert=true;
+    stopWheelTimer();Wg.timer=setTimeout(wheelEnd,WHEEL_END);
+    return;
   }
   if(e.cancelable)e.preventDefault();
   try{e.stopPropagation()}catch(_){}
   Wg.lastEvt=et;
-  Wg.acc+=dx*sign();
   var dir=Wg.acc>0?1:-1;
   var has=!!targetId(dir);
   if(!has&&Wg.dir&&dir!==Wg.dir){Wg.acc=0;dir=Wg.dir}
@@ -16663,8 +16716,10 @@ function onWheel(e){
   stopWheelTimer();
   Wg.timer=setTimeout(wheelEnd,WHEEL_END);
   if(has&&!busy()&&Math.abs(Wg.acc)>=WHEEL_THRESHOLD){
-    Wg.on=false;Wg.acc=0;Wg.dir=0;
-    Wg.coast=true;Wg.commitAt=et;Wg.lastEvt=et;Wg.lastAbs=adx;Wg.rearm=false;Wg.preAcc=0;
+    Wg.on=false;Wg.acc=0;Wg.accY=0;Wg.dir=0;
+    Wg.level=Math.max(Wg.peak,adx);Wg.peak=0;
+    Wg.coast=true;Wg.commitAt=et;Wg.lastEvt=et;Wg.lastStrongAt=et;Wg.lastDx=dx;
+    Wg.rearm=false;Wg.rearmAt=0;Wg.preAcc=0;Wg.preLevel=0;
     stopWheelTimer();
     vibrate();
     if(isDrawOpen())cancelDraw();
@@ -16689,7 +16744,8 @@ W.M2028TabSwipe={
     return {
       busy:busy(),busyIn:Math.max(0,Math.round(S.busyUntil-now())),
       el:S.el&&S.el.id,x:Math.round(S.x),tx:Math.round(S.tx),anim:!!S.anim,
-      wheel:{on:Wg.on,acc:Math.round(Wg.acc),dir:Wg.dir,coast:Wg.coast,rearm:Wg.rearm}
+      wheel:{on:Wg.on,acc:Math.round(Wg.acc),accY:Math.round(Wg.accY),dir:Wg.dir,
+             coast:Wg.coast,rearm:Wg.rearm,vert:Wg.vert}
     };
   },
   next:function(){return commit(1)},

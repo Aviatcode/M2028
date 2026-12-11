@@ -16125,9 +16125,10 @@ if(W.M2028TabSwipe&&W.M2028TabSwipe.__engine===VERSION)return;
 
 var EDGE_SYSTEM=18;              /* keep the OS back-swipe edge free on normal pages */
 var EDGE_DRAW_MIN=18,EDGE_DRAW_MAX=48; /* one-finger edge swipe while Draw is drawing */
-var TWO_THRESHOLD=56,ONE_THRESHOLD=58;
-var WHEEL_THRESHOLD=30,WHEEL_QUIET=250,WHEEL_END=140;
+var TWO_THRESHOLD=48,ONE_THRESHOLD=50;
+var WHEEL_THRESHOLD=24,WHEEL_QUIET=70,WHEEL_END=120,WHEEL_COOLDOWN=200;
 var CLICK_BLOCK_MS=520;
+var SWIPE_BUSY_MS=120;           /* a fresh gesture may start this soon after a commit */
 
 var DEBUG=false;
 try{DEBUG=localStorage.getItem('m2028_swipe_debug')==='1'}catch(e){}
@@ -16260,7 +16261,17 @@ function resetEl(el){
   el.style.transition='';
   el.style.transform='';
   el.style.willChange='';
+  el.style.animation='';
   try{el.style.removeProperty('transform')}catch(e){}
+}
+function killEntry(el){
+  if(!el||!el.getAnimations)return;
+  try{el.getAnimations().forEach(function(a){
+    try{
+      var target=a.effect&&a.effect.target;
+      if(!target||target===el)a.cancel();
+    }catch(e){}
+  })}catch(e){}
 }
 function finishClass(){root.classList.remove('m2028-swiping')}
 function clearVisual(){
@@ -16308,11 +16319,11 @@ function springBack(){
   cancelAnim();
   resetEl(el);
   S.el=null;S.x=0;S.tx=0;
-  if(Math.abs(from)<1||reduced()||!el.animate){finishClass();S.busyUntil=now()+180;return}
-  S.busyUntil=now()+270;
+  if(Math.abs(from)<1||reduced()||!el.animate){finishClass();S.busyUntil=now()+150;return}
+  S.busyUntil=now()+200;
   S.anim=el.animate(
     [{transform:'translate3d('+from+'px,0,0)'},{transform:'translate3d(0,0,0)'}],
-    {duration:240,easing:'cubic-bezier(.22,.8,.3,1)'}
+    {duration:180,easing:'cubic-bezier(.22,.8,.3,1)'}
   );
   S.anim.onfinish=function(){
     if(S.anim===this)S.anim=null;
@@ -16345,40 +16356,30 @@ function dismissKeyboard(){
 
 function switchTo(id){
   var old=S.el;
-  clearVisual();
+  if(S.raf){cancelAnimationFrame(S.raf);S.raf=0}
+  cancelAnim();
+  if(old)resetEl(old);
+  S.el=null;S.x=0;S.tx=0;
   dismissKeyboard();
-  S.busyUntil=now()+430;
   try{if(typeof W.showV==='function')W.showV(id)}catch(e){debug('showV failed: '+e)}
+  var nv=currentView();
+  killEntry(nv);
+  if(nv)try{nv.style.animation='none'}catch(e){}
   try{W.scrollTo({top:0,left:0,behavior:'auto'})}catch(e){try{W.scrollTo(0,0)}catch(_){}}
+  requestAnimationFrame(function(){requestAnimationFrame(function(){if(!S.el&&!S.anim)finishClass()})});
 }
 
 function commit(dir){
   var nb=targetId(dir),el=S.el||currentView();
   if(!nb||!el){springBack();return false}
   if(isDrawOpen()&&nb!=='draw')cancelDraw();
-  var w=width(),from=S.x||S.tx||(dir>0?-w*.12:w*.12);
-  var out=-dir*Math.min(w*.32,260);
   if(S.raf){cancelAnimationFrame(S.raf);S.raf=0}
   cancelAnim();
-  S.x=0;S.tx=0;
-  S.busyUntil=now()+460;
   root.classList.add('m2028-swiping');
-  if(reduced()||!el.animate){
-    resetEl(el);S.el=null;switchTo(nb);
-    return true;
-  }
-  S.anim=el.animate(
-    [{transform:'translate3d('+from.toFixed(2)+'px,0,0)'},{transform:'translate3d('+out+'px,0,0)'}],
-    {duration:140,easing:'cubic-bezier(.35,0,.8,1)',fill:'forwards'}
-  );
-  S.anim.onfinish=function(){
-    if(S.anim===this)S.anim=null;
-    try{this.cancel()}catch(e){}
-    resetEl(el);S.el=null;switchTo(nb);
-  };
-  S.anim.oncancel=function(){
-    if(S.anim===this)S.anim=null;
-  };
+  resetEl(el);
+  S.el=null;S.x=0;S.tx=0;
+  S.busyUntil=now()+SWIPE_BUSY_MS;
+  switchTo(nb);                 /* show the next page now: the finger already did the slide */
   return true;
 }
 
@@ -16403,6 +16404,11 @@ try{
   var sv=W.showV;
   if(typeof sv==='function'&&!sv.__swipeArm){
     var armWrap=function(id){
+      /* Drop swipe-only animation locks from previous views, so a later tap still gets its animation. */
+      try{
+        var vs=D.querySelectorAll('.vw');
+        for(var i=0;i<vs.length;i++)if(vs[i].style&&vs[i].style.animation)vs[i].style.animation='';
+      }catch(e){}
       var r=sv.apply(this,arguments);
       try{drawArmed=false;if(id==='draw')drawAnnounce()}catch(e){}
       return r;
@@ -16468,9 +16474,9 @@ function startTwo(e){
 function pastThreshold(dx,dy,dt,two){
   var adx=Math.abs(dx),ady=Math.abs(dy);
   if(adx<=ady*1.08)return false;
-  var base=two?TWO_THRESHOLD:Math.max(ONE_THRESHOLD,Math.min(84,width()*0.155));
+  var base=two?TWO_THRESHOLD:Math.max(ONE_THRESHOLD,Math.min(72,width()*0.14));
   if(adx>=base)return true;
-  return dt<=300&&adx>=(two?36:34)&&adx>ady*1.15;
+  return dt<=300&&adx>=(two?30:28)&&adx>ady*1.15;
 }
 
 function maybeCommit(dx,dy,dt,x,y,startX,startY){
@@ -16542,7 +16548,11 @@ function handleOne(e){
   if(G.invalid||!G.horiz)return;
   if(e.cancelable)e.preventDefault();
   try{e.stopPropagation()}catch(_){}
+  if(G.fired)return;
   dragVisual(dx*(targetId(dx<0?1:-1)?0.85:0.12));
+  if(maybeCommit(dx,dy,now()-G.t0,t.clientX,t.clientY,G.sx,G.sy)){
+    G.fired=true;G.locked=true;   /* switch at the threshold, not after the finger is lifted */
+  }
 }
 
 function onTouchMove(e){
@@ -16600,12 +16610,15 @@ D.addEventListener('touchcancel',onTouchCancel,{capture:true,passive:true});
 /* Trackpad: horizontal two-finger swipe. Cursor position is ignored.  */
 /* ------------------------------------------------------------------ */
 function sign(){try{return localStorage.getItem('m2028_swdir')==='-1'?-1:1}catch(e){return 1}}
-var Wg={on:false,acc:0,dir:0,last:0,lockUntil:0,timer:0};
+var Wg={on:false,acc:0,dir:0,timer:0,coast:false,lastEvt:0,lastAbs:0,commitAt:0,rearm:false,preAcc:0};
 function stopWheelTimer(){if(Wg.timer){clearTimeout(Wg.timer);Wg.timer=0}}
-function wheelEnd(){
+function endWheelGesture(){
   stopWheelTimer();Wg.on=false;Wg.acc=0;Wg.dir=0;
   if(S.el)springBack();
-  Wg.lockUntil=now()+180;                /* swallow short inertia after a cancelled swipe */
+}
+function wheelEnd(){
+  if(Wg.coast){stopWheelTimer();return}      /* coasting is ended by event timestamps, not by a timer */
+  endWheelGesture();
 }
 function onWheel(e){
   if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;   /* Shift+wheel still belongs to the page / Draw */
@@ -16613,23 +16626,34 @@ function onWheel(e){
   var dx=e.deltaX,dy=e.deltaY;
   if(e.deltaMode===1){dx*=18;dy*=18}else if(e.deltaMode===2){dx*=W.innerWidth;dy*=W.innerHeight}
   if(!dx&&!dy)return;
-  var t=now();
-  if(Wg.lockUntil){
-    if(t<Wg.lockUntil){
-      if(Math.abs(dx)>Math.abs(dy)){if(e.cancelable)e.preventDefault()}
-      Wg.lockUntil=t+WHEEL_QUIET;      /* every coasting event extends the quiet gate */
+  var t=now(),et=e.timeStamp;
+  if(typeof et!=='number'||!isFinite(et)||Math.abs(et-t)>60000)et=t;   /* event generation time, not dispatch time */
+  var adx=Math.abs(dx),ady=Math.abs(dy);
+
+  /* After a commit the same physical gesture keeps sending momentum events. Swallow that tail.
+     A pause in the stream marks a real new swipe; a short cooldown stops one burst from firing twice. */
+  if(Wg.coast){
+    var gap=et-Wg.lastEvt;
+    Wg.lastEvt=et;
+    if(gap>=WHEEL_QUIET)Wg.rearm=true;
+    if(Wg.rearm&&et-Wg.commitAt>=WHEEL_COOLDOWN){
+      Wg.coast=false;Wg.rearm=false;
+    }else{
+      if(Wg.rearm)Wg.preAcc+=dx*sign();   /* keep the start of a new swipe that arrived during the cooldown */
+      Wg.lastAbs=adx;
+      if(adx>ady&&e.cancelable)e.preventDefault();
       return;
     }
-    Wg.lockUntil=0;
   }
+
   if(!Wg.on){
-    if(Math.abs(dx)<2||Math.abs(dx)<Math.abs(dy)*1.05)return;
+    if(adx<2||adx<ady*1.05)return;
     if(busy()){if(e.cancelable)e.preventDefault();return}
-    Wg.on=true;Wg.acc=0;Wg.dir=0;beginVisual();
+    Wg.on=true;Wg.acc=Wg.preAcc||0;Wg.preAcc=0;Wg.dir=0;beginVisual();
   }
   if(e.cancelable)e.preventDefault();
   try{e.stopPropagation()}catch(_){}
-  Wg.last=t;
+  Wg.lastEvt=et;
   Wg.acc+=dx*sign();
   var dir=Wg.acc>0?1:-1;
   var has=!!targetId(dir);
@@ -16639,7 +16663,9 @@ function onWheel(e){
   stopWheelTimer();
   Wg.timer=setTimeout(wheelEnd,WHEEL_END);
   if(has&&!busy()&&Math.abs(Wg.acc)>=WHEEL_THRESHOLD){
-    Wg.on=false;Wg.acc=0;Wg.lockUntil=t+WHEEL_QUIET+250;stopWheelTimer();
+    Wg.on=false;Wg.acc=0;Wg.dir=0;
+    Wg.coast=true;Wg.commitAt=et;Wg.lastEvt=et;Wg.lastAbs=adx;Wg.rearm=false;Wg.preAcc=0;
+    stopWheelTimer();
     vibrate();
     if(isDrawOpen())cancelDraw();
     commit(dir);
@@ -16658,6 +16684,13 @@ W.M2028TabSwipe={
     DEBUG=!!on;
     try{localStorage.setItem('m2028_swipe_debug',on?'1':'0')}catch(e){}
     return DEBUG;
+  },
+  state:function(){
+    return {
+      busy:busy(),busyIn:Math.max(0,Math.round(S.busyUntil-now())),
+      el:S.el&&S.el.id,x:Math.round(S.x),tx:Math.round(S.tx),anim:!!S.anim,
+      wheel:{on:Wg.on,acc:Math.round(Wg.acc),dir:Wg.dir,coast:Wg.coast,rearm:Wg.rearm}
+    };
   },
   next:function(){return commit(1)},
   prev:function(){return commit(-1)}

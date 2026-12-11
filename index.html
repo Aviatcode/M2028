@@ -3239,7 +3239,7 @@ setTimeout(()=>{migrate();stale();lastSig="";try{renderPomLog()}catch(e){}},3500
 })();
 
 </script>
-<script>location.protocol!=="chrome-extension:"&&"serviceWorker"in navigator&&navigator.serviceWorker.register("sw.js").catch(e=>console.log("SW failed:",e));</script><script id="m2028-cc2">
+<script>(function(){if(location.protocol==="chrome-extension:"||!("serviceWorker"in navigator))return;var had=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!had)return;had=0;try{location.reload()}catch(e){}});navigator.serviceWorker.register("sw.js").catch(function(e){console.log("SW failed:",e)})})();</script><script id="m2028-cc2">
 (function(){
 const $=id=>document.getElementById(id),DEF={journal:{bg:"#17161a",tx:"#ece7e0",ac:"#e8a0b4"},dark:{bg:"#0a0000",tx:"#fff1ee",ac:"#e61f19"},light:{bg:"#faf4f2",tx:"#2a1210",ac:"#c8201a"},pink:{bg:"#ffb7ce",tx:"#4a1230",ac:"#ff6eb4"}},
 NAME={dark:"Dark",light:"Light",pink:"Girl",journal:"Journal"},

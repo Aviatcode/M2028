@@ -3239,7 +3239,7 @@ setTimeout(()=>{migrate();stale();lastSig="";try{renderPomLog()}catch(e){}},3500
 })();
 
 </script>
-<script>(function(){if(location.protocol==="chrome-extension:"||!("serviceWorker"in navigator))return;var had=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!had)return;had=0;try{location.reload()}catch(e){}});navigator.serviceWorker.register("sw.js").catch(function(e){console.log("SW failed:",e)})})();</script><script id="m2028-cc2">
+<script>(function(){if(location.protocol==="chrome-extension:"||!("serviceWorker"in navigator))return;var had=!!navigator.serviceWorker.controller,reg=null,lastChk=0;function showSoon(){window.__m2028UpdReady=1;try{if(window.m2028ShowUpd)window.m2028ShowUpd()}catch(e){}}function check(force){if(!reg||document.getElementById("m2028upd"))return;var n=Date.now();if(!force&&n-lastChk<300000)return;lastChk=n;try{var p=reg.update();p&&p.catch&&p.catch(function(){})}catch(e){}}navigator.serviceWorker.addEventListener("controllerchange",function(){if(!had)return;had=0;showSoon()});navigator.serviceWorker.register("sw.js").then(function(r){reg=r;setTimeout(function(){check(1)},4000);document.addEventListener("visibilitychange",function(){if(!document.hidden)check(0)});addEventListener("online",function(){check(0)})}).catch(function(e){console.log("SW failed:",e)})})();</script><script id="m2028-cc2">
 (function(){
 const $=id=>document.getElementById(id),DEF={journal:{bg:"#17161a",tx:"#ece7e0",ac:"#e8a0b4"},dark:{bg:"#0a0000",tx:"#fff1ee",ac:"#e61f19"},light:{bg:"#faf4f2",tx:"#2a1210",ac:"#c8201a"},pink:{bg:"#ffb7ce",tx:"#4a1230",ac:"#ff6eb4"}},
 NAME={dark:"Dark",light:"Light",pink:"Girl",journal:"Journal"},
@@ -6339,6 +6339,7 @@ html:not(.m-ready) .dash-w,html:not(.m-ready) .dash-w *{transition:none!importan
   if(document.readyState==='complete')rdy();else addEventListener('load',rdy);
   setTimeout(function(){document.documentElement.classList.add('m-ready')},4000);
   function showUpd(){if(document.getElementById('m2028upd'))return;var b=document.createElement('button');b.id='m2028upd';b.textContent='New version ready - tap to refresh';b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:99999;padding:10px 16px;border-radius:12px;border:none;background:var(--ai,#4fd8a0);color:#000;font:600 13px system-ui;box-shadow:0 6px 24px rgba(0,0,0,.35);cursor:pointer';b.onclick=function(){location.reload()};document.body.appendChild(b)}
+  window.m2028ShowUpd=showUpd;if(window.__m2028UpdReady)showUpd();
   if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',function(e){if(e.data&&e.data.type==='M2028_UPDATED'){showUpd();try{window.m2028ExtRefresh&&window.m2028ExtRefresh()}catch(_){}}});
 })();
 </script>

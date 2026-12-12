@@ -2,6 +2,7 @@
 <html lang="en" class="m2028-solid-tabs">
 <head>
 <meta charset="UTF-8">
+<script>/* Catch an update message before the main app script has finished booting (slow phones). */if("serviceWorker"in navigator)navigator.serviceWorker.addEventListener("message",function(e){if(e.data&&e.data.type==="M2028_UPDATED")window.__m2028UpdReady=1});</script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="modulepreload" href="solid-2.js">
 <link rel="preconnect" href="https://lvzcctsqcpikisdzztot.supabase.co" crossorigin>
@@ -6339,7 +6340,7 @@ html:not(.m-ready) .dash-w,html:not(.m-ready) .dash-w *{transition:none!importan
   if(document.readyState==='complete')rdy();else addEventListener('load',rdy);
   setTimeout(function(){document.documentElement.classList.add('m-ready')},4000);
   function showUpd(){if(document.getElementById('m2028upd'))return;var b=document.createElement('button');b.id='m2028upd';b.textContent='New version ready - tap to refresh';b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:99999;padding:10px 16px;border-radius:12px;border:none;background:var(--ai,#4fd8a0);color:#000;font:600 13px system-ui;box-shadow:0 6px 24px rgba(0,0,0,.35);cursor:pointer';b.onclick=function(){location.reload()};document.body.appendChild(b)}
-  window.m2028ShowUpd=showUpd;if(window.__m2028UpdReady)showUpd();
+  window.m2028ShowUpd=showUpd;if(window.__m2028UpdReady){showUpd();try{window.m2028ExtRefresh&&window.m2028ExtRefresh()}catch(_){}}
   if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',function(e){if(e.data&&e.data.type==='M2028_UPDATED'){showUpd();try{window.m2028ExtRefresh&&window.m2028ExtRefresh()}catch(_){}}});
 })();
 </script>

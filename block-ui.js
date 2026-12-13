@@ -118,7 +118,20 @@
     '.mbk-adv summary:focus-visible .mbk-ico{box-shadow:0 0 0 2px var(--ai,#4fd8a0)}' +
     '.mbk-adv-b{padding:12px 14px 14px;margin:0;border-top:1px solid var(--b,rgba(128,128,128,.28))!important}' +
     '.mbk-note{display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border-radius:12px;background:var(--s2,rgba(128,128,128,.08));border:1px solid var(--b,rgba(128,128,128,.24));font-size:11.5px;line-height:1.45;color:var(--m2,#8a8f98)}' +
-    '.mbk-note svg{width:15px;height:15px;margin-top:1px;color:var(--ai-text,var(--ai,#4fd8a0))}';
+    '.mbk-note svg{width:15px;height:15px;margin-top:1px;color:var(--ai-text,var(--ai,#4fd8a0))}' +
+    '.mbk-hero{background:linear-gradient(135deg,color-mix(in srgb,var(--ai,#4fd8a0) 15%,var(--s1,#17181c)),color-mix(in srgb,var(--s1,#17181c) 94%,var(--ai,#4fd8a0)) 78%);border-color:color-mix(in srgb,var(--ai,#4fd8a0) 50%,var(--b,rgba(128,128,128,.28)));box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}' +
+    '.mbk-hero p{max-width:62ch}.mbk-hero b{font-size:14px}' +
+    '.mbk-card{background:color-mix(in srgb,var(--s1,#17181c) 90%,transparent);border-color:var(--b2,rgba(128,128,128,.34))}' +
+    '.mbk-msg{display:flex;flex-direction:column;gap:12px;max-width:760px;padding:20px 22px;border-radius:18px;border:1px solid var(--b2,rgba(128,128,128,.34));background:color-mix(in srgb,var(--s1,#17181c) 92%,transparent);color:var(--m2,#8a8f98);font-size:12.5px;line-height:1.6}' +
+    '.mbk-msg b{color:var(--tx,#f6f7fb);font-size:14px}' +
+    '.mbk-install{display:flex;flex-wrap:wrap;align-items:center;gap:9px}' +
+    '.mbk-msg .mbk-btn.p{padding:9px 15px}' +
+    '.mbk-msg .tiny{font-size:11px;color:var(--mt,#9ba2b6);line-height:1.5}' +
+    '.mbk-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:2px;width:100%}' +
+    '.mbk-steps>div{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:12px;border:1px solid var(--b,rgba(128,128,128,.24));background:var(--s2,rgba(128,128,128,.08))}' +
+    '.mbk-steps b{font-size:12px;color:var(--tx,#f6f7fb)}' +
+    '.mbk-steps span{font-size:11px;color:var(--mt,#9ba2b6);line-height:1.45}' +
+    '@media(max-width:600px){.mbk-msg{padding:16px 15px}.mbk-hero{padding:12px}.mbk-card{padding:12px}.mbk-steps{grid-template-columns:1fr}}';
 
   function injectStyle() {
     if (document.getElementById('mbk-style')) return;
@@ -265,7 +278,13 @@
     function render() {
       if (!root) return;
       if (opts.available && !opts.available()) {
-        root.innerHTML = '<div class="mbk"><div class="mbk-msg">' + esc(opts.unavailableMsg || 'Install and enable the M2028 extension to block websites and set daily limits.') + '</div></div>';
+        var um = esc(opts.unavailableMsg || 'Install and enable the M2028 extension to block websites and set daily limits.');
+        root.innerHTML = '<div class="mbk"><div class="mbk-msg">' +
+          '<div><b>Blocking runs through the free M2028 extension.</b><br>' + um + '</div>' +
+          '<div class="mbk-install"><button type="button" class="mbk-btn p" onclick="window.m2028ExtAction&&window.m2028ExtAction()">Install extension</button><span class="tiny">Chrome or Edge on desktop · about a minute</span></div>' +
+          '<div class="tiny">Why an extension: a website cannot stop you from opening other websites. The extension watches the tabs you open and enforces every block and daily limit after you install it.</div>' +
+          '<div class="mbk-steps"><div><b>1 · Install</b><span>Add the free extension to Chrome or Edge.</span></div><div><b>2 · Add a block</b><span>Pick a site or category; it locks for the day.</span></div><div><b>3 · Stay honest</b><span>Daily limits count real tab time, not guesses.</span></div></div>' +
+          '</div></div>';
         return;
       }
       if (!ready) {

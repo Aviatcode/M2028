@@ -2274,6 +2274,17 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
             requireInteraction: true,
             silent: CAN_PLAY_SOUND
           });
+          if (isLong) {
+            chrome.notifications.create('m2028_pomo_all_' + Date.now(), {
+              type: 'basic',
+              iconUrl: 'icon-192.png',
+              title: `🏆 All ${tot} Sessions Complete!`,
+              message: 'Great work today — enjoy your long break.',
+              priority: 2,
+              requireInteraction: true,
+              silent: CAN_PLAY_SOUND
+            });
+          }
         }
 
         st.mode = 'break';
@@ -2293,6 +2304,17 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         // Break over
         if (st.cur >= tot) {
           playPomoSound('end', phaseEnd);
+          if (onTime) {
+            chrome.notifications.create('m2028_pomo_cycle_' + Date.now(), {
+              type: 'basic',
+              iconUrl: 'icon-192.png',
+              title: '🎉 Daily Pomodoro Cycle Complete!',
+              message: 'Great work today. Rest and recover.',
+              priority: 2,
+              requireInteraction: true,
+              silent: CAN_PLAY_SOUND
+            });
+          }
 
           st.run = false;
           st.mode = 'focus';

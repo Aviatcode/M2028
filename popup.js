@@ -2146,6 +2146,12 @@
             ? `All ${st.tot} sessions done — take a ${breakLen / 60}-min long break.`
             : `Take a ${breakLen / 60}-min break.`
         );
+        if (isLong) {
+          showChromeNotification(
+            `🏆 All ${st.tot} Sessions Complete!`,
+            'Great work today — enjoy your long break.'
+          );
+        }
       }
 
       st.mode = 'break';
@@ -2162,6 +2168,12 @@
 
     pomFlash('#e8965a');
     if ((st.cur || 0) >= st.tot) {
+      if (onTime) {
+        showChromeNotification(
+          '🎉 Daily Pomodoro Cycle Complete!',
+          'Great work today. Rest and recover.'
+        );
+      }
       st.run = false;
       st.mode = 'focus';
       st.phaseLen = PF;

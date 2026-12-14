@@ -2127,8 +2127,7 @@
 
   function handlePomoCompletion(st) {
     const phaseEnd = st.endTs || Date.now();
-    // If the popup was closed and this phase ended minutes ago, don't pop a stale "done"
-    // notification — the background's 2-minute heads-up already covered it.
+    // If the popup was closed and this phase ended minutes ago, don't pop a stale break-start notification.
     const onTime = Math.abs(Date.now() - phaseEnd) <= POMO_ON_TIME_MS;
     claimAndPlayPomoSound(phaseEnd);
     st.tot = st.tot || 4;
@@ -2142,9 +2141,9 @@
       const breakLen = isLong ? PLB : PB;
       if (onTime) {
         showChromeNotification(
-          '✅ Session done!',
+          '☕ Break time',
           isLong
-            ? `All ${st.tot} sessions complete — take a ${breakLen / 60}-min break.`
+            ? `All ${st.tot} sessions done — take a ${breakLen / 60}-min long break.`
             : `Take a ${breakLen / 60}-min break.`
         );
       }
@@ -2163,7 +2162,6 @@
 
     pomFlash('#e8965a');
     if ((st.cur || 0) >= st.tot) {
-      if (onTime) showChromeNotification('🎉 All sessions complete!', 'Great work today.');
       st.run = false;
       st.mode = 'focus';
       st.phaseLen = PF;
@@ -2175,7 +2173,6 @@
       clearInterval(pomoInterval);
       updatePomoDisplay(st);
     } else {
-      if (onTime) showChromeNotification('☕ Break over!', 'Starting your next focus session.');
       st.mode = 'focus';
       st.phaseLen = PF;
       st.rem = PF;

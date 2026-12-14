@@ -2069,18 +2069,19 @@ async function playPomoSound(kind, phaseEnd) {
   }
 }
 
-// Pomodoro notifications arrive 2 minutes BEFORE a phase ends (a heads-up), never late.
-const POMO_NOTIFY_LEAD_MS = 2 * 60 * 1000;
+// Pomodoro shows exactly one notification: when a break starts (the focus session ends).
 const POMO_ON_TIME_MS = 15 * 1000;
 
 async function schedulePomoAlarms(st) {
   try {
     await chrome.alarms.clear('m2028_pomo_alarm');
     await chrome.alarms.clear('m2028_pomo_warn');
-    // Clear any previously-scheduled periodic "time left" pings
+    // Remove the silent live-countdown notification used by earlier versions.
+    try { await chrome.notifications.clear('m2028_pomo_live'); } catch (e) {}
+    // Clear all old countdown / warning alarms created by earlier versions
     const existing = await chrome.alarms.getAll();
     await Promise.all(
-      existing.filter((a) => a.name.indexOf('m2028_pomo_ping_') === 0).map((a) => chrome.alarms.clear(a.name))
+      existing.filter((a) => a.name.indexOf('m2028_pomo_ping_') === 0 || a.name === 'm2028_pomo_warn').map((a) => chrome.alarms.clear(a.name))
     );
     // Clear any previously-scheduled per-minute badge-refresh alarms
     await Promise.all(
@@ -2088,20 +2089,7 @@ async function schedulePomoAlarms(st) {
     );
     if (!st || !st.run || !st.endTs) return;
     const now = Date.now();
-    const warnAt = st.endTs - POMO_NOTIFY_LEAD_MS;
-    if (warnAt > now + 2000) chrome.alarms.create('m2028_pomo_warn', { when: warnAt });
     chrome.alarms.create('m2028_pomo_alarm', { when: Math.max(st.endTs, now + 1000) });
-
-    // Periodic reminders: every 2 min while more than 10 min remain, every 1 min inside the final 10
-    // (the 2-min mark has its own heads-up alarm, and the final minute is left to the end alarm).
-    // Scheduled as real chrome.alarms (not a page setTimeout loop), so they fire on time even if no
-    // tab is open or the browser is backgrounded — this is what was making the 10-min ones run late.
-    let idx = 0;
-    for (let M = Math.floor((st.endTs - now) / 60000); M >= 3; M--) {
-      if (M > 10 && M % 2) continue;
-      const t = st.endTs - M * 60000;
-      if (t > now + 2000) chrome.alarms.create('m2028_pomo_ping_' + (idx++), { when: t });
-    }
 
     // Badge-refresh alarms fired exactly on every whole-minute boundary between now and endTs, so the
     // toolbar badge updates the instant the true remaining time ticks over to a new minute instead of
@@ -2233,46 +2221,6 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
       const res = await chrome.storage.local.get(['pom_state', 'm_pomLive']);
       updatePomoBadge(res.pom_state || res.m_pomLive || null);
     } catch (e) {}
-  } else if (alarm.name === 'm2028_pomo_warn') {
-    // Heads-up fired 2 minutes before the phase end.
-    try {
-      const res = await chrome.storage.local.get(['pom_state', 'm_pomLive']);
-      const st = res.pom_state || res.m_pomLive;
-      if (!st || !st.run || !st.endTs) return;
-      const left = st.endTs - Date.now();
-      // Ignore stale warnings (phase already changed or restarted).
-      if (left < 3000 || left > POMO_NOTIFY_LEAD_MS + 8000) return;
-      chrome.notifications.create('m2028_pomo_warn_' + st.endTs, {
-        type: 'basic',
-        iconUrl: 'icon-192.png',
-        title: st.mode === 'focus' ? '⏳ Focus ends in 2 minutes' : '⏳ Break ends in 2 minutes',
-        message: st.mode === 'focus'
-          ? 'Wrap up what you are doing — your break starts soon.'
-          : 'Get ready — the next focus session starts soon.',
-        priority: 2,
-        requireInteraction: false
-      });
-    } catch (e) {
-      console.warn('Pomo warning error:', e);
-    }
-  } else if (alarm.name.indexOf('m2028_pomo_ping_') === 0) {
-    try {
-      const res = await chrome.storage.local.get(['pom_state', 'm_pomLive']);
-      const st = res.pom_state || res.m_pomLive;
-      if (!st || !st.run || !st.endTs) return;
-      const remMs = st.endTs - Date.now();
-      if (remMs < 60 * 1000) return; // too close to the end — the warn/end alarms already cover this
-      const remMin = Math.round(remMs / 60000);
-      // Fixed id: each update replaces the previous one in place (no stacking), and it is silent.
-      chrome.notifications.create('m2028_pomo_live', {
-        type: 'basic',
-        iconUrl: 'icon-192.png',
-        title: `⏳ ~${remMin} min left — ${st.mode === 'focus' ? 'Focus' : 'Break'}`,
-        message: 'Ends ' + new Date(st.endTs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        priority: 0,
-        silent: true
-      });
-    } catch (e) {}
   } else if (alarm.name === 'm2028_timer_alarm') {
     // Timer reached 0!
     try {
@@ -2320,8 +2268,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
           chrome.notifications.create('m2028_pomo_end_' + Date.now(), {
             type: 'basic',
             iconUrl: 'icon-192.png',
-            title: isLong ? `🏆 All ${tot} Sessions Complete!` : '✅ Focus Session Done!',
-            message: isLong ? 'Awesome work! Take a 30-min long break.' : `Take a ${breakLen / 60}-min break. Refresh and stretch!`,
+            title: '☕ Break time',
+            message: isLong ? `All ${tot} sessions done — take a ${breakLen / 60}-min long break.` : `Take a ${breakLen / 60}-min break. Refresh and stretch!`,
             priority: 2,
             requireInteraction: true,
             silent: CAN_PLAY_SOUND
@@ -2345,17 +2293,6 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         // Break over
         if (st.cur >= tot) {
           playPomoSound('end', phaseEnd);
-          if (onTime) {
-            chrome.notifications.create('m2028_pomo_cycle_' + Date.now(), {
-              type: 'basic',
-              iconUrl: 'icon-192.png',
-              title: '🎉 Daily Pomodoro Cycle Complete!',
-              message: 'All scheduled sessions finished! Great discipline today.',
-              priority: 2,
-              requireInteraction: true,
-              silent: CAN_PLAY_SOUND
-            });
-          }
 
           st.run = false;
           st.mode = 'focus';
@@ -2373,17 +2310,6 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
           await pushPomodoroCloud();
         } else {
           playPomoSound('end', phaseEnd);
-          if (onTime) {
-            chrome.notifications.create('m2028_pomo_next_' + Date.now(), {
-              type: 'basic',
-              iconUrl: 'icon-192.png',
-              title: '☕ Break Over!',
-              message: `Starting focus session ${(st.cur || 0) + 1} of ${tot}. Let's dive in!`,
-              priority: 2,
-              requireInteraction: true,
-              silent: CAN_PLAY_SOUND
-            });
-          }
 
           st.mode = 'focus';
           st.phaseLen = 3000;
@@ -2748,5 +2674,8 @@ chrome.storage.local.get(['pom_state', 'm_pomLive'], (res) => {
   if (st && st.run && st.endTs) {
     updatePomoBadge(st);
     schedulePomoAlarms(st);
+  } else {
+    // Also clears old countdown / 2-minute warning alarms from earlier versions.
+    schedulePomoAlarms(null);
   }
 });

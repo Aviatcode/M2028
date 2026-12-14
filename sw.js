@@ -8,8 +8,8 @@ importScripts('reminders-sw.js'); // background task + medicine reminders (messa
 //    the network; a new deploy shows up on the next open after it downloads.
 // 2) OFFLINE: the app opens even with no connection (your data is in
 //    localStorage already). Cloud sync simply resumes when you're back online.
-// 3) NOTIFICATIONS: the ongoing Pomodoro/tasks notification (tag 'm2028-live')
-//    and tap-to-open behaviour from before are unchanged.
+// 3) NOTIFICATIONS: task, medicine, activity and break-start reminders; tap-to-open
+//    behaviour from before is unchanged.
 //
 // 4) BACKGROUND SYNC: when the page can't (or may not be able to) finish
 //    uploading your changes - offline, tab closed, app swiped away - it parks
@@ -37,7 +37,7 @@ importScripts('reminders-sw.js'); // background task + medicine reminders (messa
 // it only shows what the page last told it to. If the browser suspends the
 // page for a long time the notification stops updating until the app reopens.
 
-const VERSION = 'v48';
+const VERSION = 'v49';
 const SHELL_CACHE = 'm2028-shell-' + VERSION;
 const LIB_CACHE = 'm2028-lib-' + VERSION;
 const SHELL_FILES = ['./', 'index.html', 'manifest.json', 'app.webmanifest', 'icon-192.png', 'apple-touch-icon.png', 'push.js', 'leaf-icons.css', 'pom-duo.webp', 'ios-share.js', 'notes.js', 'thalaivar.js', 'thalaivar.css', 'solid-2.js', 'solid-tabs.js'];

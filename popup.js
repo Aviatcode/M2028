@@ -2168,12 +2168,7 @@
 
     pomFlash('#e8965a');
     if ((st.cur || 0) >= st.tot) {
-      if (onTime) {
-        showChromeNotification(
-          '🎉 Daily Pomodoro Cycle Complete!',
-          'Great work today. Rest and recover.'
-        );
-      }
+      // The last break ends quietly; the all-sessions alert already fired when the last focus ended.
       st.run = false;
       st.mode = 'focus';
       st.phaseLen = PF;
@@ -2209,6 +2204,8 @@
 
   function pomEndSession() {
     const st = getPomoSavedState();
+    const wasActive = st.run || st.mode === 'break' || st.cur > 0 ||
+      (st.mode === 'focus' && (st.rem || PF) < (st.phaseLen || PF));
     let partial = null;
     if (st.mode === 'focus') {
       const rem = st.run && st.endTs
@@ -2233,12 +2230,14 @@
     updatePomoDisplay(st);
     _lastLogSig = '';
     renderPomLog();
-    showChromeNotification(
-      'Session ended.',
-      partial
-        ? `Saved ${fmtTime(partial.el)} of ${st.sub || 'General'} — stopped at ${partial.t}.`
-        : 'Focus timer reset to 50 minutes.'
-    );
+    if (wasActive) {
+      showChromeNotification(
+        'Session ended.',
+        partial
+          ? `Saved ${fmtTime(partial.el)} of ${st.sub || 'General'} — stopped at ${partial.t}.`
+          : 'Focus timer reset to 50 minutes.'
+      );
+    }
   }
 
   function resetPomo() {

@@ -2069,7 +2069,8 @@ async function playPomoSound(kind, phaseEnd) {
   }
 }
 
-// Pomodoro shows exactly one notification: when a break starts (the focus session ends).
+// Pomodoro alerts: a break starts, all sessions are complete, or the user ends the session manually.
+// There are no live/countdown notifications and no alert when the final break ends.
 const POMO_ON_TIME_MS = 15 * 1000;
 
 async function schedulePomoAlarms(st) {
@@ -2303,18 +2304,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
       } else {
         // Break over
         if (st.cur >= tot) {
+          // The last break ends quietly; the all-sessions alert already fired when the last focus ended.
           playPomoSound('end', phaseEnd);
-          if (onTime) {
-            chrome.notifications.create('m2028_pomo_cycle_' + Date.now(), {
-              type: 'basic',
-              iconUrl: 'icon-192.png',
-              title: '🎉 Daily Pomodoro Cycle Complete!',
-              message: 'Great work today. Rest and recover.',
-              priority: 2,
-              requireInteraction: true,
-              silent: CAN_PLAY_SOUND
-            });
-          }
 
           st.run = false;
           st.mode = 'focus';

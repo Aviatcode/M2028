@@ -37,7 +37,7 @@ importScripts('reminders-sw.js'); // background task + medicine reminders (messa
 // it only shows what the page last told it to. If the browser suspends the
 // page for a long time the notification stops updating until the app reopens.
 
-const VERSION = 'v50';
+const VERSION = 'v51';
 const SHELL_CACHE = 'm2028-shell-' + VERSION;
 const LIB_CACHE = 'm2028-lib-' + VERSION;
 const SHELL_FILES = ['./', 'index.html', 'manifest.json', 'app.webmanifest', 'icon-192.png', 'apple-touch-icon.png', 'push.js', 'leaf-icons.css', 'pom-duo.webp', 'ios-share.js', 'notes.js', 'thalaivar.js', 'thalaivar.css', 'solid-2.js', 'solid-tabs.js'];
@@ -168,20 +168,11 @@ self.addEventListener('notificationclick', (event) => {
   })());
 });
 
-// The page can ask the worker to update or clear the live notification via
-// postMessage, as a fallback alongside direct registration.showNotification().
+// Old versions posted live countdown notifications. They are gone now; only
+// clear any notification left behind by those versions.
 self.addEventListener('message', (event) => {
   const data = event.data || {};
-  if (data.type === 'SHOW_LIVE_NOTIF') {
-    self.registration.showNotification(data.title, {
-      body: data.body,
-      tag: 'm2028-live',
-      renotify: false,
-      silent: true,
-      icon: data.icon,
-      badge: data.icon,
-    });
-  } else if (data.type === 'CLOSE_LIVE_NOTIF') {
+  if (data.type === 'CLOSE_LIVE_NOTIF') {
     self.registration.getNotifications({ tag: 'm2028-live' }).then((list) => {
       list.forEach((n) => n.close());
     });

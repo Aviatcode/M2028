@@ -11,20 +11,27 @@ function db(){return new Promise(function(ok,no){var r=indexedDB.open(DB,1);r.on
 function put(k,v){return db().then(function(d){return new Promise(function(ok){var t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=ok;t.onerror=ok})})}
 function get(k){return db().then(function(d){return new Promise(function(ok){var q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=function(){ok(q.result)};q.onerror=function(){ok()}})})}
 function show(x){return self.registration.showNotification(x.title,{body:x.body||'',icon:'icon-192.png',badge:'icon-192.png',vibrate:[200,100,200],tag:x.tag||('m2028-bg-'+(x.k||x.title)),renotify:true,requireInteraction:!/^(m2028-)?pom/.test(x.tag||x.k||''),data:{url:self.registration.scope}})}
-function fireDue(){return Promise.all([get('list'),get('fired')]).then(function(r){
-  var L=r[0]||[],F=r[1]||{},now=Date.now(),jobs=[],keep={};
-  L.forEach(function(x){if(F[x.k])keep[x.k]=1;if(x.ts<=now&&now-x.ts<216e5&&!F[x.k]){keep[x.k]=1;F[x.k]=1;jobs.push(show(x))}});
+function isPom(x){return !!(x&&(x.tag==='m2028-pom'||/^pom_/.test(x.k||'')))}
+function fireDue(){return Promise.all([get('list'),get('fired'),get('ext')]).then(function(r){
+  var L=r[0]||[],F=r[1]||{},hasExt=!!r[2],now=Date.now(),jobs=[],keep={};
+  L.forEach(function(x){if(F[x.k])keep[x.k]=1;if(x.ts<=now&&now-x.ts<216e5&&!F[x.k]){keep[x.k]=1;F[x.k]=1;if(!(hasExt&&!IOS&&isPom(x)))jobs.push(show(x))}});
   Object.keys(F).forEach(function(k){if(!keep[k])delete F[k]});
   return Promise.all(jobs).then(function(){return put('fired',F)}).then(function(){return jobs.length})})}
 self.addEventListener('message',function(e){var d=e.data;if(d&&d.type==='m2028-reminders'&&Array.isArray(d.list))e.waitUntil(put('list',d.list));
   /* real text for the opaque jobs the push server holds; it never leaves this device */
-  if(d&&d.type==='m2028-push-map'&&d.map)e.waitUntil(put('pmap',d.map))});
+  if(d&&d.type==='m2028-push-map'&&d.map)e.waitUntil(put('pmap',d.map));
+  /* this browser runs the extension, so the extension already shows Pomodoro alerts */
+  if(d&&d.type==='m2028-ext-present')e.waitUntil(put('ext',!!d.value))});
 self.addEventListener('periodicsync',function(e){if(e.tag==='m2028-reminders')e.waitUntil(fireDue())});
 self.addEventListener('push',function(e){var d={};try{d=e.data?e.data.json():{}}catch(x){}
-  e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(function(cs){
-    /* if the app is on screen it already shows its own alert, so don't double up */
-    if(!IOS&&cs.some(function(c){return c.visibilityState==='visible'}))return;
-    if(d&&d.k)return get('pmap').then(function(m){return show((m&&m[d.k])||d)});
-    return d&&d.title?show(d):fireDue().then(function(n){if(!n&&IOS)return show({title:'\u23F0 M2028',body:'You have a reminder',tag:'m2028-push'})})}))});
+  e.waitUntil(Promise.all([get('pmap'),get('ext')]).then(function(r){
+    var map=r[0]||{},hasExt=!!r[1],x=(d&&d.k)?(map[d.k]||d):d;
+    return self.clients.matchAll({type:'window',includeUncontrolled:true}).then(function(cs){
+      /* the extension on this computer already shows the Pomodoro alert */
+      if(!IOS&&hasExt&&isPom(x))return;
+      /* if the app is on screen it already shows its own alert, so don't double up */
+      if(!IOS&&cs.some(function(c){return c.visibilityState==='visible'}))return;
+      if(d&&d.k)return show(x);
+      return d&&d.title?show(d):fireDue().then(function(n){if(!n&&IOS)return show({title:'\u23F0 M2028',body:'You have a reminder',tag:'m2028-push'})})})}))});
 /* notification taps are handled by sw.js */
 })();

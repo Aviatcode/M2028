@@ -2266,25 +2266,23 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         // Break sound: starts right away and plays alongside the phase change (it never delays it)
         playPomoSound('session', phaseEnd);
         if (onTime) {
-          chrome.notifications.create('m2028_pomo_end_' + Date.now(), {
+          // One alert per break start. On the last focus session the all-done notification
+          // also announces the long break, instead of posting a second "Break time" alert.
+          // The id is tied to the phase end so the popup's copy of the same alert replaces
+          // this notification instead of appearing as a duplicate.
+          const nid = (isLong ? 'm2028_pomo_all_' : 'm2028_pomo_end_') + phaseEnd;
+          chrome.notifications.create(nid, {
             type: 'basic',
             iconUrl: 'icon-192.png',
-            title: '☕ Break time',
-            message: isLong ? `All ${tot} sessions done — take a ${breakLen / 60}-min long break.` : `Take a ${breakLen / 60}-min break. Refresh and stretch!`,
+            title: isLong ? `🏆 All ${tot} Sessions Complete!` : '☕ Break time',
+            message: isLong ? `Great work today — take a ${breakLen / 60}-min long break.` : `Take a ${breakLen / 60}-min break. Refresh and stretch!`,
             priority: 2,
             requireInteraction: true,
             silent: CAN_PLAY_SOUND
           });
           if (isLong) {
-            chrome.notifications.create('m2028_pomo_all_' + Date.now(), {
-              type: 'basic',
-              iconUrl: 'icon-192.png',
-              title: `🏆 All ${tot} Sessions Complete!`,
-              message: 'Great work today — enjoy your long break.',
-              priority: 2,
-              requireInteraction: true,
-              silent: CAN_PLAY_SOUND
-            });
+            // Older builds posted a separate "Break time" alert for this same moment.
+            try { chrome.notifications.clear('m2028_pomo_end_' + phaseEnd); } catch (e) {}
           }
         }
 

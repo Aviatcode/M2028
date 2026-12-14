@@ -2140,16 +2140,22 @@
       const isLong = st.cur % st.tot === 0;
       const breakLen = isLong ? PLB : PB;
       if (onTime) {
-        showChromeNotification(
-          '☕ Break time',
-          isLong
-            ? `All ${st.tot} sessions done — take a ${breakLen / 60}-min long break.`
-            : `Take a ${breakLen / 60}-min break.`
-        );
+        // One combined alert on the last session, and the same notification id as the
+        // background worker. If both notice this phase end, Chrome updates the one
+        // notification instead of showing the same alert twice.
         if (isLong) {
           showChromeNotification(
             `🏆 All ${st.tot} Sessions Complete!`,
-            'Great work today — enjoy your long break.'
+            `Great work today — take a ${breakLen / 60}-min long break.`,
+            'm2028_pomo_all_' + phaseEnd,
+            true
+          );
+        } else {
+          showChromeNotification(
+            '☕ Break time',
+            `Take a ${breakLen / 60}-min break.`,
+            'm2028_pomo_end_' + phaseEnd,
+            true
           );
         }
       }
@@ -3129,15 +3135,18 @@
     renderPomLog();
   }
 
-  function showChromeNotification(title, message) {
+  function showChromeNotification(title, message, id, silent) {
     if (typeof chrome !== 'undefined' && chrome.notifications && chrome.notifications.create) {
-      chrome.notifications.create({
+      const opts = {
         type: 'basic',
         iconUrl: 'icon-192.png',
         title: title,
         message: message,
         priority: 2
-      });
+      };
+      if (silent) opts.silent = true;
+      if (id) chrome.notifications.create(id, opts);
+      else chrome.notifications.create(opts);
     }
   }
 

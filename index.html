@@ -2886,7 +2886,7 @@ function sendNotif(e,t,n){try{if(!n||!/^m2028-(task|med|test|act|pom)/.test(n))r
 try{if(!localStorage.getItem("m2028_pomNotifClean2")){setTimeout(function(){closePomoNotifications("");try{localStorage.setItem("m2028_pomNotifClean2","1")}catch(e){}},2500)}}catch(e){}
 function getTodayTaskLines(e){return getPendingTasks().slice(0,e||3).map(e=>e.text)}function _liveEvery(r){return r<=600?6e4:12e4}
 function updateLiveNotification(){/* intentionally empty: no live/countdown Pomodoro notifications */}
-document.addEventListener("visibilitychange",()=>{if(document.hidden&&pomRun&&!extOwnsPomoAudio())try{updateLiveNotification(!0)}catch(e){}if(!document.hidden&&pomRun){const e=JSON.parse(localStorage.getItem(POM_KEY)||"{}");e.endTs&&(pomRem=Math.max(0,Math.round((e.endTs-Date.now())/1e3)),pomRem<=0&&completeIfExpired()),updatePomUI(),extOwnsPomoAudio()||updateLiveNotification()}}),window.addEventListener("pageshow",()=>{loadPomState(),updatePomUI(),extOwnsPomoAudio()||updateLiveNotification()});function startLiveNotifLoop(){closeLiveNotification()}function stopLiveNotifLoop(){closeLiveNotification()}function closeLiveNotification(){window.__lnT=0;window.__lnS=null;window.__lnR=0;window.__lnK=null;"serviceWorker"in navigator&&navigator.serviceWorker.ready.then(e=>{e.getNotifications({tag:"m2028-live"}).then(e=>e.forEach(e=>e.close()))}).catch(()=>{})}const IS_IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||"MacIntel"===navigator.platform&&navigator.maxTouchPoints>1,IS_STANDALONE=!0===window.navigator.standalone||!!(window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches);function iosNotifHelp(){if(document.getElementById("iosNotifOv"))return;const e=document.createElement("div");e.className="ov op",e.id="iosNotifOv",e.style.zIndex="100000",e.innerHTML='<div class="mo" style="max-width:370px"><div class="mot">Turn on notifications on iPhone</div><div style="font-size:13px;color:var(--m2);line-height:1.6;margin-bottom:12px">iPhone only allows web-app notifications after the app is added to your Home Screen (iOS 16.4 or newer).<ol style="margin:10px 0 0 18px;padding:0"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button, then <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open <b>M2028</b> from the new Home Screen icon (not from Safari).</li><li>Tap <b>Account</b> then <b>Notifications</b>, and choose <b>Allow</b>.</li></ol></div><div style="font-size:12px;color:var(--mt);line-height:1.5;margin-bottom:14px">After you tap Allow, reminders are delivered by push, so they can arrive even when M2028 is closed. If they stop, check iPhone Settings, Notifications, M2028.</div><button class="btn b-ai" id="iosNotifOk" style="width:100%">Got it</button></div>',document.body.appendChild(e);const t=()=>e.parentNode&&e.parentNode.removeChild(e);e.querySelector("#iosNotifOk").onclick=t,e.addEventListener("click",n=>{n.target===e&&t()})}function reqNotif(e){if(IS_IOS&&(!("Notification"in window)||!IS_STANDALONE))return void(e!==!0&&iosNotifHelp());if("Notification"in window)return"granted"===Notification.permission?(e!==!0&&banner("Notifications already on!"),void schedNotifs()):void("denied"!==Notification.permission?Notification.requestPermission().then(e=>{const t=document.getElementById("nBtn");"granted"===e?(banner("Notifications enabled!"),t&&(t.textContent="Notifications On"),schedNotifs(),startLiveNotifLoop(),IS_IOS&&window.m2028PushRegister&&setTimeout(window.m2028PushRegister,300)):(banner("Notifications blocked."),t&&(t.textContent="Notifications Blocked"))}):banner(IS_IOS?"Notifications are blocked. Open the iPhone Settings app, tap Notifications, choose M2028, and turn on Allow Notifications.":"Blocked. Enable in phone Settings → Apps → Browser → Notifications."));banner("Notifications are not supported in this browser.")}function schedNotifs(){return;if("granted"!==Notification.permission)return;const e=new Date;[{h:6,m:30,t:"📰 Hindu time",b:"30 min — read The Hindu now"},{h:16,m:30,t:"📚 Study time",b:"4:30 PM — AI/Python Pomodoro"},{h:18,m:0,t:"💪 Workout time",b:"6 PM — Mon/Wed/Fri workout"},{h:19,m:30,t:"📖 NCERT time",b:"7:30 PM — NCERT Pomodoro"},{h:20,m:30,t:"🔄 Revision time",b:"10 min revision before bed"}].forEach(t=>{const n=new Date;n.setHours(t.h,t.m,0,0);const o=n-e;o>0&&setTimeout(()=>sendNotif(t.t,t.b),o)});const t=new Date,n=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1,0,0,10,0);setTimeout(()=>{onNewDay(),schedNotifs()},n-t)}function onNewDay(){try{renderDash()}catch(e){}try{renderHabits()}catch(e){}try{renderTasks()}catch(e){}try{renderCal()}catch(e){}sendNotif("🌅 Good morning!","New day — habits reset. Let's go!")}function warmAudio(){const e=getAudioCtx();if(e){"suspended"===e.state&&e.resume().catch(()=>{});try{const t=e.createOscillator(),n=e.createGain();t.connect(n),n.connect(e.destination),n.gain.setValueAtTime(0,e.currentTime),t.start(),t.stop(e.currentTime+.001)}catch(e){}}}document.addEventListener("click",warmAudio),document.addEventListener("touchend",warmAudio),document.addEventListener("visibilitychange",()=>{if(!document.hidden){const e=getAudioCtx();e&&"suspended"===e.state&&e.resume().catch(()=>{})}});const _idle=(e,t)=>"requestIdleCallback"in window?requestIdleCallback(e,{timeout:t||1e3}):setTimeout(e,50);function init(){document.getElementById("bfDate").value=TK(),"Notification"in window&&"granted"===Notification.permission&&(document.getElementById("nBtn").textContent="Notifications On",schedNotifs()),function e(){const t=new Date,n=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1,0,0,15,0);setTimeout(()=>{try{renderDash()}catch(e){}try{renderHabits()}catch(e){}try{renderTasks()}catch(e){}try{renderCal()}catch(e){}e()},n-t)}(),applyTheme(),repairCustomWidgets(),migrateChecklistWidgets(),applyDashCfg(),applyUpscTitle(),initNSDR(),applyNavPos(),loadPomState(),renderDash(),renderTasks();const e=[migrateAiTrack,checkAutoScorecard,checkDailyQuotePopup],t=()=>{const n=e.shift();if(n){try{n()}catch(e){}e.length&&_idle(t,400)}};setTimeout(()=>_idle(t,1500),300),_taskTick(),updatePomUI(),pomRun&&startLiveNotifLoop()}function _taskTick(){checkTaskReminders(),window.checkMedReminders&&window.checkMedReminders(),document.hidden||(showTaskAlerts(),window.showMedAlerts&&window.showMedAlerts())}setInterval(syncQuoteText,6e4),setInterval(_taskTick,15e3),document.addEventListener("visibilitychange",()=>{"visible"===document.visibilityState&&_taskTick()}),window.addEventListener("focus",_taskTick),window.addEventListener("pageshow",_taskTick),document.addEventListener("click",e=>{const t=document.getElementById("mobileNavCollapse"),n=document.getElementById("mnbToggler");t&&t.classList.contains("open")&&(t.contains(e.target)||n&&n.contains(e.target)||closeMobileNav())});const SUPA_URL="https://lvzcctsqcpikisdzztot.supabase.co",SUPA_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2emNjdHNxY3Bpa2lzZHp6dG90Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE3MDk4OTQsImV4cCI6MjA5NzI4NTg5NH0.Z1GejKEAkFuJmum-amd5zin8TFEIaeptroRtjFmojdw";let supa=null,_user=null,_cloudOK=!1,_realtimeChannel=null;const _dirty=new Set;let _legacy=!1;try{const e=localStorage.getItem("m_sync_dirty");null===e?_legacy=!0:JSON.parse(e).forEach(e=>_dirty.add(e))}catch(e){_legacy=!0}function _saveDirty(){try{localStorage.setItem("m_sync_dirty",JSON.stringify([..._dirty]))}catch(e){}}const _ver={},_inflight={},_again={},_sent={},_seen={},_retry={};let _rtLive=!1,_rtRetry=null;const _ts=e=>e?new Date(e).getTime():0;function _canon(e){return void 0===e?"u":e&&"object"==typeof e?Array.isArray(e)?"["+e.map(_canon).join(",")+"]":"{"+Object.keys(e).sort().map(t=>JSON.stringify(t)+":"+_canon(e[t])).join(",")+"}":JSON.stringify(e)}const _isObj=e=>!!e&&"object"==typeof e&&!Array.isArray(e),_idArr=e=>Array.isArray(e)&&e.every(e=>e&&"object"==typeof e&&void 0!==e.id);function _m3(e,t,n){const o=_canon(t),a=_canon(n),i=_canon(e);if(o===a)return t;if(o===i)return n;if(a===i)return t;if(_isObj(t)&&_isObj(n)){const o=_isObj(e)?e:{},a={};return new Set([...Object.keys(n),...Object.keys(t)]).forEach(e=>{const i=_m3(o[e],t[e],n[e]);void 0!==i&&(a[e]=i)}),a}if(_idArr(t)&&_idArr(n)){const o=new Map((_idArr(e)?e:[]).map(e=>[e.id,e])),a=new Map(t.map(e=>[e.id,e])),i=new Map(n.map(e=>[e.id,e])),s=new Set,r=[];return[...n,...t].forEach(e=>{if(s.has(e.id))return;s.add(e.id);const t=_m3(o.get(e.id),a.get(e.id),i.get(e.id));void 0!==t&&r.push(t)}),r}return t}function _isDirty(e,t){return _dirty.has(e)||_legacy&&_getLocalTs(e)>t}let _syncReady=!1,_pendingPushKeys=new Set,_lastCloudValues={};const LOCAL_ONLY=new Set(["tasks","meds","medLog","taskRemindersFired","hubNotes"]),GUARD_KEYS=["habs","tasks"],DEVICE_KEYS=(function(){var s=new Set(["guestMode","hadSession"]),me=(window.M2028Device&&M2028Device.cls)||"laptop";["dashCfg","navHidden","navOrder","navLabels","navPos"].forEach(function(b){["phone","tablet","laptop"].forEach(function(d){if(d!==me)s.add(b+"__"+d)})});["phone","tablet","laptop"].forEach(function(d){s.add("navInit__"+d)});return s})();function isLocalOnlyKey(k){return LOCAL_ONLY.has(k)||/^jn_/.test(k)}function _isEmptyValue(e){return null==e||(Array.isArray(e)?0===e.length:"object"==typeof e&&0===Object.keys(e).length)}let _supaP=null;function loadSupa(){return _supaP||(_supaP=new Promise(e=>{const t=()=>{try{"undefined"!=typeof supabase&&(supa=supabase.createClient(SUPA_URL,SUPA_KEY),_cloudOK=!0)}catch(e){console.warn("Supabase init failed, continuing in local-only mode:",e)}e(_cloudOK)};if("undefined"!=typeof supabase)return t();const n=document.createElement("script");n.crossOrigin="anonymous",n.src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js",n.async=!0,n.onload=t,n.onerror=()=>e(!1),document.head.appendChild(n)}),_supaP)}function getAllKeys(){const e=["habs","hd","us","as","bfLog","ml","plans","hl","cd","scheds","tasks","pd","plog","bestSt","customWidgets","miles","aic","myProj","phases","upscTitle","customBooks","theme","customColors","pomSessions","upscHidden","roadHead","period","pomSubjects","pomLive","freeLayout","freeLayoutTablet","freeLayoutPhone","profilePic","hubNotes","wrappedArchive","pomSubjectsArchive"];["dashCfg","navHidden","navOrder","navLabels","navPos"].forEach(function(b){["phone","tablet","laptop"].forEach(function(d){e.push(b+"__"+d)})});for(let t=0;t<localStorage.length;t++){const n=localStorage.key(t);n&&n.startsWith("m_ch_")&&e.push(n.replace("m_",""))}return e}const _pushDebTimer={},_pushDebResolvers={},PUSH_DEBOUNCE_MS=600;function push(e,t){if(!_user||!_cloudOK||isLocalOnlyKey(e)||DEVICE_KEYS.has(e))return Promise.resolve();if(!_syncReady&&!t)return _pendingPushKeys.add(e),Promise.resolve();if(t)return _pushNow(e,t);return new Promise(r=>{(_pushDebResolvers[e]=_pushDebResolvers[e]||[]).push(r),clearTimeout(_pushDebTimer[e]),_pushDebTimer[e]=setTimeout(()=>{delete _pushDebTimer[e];const rs=_pushDebResolvers[e]||[];delete _pushDebResolvers[e];_pushNow(e).then(()=>rs.forEach(r=>r()))},"pomLive"===e?0:PUSH_DEBOUNCE_MS)})}function _pushNow(e,t){if(_inflight[e])return _again[e]=!0,_inflight[e];const n=_doPush(e,t).finally(()=>{if(delete _inflight[e],_again[e])return _again[e]=!1,_pushNow(e,t)});return _inflight[e]=n,n}async function _doPush(e,t){const n=S.g(e);if(null===n)return;if(GUARD_KEYS.includes(e)&&_isEmptyValue(n)&&!_isEmptyValue(_lastCloudValues[e]))try{await supa.from("user_data").upsert({user_id:_user.id,data_key:e+"__backup",data_value:_lastCloudValues[e],updated_at:(new Date).toISOString()},{onConflict:"user_id,data_key"}),console.warn(`Backed up previous '${e}' before overwriting with an empty value. Restore with restoreFromBackup("${e}") if this wasn't intentional.`)}catch(e){console.warn("Backup-before-overwrite failed:",e)}const o=_ver[e]||0,a=Date.now();(_sent[e]=_sent[e]||[]).push(a),_sent[e].length>8&&_sent[e].shift();try{const{error:t}=await supa.from("user_data").upsert({user_id:_user.id,data_key:e,data_value:n,updated_at:new Date(a).toISOString()},{onConflict:"user_id,data_key"});if(t)throw t;_seen[e]=a,_retry[e]=0,(_ver[e]||0)===o&&_dirty.delete(e)&&_saveDirty()}catch(n){console.warn("Push failed, will retry:",n);const o=_retry[e]=(_retry[e]||0)+1;setTimeout(()=>push(e,t),Math.min(3e4,1e3*Math.pow(2,o)))}}/* ===== v7: sign-out waits until everything is confirmed in the cloud ===== */
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&pomRun&&!extOwnsPomoAudio())try{updateLiveNotification(!0)}catch(e){}if(!document.hidden&&pomRun){const e=JSON.parse(localStorage.getItem(POM_KEY)||"{}");e.endTs&&(pomRem=Math.max(0,Math.round((e.endTs-Date.now())/1e3)),pomRem<=0&&completeIfExpired()),updatePomUI(),extOwnsPomoAudio()||updateLiveNotification()}}),window.addEventListener("pageshow",()=>{loadPomState(),updatePomUI(),extOwnsPomoAudio()||updateLiveNotification()});function startLiveNotifLoop(){closeLiveNotification()}function stopLiveNotifLoop(){closeLiveNotification()}function closeLiveNotification(){window.__lnT=0;window.__lnS=null;window.__lnR=0;window.__lnK=null;"serviceWorker"in navigator&&navigator.serviceWorker.ready.then(e=>{e.getNotifications({tag:"m2028-live"}).then(e=>e.forEach(e=>e.close()))}).catch(()=>{})}const IS_IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||"MacIntel"===navigator.platform&&navigator.maxTouchPoints>1,IS_STANDALONE=!0===window.navigator.standalone||!!(window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches);function iosNotifHelp(){if(document.getElementById("iosNotifOv"))return;const e=document.createElement("div");e.className="ov op",e.id="iosNotifOv",e.style.zIndex="100000",e.innerHTML='<div class="mo" style="max-width:370px"><div class="mot">Turn on notifications on iPhone</div><div style="font-size:13px;color:var(--m2);line-height:1.6;margin-bottom:12px">iPhone only allows web-app notifications after the app is added to your Home Screen (iOS 16.4 or newer).<ol style="margin:10px 0 0 18px;padding:0"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button, then <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open <b>M2028</b> from the new Home Screen icon (not from Safari).</li><li>Tap <b>Account</b> then <b>Notifications</b>, and choose <b>Allow</b>.</li></ol></div><div style="font-size:12px;color:var(--mt);line-height:1.5;margin-bottom:14px">After you tap Allow, reminders are delivered by push, so they can arrive even when M2028 is closed. If they stop, check iPhone Settings, Notifications, M2028.</div><button class="btn b-ai" id="iosNotifOk" style="width:100%">Got it</button></div>',document.body.appendChild(e);const t=()=>e.parentNode&&e.parentNode.removeChild(e);e.querySelector("#iosNotifOk").onclick=t,e.addEventListener("click",n=>{n.target===e&&t()})}function reqNotif(e){if(IS_IOS&&(!("Notification"in window)||!IS_STANDALONE))return void(e!==!0&&iosNotifHelp());if("Notification"in window)return"granted"===Notification.permission?(e!==!0&&banner("Notifications already on!"),void schedNotifs()):void("denied"!==Notification.permission?Notification.requestPermission().then(e=>{const t=document.getElementById("nBtn");"granted"===e?(banner("Notifications enabled!"),t&&(t.textContent="Notifications On"),schedNotifs(),startLiveNotifLoop(),IS_IOS&&window.m2028PushRegister&&setTimeout(window.m2028PushRegister,300)):(banner("Notifications blocked."),t&&(t.textContent="Notifications Blocked"))}):banner(IS_IOS?"Notifications are blocked. Open the iPhone Settings app, tap Notifications, choose M2028, and turn on Allow Notifications.":"Blocked. Enable in phone Settings → Apps → Browser → Notifications."));banner("Notifications are not supported in this browser.")}function schedNotifs(){return;if("granted"!==Notification.permission)return;const e=new Date;[{h:6,m:30,t:"📰 Hindu time",b:"30 min — read The Hindu now"},{h:16,m:30,t:"📚 Study time",b:"4:30 PM — AI/Python Pomodoro"},{h:18,m:0,t:"💪 Workout time",b:"6 PM — Mon/Wed/Fri workout"},{h:19,m:30,t:"📖 NCERT time",b:"7:30 PM — NCERT Pomodoro"},{h:20,m:30,t:"🔄 Revision time",b:"10 min revision before bed"}].forEach(t=>{const n=new Date;n.setHours(t.h,t.m,0,0);const o=n-e;o>0&&setTimeout(()=>sendNotif(t.t,t.b),o)});const t=new Date,n=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1,0,0,10,0);setTimeout(()=>{onNewDay(),schedNotifs()},n-t)}function onNewDay(){try{renderDash()}catch(e){}try{renderHabits()}catch(e){}try{renderTasks()}catch(e){}try{renderCal()}catch(e){}sendNotif("🌅 Good morning!","New day — habits reset. Let's go!")}function warmAudio(){const e=getAudioCtx();if(e){"suspended"===e.state&&e.resume().catch(()=>{});try{const t=e.createOscillator(),n=e.createGain();t.connect(n),n.connect(e.destination),n.gain.setValueAtTime(0,e.currentTime),t.start(),t.stop(e.currentTime+.001)}catch(e){}}}document.addEventListener("click",warmAudio),document.addEventListener("touchend",warmAudio),document.addEventListener("visibilitychange",()=>{if(!document.hidden){const e=getAudioCtx();e&&"suspended"===e.state&&e.resume().catch(()=>{})}});const _idle=(e,t)=>"requestIdleCallback"in window?requestIdleCallback(e,{timeout:t||1e3}):setTimeout(e,50);function init(){document.getElementById("bfDate").value=TK(),"Notification"in window&&"granted"===Notification.permission&&(document.getElementById("nBtn").textContent="Notifications On",schedNotifs()),function e(){const t=new Date,n=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1,0,0,15,0);setTimeout(()=>{try{renderDash()}catch(e){}try{renderHabits()}catch(e){}try{renderTasks()}catch(e){}try{renderCal()}catch(e){}e()},n-t)}(),applyTheme(),repairCustomWidgets(),migrateChecklistWidgets(),applyDashCfg(),applyUpscTitle(),initNSDR(),applyNavPos(),loadPomState(),renderDash(),renderTasks();const e=[migrateAiTrack,checkAutoScorecard,checkDailyQuotePopup],t=()=>{const n=e.shift();if(n){try{n()}catch(e){}e.length&&_idle(t,400)}};setTimeout(()=>_idle(t,1500),300),_taskTick(),updatePomUI(),pomRun&&startLiveNotifLoop()}function _taskTick(){checkTaskReminders(),window.checkMedReminders&&window.checkMedReminders(),document.hidden||(showTaskAlerts(),window.showMedAlerts&&window.showMedAlerts())}setInterval(syncQuoteText,6e4),setInterval(_taskTick,15e3),document.addEventListener("visibilitychange",()=>{"visible"===document.visibilityState&&_taskTick()}),window.addEventListener("focus",_taskTick),window.addEventListener("pageshow",_taskTick),document.addEventListener("click",e=>{const t=document.getElementById("mobileNavCollapse"),n=document.getElementById("mnbToggler");t&&t.classList.contains("open")&&(t.contains(e.target)||n&&n.contains(e.target)||closeMobileNav())});const SUPA_URL="https://lvzcctsqcpikisdzztot.supabase.co",SUPA_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2emNjdHNxY3Bpa2lzZHp6dG90Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE3MDk4OTQsImV4cCI6MjA5NzI4NTg5NH0.Z1GejKEAkFuJmum-amd5zin8TFEIaeptroRtjFmojdw";let supa=null,_user=null,_cloudOK=!1,_realtimeChannel=null;const _dirty=new Set;let _legacy=!1;try{const e=localStorage.getItem("m_sync_dirty");null===e?_legacy=!0:JSON.parse(e).forEach(e=>_dirty.add(e))}catch(e){_legacy=!0}function _saveDirty(){try{localStorage.setItem("m_sync_dirty",JSON.stringify([..._dirty]))}catch(e){}}const _ver={},_inflight={},_again={},_sent={},_seen={},_retry={};let _rtLive=!1,_rtRetry=null;const _ts=e=>e?new Date(e).getTime():0;function _canon(e){return void 0===e?"u":e&&"object"==typeof e?Array.isArray(e)?"["+e.map(_canon).join(",")+"]":"{"+Object.keys(e).sort().map(t=>JSON.stringify(t)+":"+_canon(e[t])).join(",")+"}":JSON.stringify(e)}const _isObj=e=>!!e&&"object"==typeof e&&!Array.isArray(e),_idArr=e=>Array.isArray(e)&&e.every(e=>e&&"object"==typeof e&&void 0!==e.id);function _m3(e,t,n){const o=_canon(t),a=_canon(n),i=_canon(e);if(o===a)return t;if(o===i)return n;if(a===i)return t;if(_isObj(t)&&_isObj(n)){const o=_isObj(e)?e:{},a={};return new Set([...Object.keys(n),...Object.keys(t)]).forEach(e=>{const i=_m3(o[e],t[e],n[e]);void 0!==i&&(a[e]=i)}),a}if(_idArr(t)&&_idArr(n)){const o=new Map((_idArr(e)?e:[]).map(e=>[e.id,e])),a=new Map(t.map(e=>[e.id,e])),i=new Map(n.map(e=>[e.id,e])),s=new Set,r=[];return[...n,...t].forEach(e=>{if(s.has(e.id))return;s.add(e.id);const t=_m3(o.get(e.id),a.get(e.id),i.get(e.id));void 0!==t&&r.push(t)}),r}return t}function _isDirty(e,t){return _dirty.has(e)||_legacy&&_getLocalTs(e)>t}let _syncReady=!1,_pendingPushKeys=new Set,_lastCloudValues={};const LOCAL_ONLY=new Set(["tasks","meds","medLog","taskRemindersFired","hubNotes"]),GUARD_KEYS=["habs","tasks"],DEVICE_KEYS=(function(){var s=new Set(["guestMode","hadSession"]),me=(window.M2028Device&&M2028Device.cls)||"laptop";["dashCfg","navHidden","navOrder","navLabels","navPos"].forEach(function(b){["phone","tablet","laptop"].forEach(function(d){if(d!==me)s.add(b+"__"+d)})});["phone","tablet","laptop"].forEach(function(d){s.add("navInit__"+d)});return s})();function isLocalOnlyKey(k){return LOCAL_ONLY.has(k)||/^jn_/.test(k)}function _isEmptyValue(e){return null==e||(Array.isArray(e)?0===e.length:"object"==typeof e&&0===Object.keys(e).length)}let _supaP=null;function loadSupa(){return _supaP||(_supaP=new Promise(e=>{const t=()=>{try{"undefined"!=typeof supabase&&(supa=supabase.createClient(SUPA_URL,SUPA_KEY),_cloudOK=!0)}catch(e){console.warn("Supabase init failed, continuing in local-only mode:",e)}e(_cloudOK)};if("undefined"!=typeof supabase)return t();const n=document.createElement("script");n.crossOrigin="anonymous",n.src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js",n.async=!0,n.onload=t,n.onerror=()=>e(!1),document.head.appendChild(n)}),_supaP)}function getAllKeys(){const e=["habs","hd","us","as","bfLog","ml","plans","hl","cd","scheds","tasks","pd","plog","bestSt","customWidgets","floatLinks","miles","aic","myProj","phases","upscTitle","customBooks","theme","customColors","pomSessions","upscHidden","roadHead","period","pomSubjects","pomLive","freeLayout","freeLayoutTablet","freeLayoutPhone","profilePic","hubNotes","wrappedArchive","pomSubjectsArchive"];["dashCfg","navHidden","navOrder","navLabels","navPos"].forEach(function(b){["phone","tablet","laptop"].forEach(function(d){e.push(b+"__"+d)})});for(let t=0;t<localStorage.length;t++){const n=localStorage.key(t);n&&n.startsWith("m_ch_")&&e.push(n.replace("m_",""))}return e}const _pushDebTimer={},_pushDebResolvers={},PUSH_DEBOUNCE_MS=600;function push(e,t){if(!_user||!_cloudOK||isLocalOnlyKey(e)||DEVICE_KEYS.has(e))return Promise.resolve();if(!_syncReady&&!t)return _pendingPushKeys.add(e),Promise.resolve();if(t)return _pushNow(e,t);return new Promise(r=>{(_pushDebResolvers[e]=_pushDebResolvers[e]||[]).push(r),clearTimeout(_pushDebTimer[e]),_pushDebTimer[e]=setTimeout(()=>{delete _pushDebTimer[e];const rs=_pushDebResolvers[e]||[];delete _pushDebResolvers[e];_pushNow(e).then(()=>rs.forEach(r=>r()))},"pomLive"===e?0:PUSH_DEBOUNCE_MS)})}function _pushNow(e,t){if(_inflight[e])return _again[e]=!0,_inflight[e];const n=_doPush(e,t).finally(()=>{if(delete _inflight[e],_again[e])return _again[e]=!1,_pushNow(e,t)});return _inflight[e]=n,n}async function _doPush(e,t){const n=S.g(e);if(null===n)return;if(GUARD_KEYS.includes(e)&&_isEmptyValue(n)&&!_isEmptyValue(_lastCloudValues[e]))try{await supa.from("user_data").upsert({user_id:_user.id,data_key:e+"__backup",data_value:_lastCloudValues[e],updated_at:(new Date).toISOString()},{onConflict:"user_id,data_key"}),console.warn(`Backed up previous '${e}' before overwriting with an empty value. Restore with restoreFromBackup("${e}") if this wasn't intentional.`)}catch(e){console.warn("Backup-before-overwrite failed:",e)}const o=_ver[e]||0,a=Date.now();(_sent[e]=_sent[e]||[]).push(a),_sent[e].length>8&&_sent[e].shift();try{const{error:t}=await supa.from("user_data").upsert({user_id:_user.id,data_key:e,data_value:n,updated_at:new Date(a).toISOString()},{onConflict:"user_id,data_key"});if(t)throw t;_seen[e]=a,_retry[e]=0,(_ver[e]||0)===o&&_dirty.delete(e)&&_saveDirty()}catch(n){console.warn("Push failed, will retry:",n);const o=_retry[e]=(_retry[e]||0)+1;setTimeout(()=>push(e,t),Math.min(3e4,1e3*Math.pow(2,o)))}}/* ===== v7: sign-out waits until everything is confirmed in the cloud ===== */
 async function flushAllToCloud(all){
   if(!_user||!_cloudOK)return!0;
   if(!_syncReady){try{await Promise.race([pull(),new Promise(r=>setTimeout(r,6e3))])}catch(e){}}
@@ -6271,7 +6271,7 @@ function items(v){
   var rt=root(v),out=[];
   (function walk(p,d){
     Array.prototype.forEach.call(p.children,function(c,i){
-      if(c.hasAttribute('data-cv-ui')||/^(SCRIPT|STYLE|AUDIO|TEMPLATE|LINK)$/.test(c.tagName)||c.classList.contains('flr-wrap')||c.classList.contains('ph'))return;
+      if(c.hasAttribute('data-cv-ui')||/^(SCRIPT|STYLE|AUDIO|TEMPLATE|LINK)$/.test(c.tagName)||c.classList.contains('flr-wrap')||c.classList.contains('ph')||c.id==='floatLinks')return;
       var cs=getComputedStyle(c);
       if(cs.display==='none')return;
       if(cs.display==='contents'||c.id==='dashWidgets'){watchWrap(c);if(d<3)walk(c,d+1);return}
@@ -17881,5 +17881,503 @@ function bind(){
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
 })();
 </script>
-</body>
+
+<style id="m2028-float-links-css">
+/* Standalone floating link buttons: bare app icons on Home, no widget chrome. */
+#v-dash{position:relative}
+#floatLinks{position:absolute;inset:0;z-index:26;pointer-events:none;overflow:visible}
+.flink{position:absolute;display:flex;flex-direction:column;align-items:center;gap:4px;width:66px;padding:0;margin:0;border:0;background:none!important;box-shadow:none!important;color:var(--tx);font-family:inherit;line-height:1;text-decoration:none;cursor:grab;touch-action:none;user-select:none;-webkit-touch-callout:none;-webkit-user-select:none;-webkit-user-drag:none;-webkit-tap-highlight-color:transparent;pointer-events:auto;transition:filter .15s ease}
+.flink:active{cursor:grabbing}
+.flink-ic{position:relative;display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:14px;color:#fff;font-size:19px;font-weight:750;line-height:1;box-shadow:0 4px 12px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.28);text-shadow:0 1px 2px rgba(0,0,0,.28);pointer-events:none;transition:transform .12s ease}
+.flink-lbl{display:block;max-width:66px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;font-weight:600;color:var(--tx);text-shadow:0 1px 2px var(--bg),0 0 4px var(--bg);pointer-events:none}
+.flink:not(.fl-drag):active .flink-ic{transform:scale(.94)}
+.flink.visited .flink-ic::after{content:'\2713';position:absolute;right:-4px;top:-4px;font-size:13px;font-weight:900;line-height:1;color:var(--ai);text-shadow:0 1px 2px var(--bg),0 0 3px var(--bg),0 0 2px var(--bg);pointer-events:none}
+.flink:focus-visible{outline:2px solid var(--ai)!important;outline-offset:4px;border-radius:9px}
+.flink.fl-drag{filter:drop-shadow(0 10px 15px rgba(0,0,0,.35))}
+.flink.fl-drag .flink-ic{transform:scale(1.08)}
+body.fl-dragging{user-select:none!important;-webkit-user-select:none!important;cursor:grabbing!important}
+@media(max-width:680px){.flink{width:60px}.flink-ic{width:44px;height:44px;border-radius:13px;font-size:18px}.flink-lbl{max-width:60px;font-size:9.5px}}
+@media(prefers-reduced-motion:reduce){.flink,.flink-ic{transition:none!important}}
+</style>
+<script id="m2028-float-links">
+(function(){
+'use strict';
+/* Standalone floating link buttons: bare icons on the Home tab, no widget card
+   and no "Rearrange Widgets" step. Positions stay local to each device. */
+var DEV='laptop';
+try{DEV=(window.M2028Device&&M2028Device.cls)||'laptop'}catch(e){}
+var POS_KEY='m_floatLinkPos__'+DEV;
+var DEFS_KEY='floatLinks';
+var TABS={dash:'Home',pomo:'Pomo',habits:'Habits',tasks:'Tasks',upsc:'UPSC',ai:'AI Courses',sched:'Timetable',road:'Roadmap',body:'Body',period:'Period',notes:'Notes'};
+var layer=null,drag=null,suppress=null,rafId=0,zTop=50,booted=false;
+
+function $(id){return document.getElementById(id)}
+function clamp(n,a,b){return Math.max(a,Math.min(b,n))}
+function normUrl(u){try{return normalizeUrl(u)}catch(e){return''}}
+function glyph(s){s=String(s||'').trim();if(!s)return'?';var c=Array.from(s)[0]||'?';return c.toUpperCase?c.toUpperCase():c}
+function hue(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))%360;return h}
+function iconBg(label){var h=hue(String(label||''));return'linear-gradient(145deg,hsl('+h+' 78% 62%),hsl('+((h+34)%360)+' 74% 46%))'}
+function tabLabel(t){return TABS[t]||String(t||'')}
+
+function readPos(){try{var p=JSON.parse(localStorage.getItem(POS_KEY)||'{}');return p&&typeof p==='object'&&!Array.isArray(p)?p:{}}catch(e){return{}}}
+function writePos(p){try{localStorage.setItem(POS_KEY,JSON.stringify(p))}catch(e){}}
+function readDefs(){
+  var src=[];try{src=S.go(DEFS_KEY,[])}catch(e){}
+  if(!Array.isArray(src))src=[];
+  var out=[],seen={};
+  src.forEach(function(d,i){
+    if(!d||typeof d!=='object')return;
+    var label=String(d.label||'').trim();if(!label)return;
+    var id=String(d.id||('fl'+(i+1))),url=d.url?normUrl(String(d.url)):'',tab=d.tab?String(d.tab):'';
+    if(!url&&!tab)return;
+    if(seen[id])id=id+'_'+(i+1);
+    seen[id]=1;
+    var o={id:id,label:label};
+    if(url)o.url=url;else o.tab=tab;
+    if(d.freq==='daily'||d.freq==='weekly')o.freq=d.freq;
+    out.push(o);
+  });
+  return out;
+}
+function saveDefs(a){try{S.s(DEFS_KEY,a)}catch(e){}}
+function isDone(d){try{return lnkDone('fl',{id:d.id,freq:d.freq,label:d.label,url:d.url,tab:d.tab})}catch(e){return false}}
+function markVisit(d){
+  if(!d||!d.freq)return;
+  try{
+    var m=S.go('lnkVisits',{})||{},cut=Date.now()-45*864e5,k='fl|'+d.id;
+    m[k]=TK();
+    Object.keys(m).forEach(function(q){var t=Date.parse(m[q]+'T00:00:00');if(!isNaN(t)&&t<cut)delete m[q]});
+    S.s('lnkVisits',m);
+  }catch(e){}
+}
+
+function ensureLayer(){
+  var dash=$('v-dash');if(!dash)return null;
+  var l=$('floatLinks');
+  if(!l){
+    l=document.createElement('div');
+    l.id='floatLinks';
+    l.setAttribute('aria-label','Floating link buttons');
+    dash.insertBefore(l,dash.firstChild);
+  }
+  layer=l;
+  return l;
+}
+function heroBottom(dash){
+  var h=dash.querySelector(':scope > .hero');
+  if(!h)return 20;
+  var t=dash.getBoundingClientRect().top;
+  return Math.max(20,h.getBoundingClientRect().bottom-t+12);
+}
+function defaultPos(dash,iw,ih,placed){
+  var W=dash.clientWidth,gap=10,stepX=iw+gap,stepY=ih+gap,startY=heroBottom(dash);
+  /* On phones the cards fill the width, so sitting just under the hero covers the
+     first card's heading. Keep a new row over the lower half of the hero instead. */
+  if(DEV==='phone')startY=Math.max(20,heroBottom(dash)-ih-26);
+  var vh=window.innerHeight||800,maxStart=Math.max(20,vh-ih-24);
+  if(!isFinite(startY)||startY>maxStart)startY=Math.max(20,Math.min(240,maxStart));
+  for(var row=0;row<80;row++){
+    for(var col=0;col<4;col++){
+      var x=W-iw-col*stepX,y=startY+row*stepY;
+      if(x<0)continue;
+      var r={x:x,y:y,w:iw,h:ih};
+      var clash=placed.some(function(q){return r.x<q.x+q.w-1&&r.x+r.w>q.x+1&&r.y<q.y+q.h-1&&r.y+r.h>q.y+1});
+      if(!clash)return{x:W>iw?x/(W-iw):0.5,y:y};
+    }
+  }
+  return{x:0.5,y:startY};
+}
+function makeLink(d){
+  var el=document.createElement(d.url?'a':'button');
+  if(d.url){
+    el.href=d.url;el.target='_blank';el.rel='noopener noreferrer';
+  }else{
+    el.type='button';
+  }
+  el.className='flink';
+  el.dataset.flid=d.id;
+  el.setAttribute('draggable','false');
+  el.setAttribute('aria-label',d.label+(d.url?' (opens link)':' (jump to section)'));
+  el.title=d.url?d.label+' — '+d.url.replace(/^https?:\/\//i,''):d.label+' — '+tabLabel(d.tab||'');
+  var ic=document.createElement('span');
+  ic.className='flink-ic';ic.textContent=glyph(d.label);ic.style.background=iconBg(d.label);
+  var lb=document.createElement('span');
+  lb.className='flink-lbl';lb.textContent=d.label;
+  el.appendChild(ic);el.appendChild(lb);
+  if(isDone(d))el.classList.add('visited');
+  return el;
+}
+function renderFloatLinks(){
+  if(drag)return;
+  if(!ensureLayer())return;
+  var dash=$('v-dash');if(!dash||!dash.classList.contains('on'))return;
+  var W=dash.clientWidth;if(W<40)return;
+  var defs=readDefs(),pos=readPos(),dirty=false,placed=[],zMax=0;
+  Object.keys(pos).forEach(function(k){var z=parseInt(pos[k]&&pos[k].z,10);if(isFinite(z)&&z>zMax)zMax=z});
+  if(zMax>zTop)zTop=zMax;
+  layer.textContent='';
+  defs.forEach(function(d){
+    var el=makeLink(d);
+    el.style.left='0px';el.style.top='0px';el.style.visibility='hidden';
+    layer.appendChild(el);
+    var iw=el.offsetWidth||64,ih=el.offsetHeight||76;
+    var p=pos[d.id];
+    if(!p||typeof p!=='object'||typeof p.x!=='number'||typeof p.y!=='number'||!isFinite(p.x)||!isFinite(p.y)){
+      p=defaultPos(dash,iw,ih,placed);pos[d.id]=p;dirty=true;
+    }
+    if(p.x<0||p.x>1){p.x=clamp(p.x,0,1);dirty=true}
+    var maxLeft=Math.max(0,W-iw),maxTop=Math.max(0,dash.scrollHeight-ih);
+    if(p.y<0||p.y>maxTop){p.y=clamp(p.y,0,maxTop);dirty=true}
+    if(!isFinite(p.z)||p.z<=0){p.z=++zTop;dirty=true}
+    var left=clamp(p.x*maxLeft,0,maxLeft),top=clamp(p.y,0,maxTop);
+    el.style.left=Math.round(left)+'px';el.style.top=Math.round(top)+'px';el.style.zIndex=String(p.z);
+    el.style.visibility='';
+    placed.push({x:left,y:top,w:iw,h:ih});
+  });
+  if(dirty)writePos(pos);
+}
+function scheduleRender(){
+  if(rafId)return;
+  rafId=requestAnimationFrame(function(){rafId=0;renderFloatLinks()});
+}
+
+function onPointerDown(e){
+  if(drag)return;
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  var el=e.target&&e.target.closest&&e.target.closest('.flink');
+  if(!el||!layer||!layer.contains(el))return;
+  var dash=$('v-dash');if(!dash)return;
+  var left=parseFloat(el.style.left)||0,top=parseFloat(el.style.top)||0;
+  drag={el:el,id:el.dataset.flid,pid:e.pointerId,pt:e.pointerType||'mouse',sx:e.clientX,sy:e.clientY,left:left,top:top,scrollY:window.scrollY||0,moved:false,last:e,iw:el.offsetWidth,ih:el.offsetHeight,dash:dash};
+  try{el.setPointerCapture(e.pointerId)}catch(_){}
+  document.addEventListener('pointermove',onPointerMove,{passive:false});
+  document.addEventListener('pointerup',onPointerUp,true);
+  document.addEventListener('pointercancel',onPointerUp,true);
+  drag.timer=setInterval(autoScroll,16);
+}
+function updateDrag(e){
+  if(!drag)return;
+  var dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;
+  if(!drag.moved){
+    var th=drag.pt==='touch'?9:5;
+    if(Math.abs(dx)<th&&Math.abs(dy)<th)return;
+    drag.moved=true;
+    drag.el.classList.add('fl-drag');
+    document.body.classList.add('fl-dragging');
+    var p=readPos()[drag.id];
+    if(p){p.z=++zTop;drag.el.style.zIndex=String(p.z);writePos(readPosAssign(drag.id,p))}
+  }
+  if(e.cancelable)e.preventDefault();
+  var dash=drag.dash,W=dash.clientWidth;
+  var maxLeft=Math.max(0,W-drag.iw),maxTop=Math.max(0,dash.scrollHeight-drag.ih);
+  var scrollDelta=(window.scrollY||0)-drag.scrollY;
+  var left=clamp(drag.left+dx,0,maxLeft),top=clamp(drag.top+dy+scrollDelta,0,maxTop);
+  drag.el.style.left=Math.round(left)+'px';drag.el.style.top=Math.round(top)+'px';
+}
+function readPosAssign(id,p){var all=readPos();all[id]=p;return all}
+function autoScroll(){
+  if(!drag||!drag.moved||!drag.last)return;
+  var y=drag.last.clientY,H=window.innerHeight,speed=0;
+  if(y<80)speed=-Math.max(4,Math.round((80-y)/5));
+  else if(y>H-80)speed=Math.max(4,Math.round((y-(H-80))/5));
+  if(!speed)return;
+  var before=window.scrollY||0;
+  try{window.scrollTo({top:before+speed,behavior:'instant'})}catch(e){window.scrollTo(0,before+speed)}
+  if((window.scrollY||0)!==before)updateDrag(drag.last);
+}
+function saveDragged(d){
+  var dash=d.dash,W=dash.clientWidth,maxLeft=Math.max(1,W-d.iw);
+  var pos=readPos();
+  pos[d.id]={x:clamp((parseFloat(d.el.style.left)||0)/maxLeft,0,1),y:Math.max(0,parseFloat(d.el.style.top)||0),z:parseInt(d.el.style.zIndex,10)||zTop};
+  writePos(pos);
+}
+function onPointerMove(e){
+  if(!drag||e.pointerId!==drag.pid)return;
+  drag.last=e;updateDrag(e);
+}
+function onPointerUp(e){
+  if(!drag||(e.pointerId!==undefined&&e.pointerId!==drag.pid))return;
+  var d=drag;
+  clearInterval(d.timer);
+  d.el.classList.remove('fl-drag');
+  document.body.classList.remove('fl-dragging');
+  document.removeEventListener('pointermove',onPointerMove);
+  document.removeEventListener('pointerup',onPointerUp,true);
+  document.removeEventListener('pointercancel',onPointerUp,true);
+  try{d.el.releasePointerCapture(d.pid)}catch(_){}
+  updateDrag(e);
+  if(d.moved){
+    suppress={id:d.id,until:Date.now()+700};
+    saveDragged(d);
+  }
+  drag=null;
+}
+function onClick(e){
+  var el=e.target&&e.target.closest&&e.target.closest('.flink');
+  if(!el)return;
+  if(suppress&&suppress.id===el.dataset.flid&&Date.now()<suppress.until){
+    e.preventDefault();e.stopPropagation();suppress=null;return;
+  }
+  var d=readDefs().filter(function(x){return x.id===el.dataset.flid})[0];
+  if(!d)return;
+  markVisit(d);
+  if(d.freq)el.classList.add('visited');
+  if(!d.url&&d.tab){
+    e.preventDefault();e.stopPropagation();
+    try{gotoTab(d.tab)}catch(_){}
+  }
+}
+function onAuxClick(e){
+  if(e.button!==1)return;
+  var el=e.target&&e.target.closest&&e.target.closest('.flink');
+  if(!el)return;
+  var d=readDefs().filter(function(x){return x.id===el.dataset.flid})[0];
+  if(d){markVisit(d);if(d.freq)el.classList.add('visited')}
+}
+
+function nextId(){return'fl'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function ensureEditor(){
+  if($('flEditMo'))return;
+  var ov=document.createElement('div');
+  ov.className='ov';ov.id='flEditMo';
+  ov.innerHTML='<div class="mo" style="max-width:400px">'+
+    '<div class="mot" id="flEditTitle">Add Link Button</div>'+
+    '<div style="font-size:11px;color:var(--m2);margin:-6px 0 12px">This becomes a bare icon on Home. Drag it anywhere.</div>'+
+    '<input type="hidden" id="flEditId">'+
+    '<div style="margin-bottom:9px"><label style="font-size:11px;color:var(--m2)">Button name</label><input type="text" id="flEditLabel" class="inp" maxlength="80" style="margin-top:4px" placeholder="e.g. YouTube"></div>'+
+    '<div style="margin-bottom:9px"><label style="font-size:11px;color:var(--m2)">Link</label><input type="text" id="flEditUrl" class="inp" style="margin-top:4px" placeholder="paste a link, e.g. youtube.com"></div>'+
+    '<div style="margin-bottom:9px"><label style="font-size:11px;color:var(--m2)">…or jump to a section of this app</label><select id="flEditTab" class="inp" style="margin-top:4px"></select></div>'+
+    '<div style="margin-bottom:14px"><label style="font-size:11px;color:var(--m2)">Do you visit this link?</label><select id="flEditFreq" class="inp" style="margin-top:4px"><option value="">Not tracked</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></div>'+
+    '<div style="display:flex;gap:7px"><button type="button" class="btn b-ai" id="flEditSave">Save</button><button type="button" class="btn b-gh" onclick="closeMo(\'flEditMo\')">Cancel</button></div>'+
+    '</div>';
+  document.body.appendChild(ov);
+  ov.addEventListener('click',function(e){if(e.target===ov)closeMo('flEditMo')});
+  $('flEditSave').addEventListener('click',saveFloatLink);
+  var src=$('cw-link-tab'),sel=$('flEditTab');
+  if(src&&sel){
+    sel.innerHTML=src.innerHTML;
+    if(sel.options[0])sel.options[0].textContent='— or jump to a section —';
+  }
+  $('flEditUrl').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();saveFloatLink()}});
+}
+function openFloatLinkEditor(id){
+  ensureEditor();
+  var d=null;
+  if(id){d=readDefs().filter(function(x){return x.id===id})[0];if(!d)return}
+  $('flEditId').value=d?d.id:'';
+  $('flEditTitle').textContent=d?'Edit Link Button':'Add Link Button';
+  $('flEditLabel').value=d?d.label:'';
+  $('flEditUrl').value=d&&d.url?d.url:'';
+  $('flEditTab').value=d&&d.tab?d.tab:'';
+  $('flEditFreq').value=d&&d.freq?d.freq:'';
+  try{openMo('flEditMo')}catch(e){$('flEditMo').classList.add('op')}
+  setTimeout(function(){try{$('flEditLabel').focus()}catch(e){}},80);
+}
+function saveFloatLink(){
+  var id=$('flEditId').value||'';
+  var label=$('flEditLabel').value.trim();
+  var raw=$('flEditUrl').value.trim();
+  var tab=$('flEditTab').value||'';
+  var freq=$('flEditFreq').value||'';
+  if(!label){banner('Give the button a name.');return}
+  var url=raw?normUrl(raw):'';
+  if(raw&&!url){banner('That is not a web address. Paste one starting with https://');return}
+  if(!url&&!tab){banner('Paste a link, or pick a section to jump to.');return}
+  var defs=readDefs(),idx=-1,i;
+  for(i=0;i<defs.length;i++)if(defs[i].id===id){idx=i;break}
+  var obj={id:id||nextId(),label:label};
+  if(url)obj.url=url;else obj.tab=tab;
+  if(freq==='daily'||freq==='weekly')obj.freq=freq;
+  if(idx>=0)defs[idx]=obj;else defs.push(obj);
+  saveDefs(defs);
+  closeMo('flEditMo');
+  if(idx<0){
+    try{closeMo('dashCfgMo')}catch(e){}
+    try{showV('dash')}catch(e){}
+    scheduleRender();setTimeout(renderFloatLinks,0);
+    setTimeout(function(){try{showWidgetPopup('Link button')}catch(e){banner('Link button added to Home.')}},250);
+  }else{
+    renderFloatLinks();renderFloatCfg();banner('Link button updated.');
+  }
+}
+function deleteFloatLink(id){
+  saveDefs(readDefs().filter(function(d){return d.id!==id}));
+  var pos=readPos();
+  if(pos[id]){delete pos[id];writePos(pos)}
+  renderFloatLinks();renderFloatCfg();banner('Link button removed.');
+}
+function askDeleteFloatLink(id,btn){
+  try{tapToConfirm(btn,function(){deleteFloatLink(id)},'Delete?')}catch(e){deleteFloatLink(id)}
+}
+function renderFloatCfg(){
+  var box=$('floatLinksCfgList');if(!box)return;
+  box.textContent='';
+  var defs=readDefs();
+  if(!defs.length){
+    var empty=document.createElement('div');
+    empty.style.cssText='font-size:12px;color:var(--mt);padding:6px 0';
+    empty.textContent='None yet — add one below.';
+    box.appendChild(empty);return;
+  }
+  defs.forEach(function(d){
+    var row=document.createElement('div');
+    row.style.cssText='display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--b)';
+    var ic=document.createElement('span');
+    ic.textContent=glyph(d.label);
+    ic.style.cssText='width:28px;height:28px;border-radius:9px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:750;flex-shrink:0';
+    ic.style.background=iconBg(d.label);
+    var main=document.createElement('div'),top=document.createElement('div'),dest=document.createElement('div');
+    main.style.cssText='flex:1;min-width:0';
+    top.style.cssText='font-size:13px;color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+    top.textContent=d.label;
+    dest.style.cssText='font-size:10px;color:var(--mt);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+    dest.textContent=d.url?d.url.replace(/^https?:\/\//i,''):tabLabel(d.tab||'');
+    main.appendChild(top);main.appendChild(dest);
+    var ed=document.createElement('button'),del=document.createElement('button');
+    ed.type='button';ed.textContent='✏️';ed.setAttribute('aria-label','Edit '+d.label);
+    ed.style.cssText='background:var(--s2);border:1px solid var(--b);border-radius:7px;padding:5px 9px;font-size:12px;color:var(--m2);cursor:pointer;flex-shrink:0';
+    ed.addEventListener('click',function(){openFloatLinkEditor(d.id)});
+    del.type='button';del.textContent='🗑';del.setAttribute('aria-label','Delete '+d.label);
+    del.style.cssText='background:var(--r2);border:1px solid rgba(232,96,96,.2);border-radius:7px;padding:5px 9px;font-size:12px;color:var(--rd);cursor:pointer;flex-shrink:0';
+    del.addEventListener('click',function(){askDeleteFloatLink(d.id,del)});
+    row.appendChild(ic);row.appendChild(main);row.appendChild(ed);row.appendChild(del);
+    box.appendChild(row);
+  });
+}
+function ensureCfgSection(){
+  var after=$('dashCfgCustomList');
+  if(!after||$('dashCfgFloatSection'))return;
+  var sec=document.createElement('div');
+  sec.id='dashCfgFloatSection';
+  sec.style.cssText='padding-top:12px;border-top:1px solid var(--b);margin-bottom:14px';
+  sec.innerHTML='<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">'+
+    '<div><div style="font-size:13px;font-weight:600;color:var(--tx)">Floating Link Buttons</div>'+
+    '<div style="font-size:11px;color:var(--m2);margin-top:4px">Bare icons on Home. Drag them anywhere — no widget or rearrange mode needed.</div></div>'+
+    '<button type="button" class="btn b-ai sm" id="flAddBtn" style="flex-shrink:0">+ Add</button></div>'+
+    '<div id="floatLinksCfgList" style="margin-top:7px"></div>';
+  after.parentNode.insertBefore(sec,after.nextSibling);
+  $('flAddBtn').addEventListener('click',function(){openFloatLinkEditor('')});
+}
+
+function decorateAddWidgetLink(){
+  var b=$('cwt-links');if(!b)return;
+  b.setAttribute('onclick',"openFloatLinkEditor('')");
+  b.setAttribute('title','Add a bare link icon to Home');
+  var sp=b.querySelector('span');if(sp)sp.textContent='Link Button';
+}
+function layoutKey(){
+  return DEV==='tablet'?'freeLayoutTablet':DEV==='phone'?'freeLayoutPhone':'freeLayout';
+}
+function readLayout(){
+  try{var o=JSON.parse(localStorage.getItem('m_'+layoutKey())||'{}');return o&&typeof o==='object'?o:{}}catch(e){return{}}
+}
+function migrateLegacy(){
+  var list;try{list=S.go('customWidgets',[])}catch(e){return false}
+  if(!Array.isArray(list)||!list.length)return false;
+  var old=list.filter(function(w){try{return cwType(w)==='links'}catch(e){return false}});
+  if(!old.length)return false;
+  var defs=readDefs(),seen={};defs.forEach(function(d){seen[d.id]=1});
+  var pos=readPos(),posDirty=false,lay=readLayout();
+  old.forEach(function(w){
+    var rec=w&&w.id&&lay&&lay.dash&&lay.dash['cw:'+w.id];
+    var links=Array.isArray(w.links)?w.links:[];
+    links.forEach(function(l,idx){
+      if(!l||!l.label)return;
+      var label=String(l.label).trim();if(!label)return;
+      var id='fl_'+String(w.id)+'_'+(l.id||idx);
+      if(seen[id])return;
+      var url=l.url?normUrl(String(l.url)):'',tab=l.tab?String(l.tab):'';
+      if(!url&&!tab)return;
+      var d={id:id,label:label};
+      if(url)d.url=url;else d.tab=tab;
+      if(l.freq==='daily'||l.freq==='weekly')d.freq=l.freq;
+      defs.push(d);seen[id]=1;
+      if(rec&&isFinite(rec.x)&&isFinite(rec.y)&&!pos[id]){
+        pos[id]={x:clamp(+rec.x||0,0,1),y:Math.max(0,Math.round(+rec.y||0)+Math.floor(idx/2)*78)};
+        if(idx%2)pos[id].x=clamp(pos[id].x+(DEV==='phone'?0.18:DEV==='tablet'?0.09:0.065),0,1);
+        posDirty=true;
+      }
+    });
+  });
+  if(posDirty)writePos(pos);
+  try{S.s(DEFS_KEY,defs)}catch(e){}
+  var rest=list.filter(function(w){try{return cwType(w)!=='links'}catch(e){return true}});
+  try{S.s('customWidgets',rest)}catch(e){}
+  return true;
+}
+
+function wrap(name,after){
+  var orig=window[name];if(typeof orig!=='function')return;
+  window[name]=function(){
+    var r=orig.apply(this,arguments);
+    try{after.apply(this,arguments)}catch(e){}
+    return r;
+  };
+}
+function installHooks(){
+  wrap('showV',function(v){if(v==='dash')scheduleRender()});
+  wrap('renderDash',function(){scheduleRender()});
+  wrap('applyDashCfg',function(){decorateAddWidgetLink();scheduleRender()});
+  wrap('openDashCfg',function(){ensureCfgSection();renderFloatCfg()});
+  wrap('setCWType',function(t){if(t==='links'){openFloatLinkEditor('');}});
+  var origAdd=window.addCustomWidget;
+  if(typeof origAdd==='function'){
+    window.addCustomWidget=function(){
+      var t=null;try{t=_cwType}catch(e){}
+      if(t!=='links')return origAdd.apply(this,arguments);
+      var items=[];try{items=_cwLinkItems}catch(e){}
+      items=(items||[]).filter(function(x){return x&&x.label&&(x.url||x.tab)});
+      if(!items.length){banner('Add at least one button first.');return}
+      var defs=readDefs();
+      items.forEach(function(x){
+        var url=x.url?normUrl(String(x.url)):'',tab=x.tab?String(x.tab):'';
+        if(!url&&!tab)return;
+        var o={id:nextId(),label:String(x.label)};
+        if(url)o.url=url;else o.tab=tab;
+        if(x.freq==='daily'||x.freq==='weekly')o.freq=x.freq;
+        defs.push(o);
+      });
+      saveDefs(defs);
+      try{resetCWForm()}catch(e){}
+      try{closeMo('dashCfgMo')}catch(e){}
+      try{showV('dash')}catch(e){}
+      scheduleRender();setTimeout(renderFloatLinks,0);
+      setTimeout(function(){try{showWidgetPopup('Link buttons')}catch(e){banner('Link buttons added to Home.')}},250);
+    };
+  }
+}
+function boot(){
+  if(booted)return;booted=true;
+  ensureLayer();
+  ensureCfgSection();
+  decorateAddWidgetLink();
+  installHooks();
+  if(layer){
+    layer.addEventListener('pointerdown',onPointerDown);
+    layer.addEventListener('click',onClick);
+    layer.addEventListener('auxclick',onAuxClick);
+  }
+  var migrated=migrateLegacy();
+  window.addEventListener('resize',scheduleRender);
+  window.addEventListener('focus',scheduleRender);
+  window.addEventListener('orientationchange',function(){setTimeout(scheduleRender,200)});
+  window.addEventListener('storage',function(e){if(e.key&&/floatlink/i.test(e.key))scheduleRender()});
+  if(migrated){try{applyDashCfg()}catch(e){}}
+  scheduleRender();setTimeout(renderFloatCfg,80);
+  setTimeout(function(){
+    if(migrateLegacy()){try{applyDashCfg()}catch(e){}}
+    scheduleRender();renderFloatCfg();
+  },450);
+}
+
+window.openFloatLinkEditor=openFloatLinkEditor;
+window.saveFloatLink=saveFloatLink;
+window.deleteFloatLink=deleteFloatLink;
+window.askDeleteFloatLink=askDeleteFloatLink;
+window.renderFloatLinks=renderFloatLinks;
+window.m2028FloatLinks={read:readDefs,save:saveDefs,readPos:readPos,writePos:writePos,key:POS_KEY,dev:DEV,readLayout:readLayout,layoutKey:layoutKey,migrate:migrateLegacy};
+
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+})();
+</script></body>
 </html>

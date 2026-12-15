@@ -5052,7 +5052,7 @@ html:has(body.light)::after,html:has(body.pink)::after{display:none}
   var CUSTOM_TYPES={
     note:{maxH:720},
     checklist:{maxH:640},
-    links:{minH:74,maxH:440},
+    links:{minW:64,minH:74,maxH:440},
     countdown:{maxH:480}
   };
   var WIDGETS={
@@ -5095,12 +5095,32 @@ html:has(body.light)::after,html:has(body.pink)::after{display:none}
     var l=get(el,kind);
     return clamp(Number(v)||0,l.minH,l.maxH);
   }
+  /* Link folders are bare floating icons: their box hugs the icon grid and the
+     folder name instead of keeping a wide card-sized area. */
+  function linkWidth(el){
+    try{
+      if(!el||!el.querySelector)return 0;
+      var wc=el.querySelector('.wc-lk');if(!wc)return 0;
+      var grid=wc.querySelector('.lkgrid'),name=wc.querySelector('.lkfolder-name');
+      var gw=grid?grid.getBoundingClientRect().width:0,nw=0;
+      if(name&&(name.textContent||'').trim()){
+        var cs=window.getComputedStyle(name);
+        var ctx=linkWidth._c||(linkWidth._c=document.createElement('canvas').getContext('2d'));
+        if(ctx){
+          ctx.font=(cs.fontWeight||'600')+' '+(cs.fontSize||'10px')+' '+(cs.fontFamily||'sans-serif');
+          nw=ctx.measureText((name.textContent||'').trim()).width;
+        }
+      }
+      return clamp(Math.ceil(Math.max(gw,Math.min(nw,220))+12),64,300);
+    }catch(e){return 0}
+  }
   function rect(el,r,W){
-    var w=width(el,'canvas',r.w*W,W),h=height(el,'canvas',r.h);
+    var lw=linkWidth(el);
+    var w=lw?width(el,'canvas',lw,W):width(el,'canvas',r.w*W,W),h=height(el,'canvas',r.h);
     var x=clamp(r.x*W,0,Math.max(0,W-w));
     return{x:x,y:Math.max(0,r.y),w:w,h:h};
   }
-  window.M2028WidgetLimits={get:get,width:width,height:height,rect:rect};
+  window.M2028WidgetLimits={get:get,width:width,height:height,rect:rect,linkWidth:linkWidth};
 })();
 </script>
 <script>
@@ -6299,6 +6319,7 @@ function place(v,fresh,L,W,its){
   fresh.forEach(function(o){
     var keep=(v==='dash')?BOT[o.key]:null,lim=window.M2028WidgetLimits;
     var w=(keep&&keep.w)?Math.max(1,Math.round(keep.w*W)):Math.min(W,Math.round(W*(o.el.classList.contains('ph')?1:0.5)));
+    if(!(keep&&keep.w)&&lim&&lim.linkWidth){var lw=lim.linkWidth(o.el);if(lw)w=lw}
     o.el.classList.add('cv-item');setVars(o.el,0,0,w,'auto');
     var h=(keep&&keep.h)?keep.h:Math.max(MINH,Math.ceil(o.el.offsetHeight));
     if(lim){w=lim.width(o.el,'canvas',w,W);h=lim.height(o.el,'canvas',h)}
@@ -17485,13 +17506,17 @@ html body .ar-hint{font-size:10.5px;line-height:1.5;color:var(--mt);margin-top:2
 @media (min-width:681px){html body #v-body .ar{flex:0 0 100%;width:100%}}
 /* Link widgets are bare floating app icons: no card, dot texture, washi tape or outline
    from any theme. Only the icon buttons and their labels stay. */
-html body:not(.x) .dash-w>.wc.wc-lk{
+html body:not(.x) .dash-w>.wc.wc-lk.wc-lk,
+html body:not(.x) #dashWidgets>.dash-w>.wc.wc-lk,
+html body:not(.x) .wc.wc-lk.wc-lk.wc-lk{
   background:none!important;background-color:transparent!important;background-image:none!important;
   border:0!important;border-radius:0!important;box-shadow:none!important;
   padding:0!important;margin:0!important;transform:none!important;filter:none!important;
   -webkit-backdrop-filter:none!important;backdrop-filter:none!important}
-html body:not(.x) .dash-w>.wc.wc-lk::before,
-html body:not(.x) .dash-w>.wc.wc-lk::after{
+html body:not(.x) .dash-w>.wc.wc-lk.wc-lk::before,
+html body:not(.x) .dash-w>.wc.wc-lk.wc-lk::after,
+html body:not(.x) #dashWidgets>.dash-w>.wc.wc-lk::before,
+html body:not(.x) #dashWidgets>.dash-w>.wc.wc-lk::after{
   content:none!important;display:none!important;background:none!important;
   border:0!important;box-shadow:none!important}
 </style>

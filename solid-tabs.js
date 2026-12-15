@@ -1,54 +1,69 @@
-import { createRoot, createSignal, createEffect } from "./solid-2.js";
+(function () {
+  "use strict";
 
-const VERSION = "2.0.4";
-const root = document.documentElement;
-let navIntent = false;
+  const VERSION = "3.0.0-vanilla";
+  const root = document.documentElement;
+  let navIntent = false;
 
-const viewEls = () => Array.from(document.querySelectorAll(".vw"));
-const idOf = (el) => (el && el.id ? el.id.replace(/^v-/, "") : "");
-const currentTab = () => idOf(document.querySelector(".vw.on")) || "dash";
-const motionOK = () => !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-const viewIndex = (tab) => {
-  const index = viewEls().map(idOf).indexOf(tab);
-  return index < 0 ? Number.MAX_SAFE_INTEGER : index;
-};
+  const viewEls = () => Array.from(document.querySelectorAll(".vw"));
+  const idOf = (el) => (el && el.id ? el.id.replace(/^v-/, "") : "");
+  const currentTab = () => idOf(document.querySelector(".vw.on")) || "dash";
+  const motionOK = () => !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const viewIndex = (tab) => {
+    const index = viewEls().map(idOf).indexOf(tab);
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+  };
 
-function targetFor(tab) {
-  if (tab === "block" && typeof window.isLaptopVersion === "function" && !window.isLaptopVersion()) return "dash";
-  return tab;
-}
+  function targetFor(tab) {
+    if (tab === "block" && typeof window.isLaptopVersion === "function" && !window.isLaptopVersion()) return "dash";
+    return tab;
+  }
 
-function install() {
-  const original = window.showV;
-  if (typeof original !== "function" || original.__m2028Solid) return;
-  let sequence = 0;
-  let vtActive = false;
-  let currentVT = null;
-  let settled = false;
+  function install() {
+    const original = window.showV;
+    if (typeof original !== "function" || original.__m2028Solid) return;
 
-  createRoot(() => {
-    const [activeTab, setActiveTab] = createSignal(currentTab());
-    const [direction, setDirection] = createSignal(1);
+    let activeTab = currentTab();
+    let direction = 1;
+    let sequence = 0;
+    let vtActive = false;
+    let currentVT = null;
+    let settled = false;
+    let activeAnim = null;
 
-    createEffect(
-      () => [activeTab(), direction()],
-      (state) => {
-        root.dataset.m2028Tab = state[0];
-        root.style.setProperty("--m2028-tab-shift", (state[1] > 0 ? 22 : -22) + "px");
+    function syncTabState(nextTab, nextDir) {
+      activeTab = nextTab;
+      if (nextDir !== undefined) direction = nextDir;
+      root.dataset.m2028Tab = activeTab;
+      root.style.setProperty("--m2028-tab-shift", (direction > 0 ? 22 : -22) + "px");
+    }
+
+    function cancelAnim() {
+      if (activeAnim && typeof activeAnim.cancel === "function") {
+        try { activeAnim.cancel(); } catch (e) {}
       }
-    );
+      activeAnim = null;
+    }
 
     function animateIn(tab, dir) {
+      cancelAnim();
       const el = document.getElementById("v-" + tab);
       if (!el || typeof el.animate !== "function") return;
       try {
-        el.animate(
+        const anim = el.animate(
           [
-            { opacity: 0, transform: "translate3d(" + (dir * 18) + "px,6px,0) scale(.99)" },
+            { opacity: 0.01, transform: "translate3d(" + (dir * 16) + "px,4px,0) scale(.994)" },
             { opacity: 1, transform: "none" }
           ],
-          { duration: 380, easing: "cubic-bezier(.16,1,.3,1)" }
+          { duration: 240, easing: "cubic-bezier(.16,1,.3,1)" }
         );
+        activeAnim = anim;
+        const done = () => { if (activeAnim === anim) activeAnim = null; };
+        if (anim && anim.finished && typeof anim.finished.then === "function") {
+          anim.finished.then(done, done);
+        } else {
+          setTimeout(done, 260);
+        }
       } catch (e) {}
     }
 
@@ -58,16 +73,19 @@ function install() {
       const target = targetFor(tab);
       if (typeof target !== "string" || !document.getElementById("v-" + target)) return original.apply(this, args);
       const from = currentTab();
+
       if (target === from || !motionOK() || document.visibilityState === "hidden" || (!settled && !navIntent)) {
+        cancelAnim();
         const result = original.apply(this, args);
-        setActiveTab(target);
+        syncTabState(target);
         return result;
       }
+
       const dir = viewIndex(target) >= viewIndex(from) ? 1 : -1;
-      setDirection(dir);
       root.style.setProperty("--m2028-tab-shift", (dir > 0 ? 22 : -22) + "px");
 
       if (navIntent && !vtActive && typeof document.startViewTransition === "function") {
+        cancelAnim();
         const mine = token;
         root.classList.add("m2028-tab-vt");
         let transition;
@@ -76,7 +94,7 @@ function install() {
           transition = document.startViewTransition(() => {
             if (mine !== sequence) return;
             original.apply(this, args);
-            setActiveTab(target);
+            syncTabState(target, dir);
           });
           currentVT = transition;
         } catch (e) {
@@ -84,7 +102,7 @@ function install() {
           currentVT = null;
           root.classList.remove("m2028-tab-vt");
           original.apply(this, args);
-          setActiveTab(target);
+          syncTabState(target, dir);
           animateIn(target, dir);
           return;
         }
@@ -106,8 +124,9 @@ function install() {
         currentVT = null;
         root.classList.remove("m2028-tab-vt");
       }
+
       const result = original.apply(this, args);
-      setActiveTab(target);
+      syncTabState(target, dir);
       animateIn(target, dir);
       return result;
     }
@@ -119,23 +138,28 @@ function install() {
       setTimeout(() => { navIntent = false; }, 0);
     }, true);
 
+    syncTabState(activeTab, direction);
     wrapped.__m2028Solid = true;
     window.showV = wrapped;
     window.M2028SolidTabs = {
       version: VERSION,
-      active: () => activeTab(),
-      direction: () => direction(),
+      active: () => activeTab,
+      direction: () => direction,
       ready: () => settled,
       go: (tab) => wrapped(tab),
-      dispose: () => { window.showV = original; }
+      dispose: () => {
+        cancelAnim();
+        window.showV = original;
+      }
     };
     root.classList.add("m2028-solid-tabs");
     root.dataset.m2028Solid = VERSION;
+
     const markSettled = () => { settled = true; };
     if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(markSettled, { timeout: 2500 });
-    else setTimeout(markSettled, 1200);
-  });
-}
+    else setTimeout(markSettled, 900);
+  }
 
-if (document.readyState === "complete") install();
-else window.addEventListener("load", install, { once: true });
+  if (document.readyState === "complete") install();
+  else window.addEventListener("load", install, { once: true });
+})();

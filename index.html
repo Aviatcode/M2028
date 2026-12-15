@@ -16300,7 +16300,6 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
   function bottomItem(t){
     return '<button class="bnbt"'+attrs(t)+' title="'+escAttr(navLabel(t))+'"><span class="ic">'+t.icon+'</span><span class="lbl">'+escAttr(shortLabel(t))+'</span></button>';
   }
-  window.navSplit=function(){return{bar:visibleTabs(),rest:[]};};
   var navSig={};
   function paintNav(o,html){
     if(!o)return;
@@ -16314,7 +16313,11 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
   };
   window.renderBottomNav=function(){
     var o=document.getElementById('bniNav');if(!o)return;
-    paintNav(o,visibleTabs().map(bottomItem).join(''));
+    var sp=navSplit(),html=sp.bar.map(bottomItem).join('');
+    if(sp.rest.length){
+      html+='<button class="bnbt" id="mnbMore" onclick="openMo(\'moreMo\')" title="More tabs" aria-label="More tabs" aria-haspopup="true"><span class="ic">\u2630</span><span class="lbl">More</span></button>';
+    }
+    paintNav(o,html);
   };
   window.renderSideNav=function(){
     var o=document.getElementById('sdbarNav');if(!o)return;
@@ -16362,6 +16365,13 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
       }
       else{b.removeAttribute('aria-current');b.classList.remove('nav-pop');clearTimeout(b.__navPopT)}
     });
+    var more=document.getElementById('mnbMore');
+    if(more){
+      var inRest=false;
+      try{inRest=navSplit().rest.some(function(t){return t.id===cur});}catch(e){}
+      more.classList.toggle('on',inRest);
+      if(inRest)more.setAttribute('aria-current','page');else more.removeAttribute('aria-current');
+    }
     if(active)requestAnimationFrame(function(){centerActive(active);});
   };
 
@@ -17470,6 +17480,17 @@ html body .ar-d.on{background:var(--ai);border-color:var(--ai);color:var(--mw-on
 html body .ar-hint{font-size:10.5px;line-height:1.5;color:var(--mt);margin-top:2px}
 @media (max-width:560px){html body .ar{padding:14px 13px 12px}html body .ar-time{width:106px}html body .ar-d{width:29px;height:29px}}
 @media (min-width:681px){html body #v-body .ar{flex:0 0 100%;width:100%}}
+/* Link widgets are bare floating app icons: no card, dot texture, washi tape or outline
+   from any theme. Only the icon buttons and their labels stay. */
+html body:not(.x) .dash-w>.wc.wc-lk{
+  background:none!important;background-color:transparent!important;background-image:none!important;
+  border:0!important;border-radius:0!important;box-shadow:none!important;
+  padding:0!important;margin:0!important;transform:none!important;filter:none!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html body:not(.x) .dash-w>.wc.wc-lk::before,
+html body:not(.x) .dash-w>.wc.wc-lk::after{
+  content:none!important;display:none!important;background:none!important;
+  border:0!important;box-shadow:none!important}
 </style>
 <script id="m2028-fitness-js">
 (function(){

@@ -2493,6 +2493,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         break;
       }
 
+      case 'CLOSE_EXTRA_M2028_TABS': {
+        try {
+          await closeExtraM2028Tabs(!!message.force);
+          sendResponse({ success: true });
+        } catch (e) {
+          sendResponse({ success: false, error: e.message });
+        }
+        break;
+      }
+
       case 'START_TIMER': {
         // Starts countdown timer and registers alarm
         const minutes = Number(message.minutes) || 25;
@@ -2634,6 +2644,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true; // Keep message channel open for async response
 });
 
+// A stray notification or updater used to open the app again and again, leaving duplicate M2028 tabs.
+// Sweep once per profile: keep the tab the user is on (or the newest), close the rest, touch nothing else.
+const EXTRA_TABS_KEY = 'm2028_extra_tabs_closed';
+function isM2028Tab(t) {
+  const u = (t && t.url) || '';
+  return /^https:\/\/aviatcode\.github\.io\/M2028\//i.test(u) || /^file:\/\/.*\/M2028\/index\.html/i.test(u);
+}
+async function closeExtraM2028Tabs(force) {
+  try {
+    if (!force && (await chrome.storage.local.get(EXTRA_TABS_KEY))[EXTRA_TABS_KEY]) return;
+    const tabs = (await chrome.tabs.query({})).filter(isM2028Tab);
+    if (tabs.length) {
+      const keep = tabs.find((t) => t.active) ||
+        tabs.slice().sort((a, b) => (Number(b.lastAccessed) || 0) - (Number(a.lastAccessed) || 0))[0];
+      await Promise.all(tabs.filter((t) => t !== keep && t.id != null).map((t) => chrome.tabs.remove(t.id).catch(() => {})));
+    }
+    await chrome.storage.local.set({ [EXTRA_TABS_KEY]: Date.now() });
+  } catch (e) {}
+}
+
 // Initial boot check
 function reviveDetection() {
   ensureDetectionAlarms();
@@ -2643,6 +2673,7 @@ function reviveDetection() {
   checkForNewFiles();
 }
 reviveDetection();
+closeExtraM2028Tabs();
 ensureVideoScript();
 // Chrome can suspend/restart the worker or update it while the browser stays open. Rebuild alarms and all
 // derived caches whenever the browser or the extension starts, instead of waiting for a tab event.

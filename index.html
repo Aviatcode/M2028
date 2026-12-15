@@ -16458,7 +16458,7 @@ html.m2028-swiping .vw.on{will-change:transform;animation:none!important}
 </style>
 <script id="m2028-tabswipe">
 /* ============================================================================
-   M2028 tab swipe engine 3.0
+   M2028 tab swipe engine 3.2
    ----------------------------------------------------------------------------
    Touch screen:
      • Two fingers, anywhere in the active app  -> always changes exactly one tab.
@@ -16477,7 +16477,7 @@ html.m2028-swiping .vw.on{will-change:transform;animation:none!important}
 (function(){
 'use strict';
 var D=document,W=window,root=D.documentElement;
-var VERSION='3.1.0';
+var VERSION='3.2.0';
 if(W.M2028TabSwipe&&W.M2028TabSwipe.__engine===VERSION)return;
 
 var EDGE_SYSTEM=18;              /* keep the OS back-swipe edge free on normal pages */
@@ -16509,6 +16509,16 @@ function drawState(){try{return W.M2028Draw&&W.M2028Draw.state||null}catch(e){re
 function drawPresent(){var s=drawState();return !!(s&&s.present)}
 function cancelDraw(){try{if(W.M2028Draw&&typeof W.M2028Draw.cancel==='function')W.M2028Draw.cancel()}catch(e){}}
 function vibrate(){try{if(navigator.vibrate)navigator.vibrate(6)}catch(e){}}
+/* Customizing pauses tab swipes: Customize modal open, or grid placement on Home.
+   Closing the modal / leaving placement restores swiping immediately. */
+function swipeLocked(){
+  if(W.__m2028SwipeLock)return true;
+  try{
+    if(D.querySelector('#dashCfgMo.op'))return true;
+    if(D.body&&D.body.classList.contains('fl-grid-on'))return true;
+  }catch(e){}
+  return false;
+}
 
 function appActive(){
   if(D.hidden)return false;
@@ -16578,10 +16588,23 @@ function inHorizontalScroller(el,dir){
   return false;
 }
 
+/* Only a control that is actively being edited owns the gesture (text cursor /
+   selection, a slider thumb, an opt-out area). Unfocused fields, selects and
+   checkboxes let a swipe pass, so form-heavy pages such as Body follow the
+   finger instead of swallowing swipes. */
 function typingHere(el){
-  var t=el&&el.closest?el.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""],audio,video'):null;
+  var t=el&&el.closest?el.closest('input,textarea,[contenteditable="true"],[contenteditable=""]'):null;
+  if(t&&t.tagName==='INPUT'){
+    var ty=(t.getAttribute('type')||'text').toLowerCase();
+    if(/^(checkbox|radio|button|submit|reset|image|file|color|range|hidden)$/.test(ty))t=null;
+  }
   var f=D.activeElement;
   return !!(t&&f&&(f===t||t.contains(f)));
+}
+function formOwnsGesture(el){
+  if(!el||el.nodeType!==1||!el.closest)return false;
+  if(el.closest('textarea,[contenteditable="true"],[contenteditable=""],input[type="range"],[data-tab-swipe="off"],audio,video'))return true;
+  return typingHere(el);
 }
 
 function drawArmCandidate(el,x){
@@ -16598,8 +16621,7 @@ function drawArmCandidate(el,x){
 function swipedControl(el,dx,sx){
   if(window.__m2028ResizeLock)return true;
   if(!el||el.nodeType!==1)return true;
-  if(typingHere(el))return true;
-  if(el.closest&&el.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""],input[type="range"],[data-tab-swipe="off"]'))return true;
+  if(formOwnsGesture(el))return true;
   if(sideDockEdge(sx))return true;
   if(inHorizontalScroller(el,dx))return true;
   return false;
@@ -16871,6 +16893,11 @@ function maybeCommit(dx,dy,dt,x,y,startX,startY){
 function onTouchStart(e){
   if(!appActive()){G.locked=false;resetGesture();return}
   if(window.__m2028ResizeLock){G.locked=false;resetGesture();return}
+  if(swipeLocked()){
+    if(G.horiz&&!G.fired)springBack();
+    G.locked=false;resetGesture();
+    return;
+  }
   if(e.touches.length>=2){
     if(e.touches.length>2){if(G.active){G.invalid=true;G.locked=true}return}
     if(G.locked)return;
@@ -16940,6 +16967,11 @@ function handleOne(e){
 }
 
 function onTouchMove(e){
+  if(swipeLocked()){
+    if(G.horiz&&!G.fired)springBack();
+    resetGesture();
+    return;
+  }
   if(!G.active||G.invalid)return;
   if(G.two)handleTwo(e);else handleOne(e);
 }
@@ -17011,8 +17043,7 @@ function wheelScrollerRoom(el,dx){
 }
 function wheelBlocked(el,dx){
   if(!el||el.nodeType!==1)return false;
-  if(typingHere(el))return true;
-  if(el.closest&&el.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""],[data-tab-swipe="off"],input[type="range"]'))return true;
+  if(formOwnsGesture(el))return true;
   return wheelScrollerRoom(el,dx);
 }
 var Wg={phase:'idle',accX:0,accY:0,dir:0,timer:0,lastAt:0,lastSign:0,tail:0,
@@ -17035,6 +17066,11 @@ function onWheel(e){
   if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;   /* Shift+wheel still belongs to the page / Draw */
   if(!appActive())return;
   if(window.__m2028ResizeLock)return;
+  if(swipeLocked()){
+    if(Wg.phase!=='idle'||Wg.locked){stopWheelTimer();wheelRest();}
+    if(S.el)springBack();
+    return;
+  }
   var dx=e.deltaX,dy=e.deltaY;
   if(e.deltaMode===1){dx*=18;dy*=18}else if(e.deltaMode===2){dx*=W.innerWidth;dy*=W.innerHeight}
   if(!dx&&!dy)return;
@@ -17118,6 +17154,7 @@ W.M2028TabSwipe={
   __engine:VERSION,
   version:VERSION,
   armed:function(){return drawArmed},
+  locked:function(){return swipeLocked()},
   debug:function(on){
     DEBUG=!!on;
     try{localStorage.setItem('m2028_swipe_debug',on?'1':'0')}catch(e){}
@@ -17126,7 +17163,7 @@ W.M2028TabSwipe={
   state:function(){
     return {
       busy:busy(),busyIn:Math.max(0,Math.round(S.busyUntil-now())),
-      resizeLock:!!window.__m2028ResizeLock,
+      resizeLock:!!window.__m2028ResizeLock,locked:swipeLocked(),
       el:S.el&&S.el.id,x:Math.round(S.x),tx:Math.round(S.tx),anim:!!S.anim,
       wheel:{phase:Wg.phase,locked:Wg.locked,acc:Math.round(Wg.accX),accY:Math.round(Wg.accY),
              dir:Wg.dir,tail:Math.round(Wg.tail)}
@@ -17888,35 +17925,59 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 #floatLinks{position:absolute;inset:0;z-index:26;pointer-events:none;overflow:visible}
 .flink{position:absolute;display:flex;flex-direction:column;align-items:center;gap:4px;width:66px;padding:0;margin:0;border:0;background:none!important;box-shadow:none!important;color:var(--tx);font-family:inherit;line-height:1;text-decoration:none;cursor:grab;touch-action:none;user-select:none;-webkit-touch-callout:none;-webkit-user-select:none;-webkit-user-drag:none;-webkit-tap-highlight-color:transparent;pointer-events:auto;transition:filter .15s ease}
 .flink:active{cursor:grabbing}
-.flink-ic{position:relative;display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:14px;color:#fff;font-size:19px;font-weight:750;line-height:1;box-shadow:0 4px 12px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.28);text-shadow:0 1px 2px rgba(0,0,0,.28);pointer-events:none;transition:transform .12s ease}
+/* Icon tiles follow the app's UI accent colour (theme + user colour choices). */
+.flink-ic{position:relative;display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:14px;color:var(--on-ai-solid,var(--on-ai,#10101a));font-size:19px;font-weight:750;line-height:1;background:var(--ai-solid,var(--ai,#35c48f));background:linear-gradient(145deg,var(--ai-solid,var(--ai,#35c48f)),color-mix(in srgb,var(--ai-solid,var(--ai,#35c48f)) 72%,#000));box-shadow:0 4px 12px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.3);pointer-events:none;transition:transform .12s ease}
 .flink-lbl{display:block;max-width:66px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;font-weight:600;color:var(--tx);text-shadow:0 1px 2px var(--bg),0 0 4px var(--bg);pointer-events:none}
 .flink:not(.fl-drag):active .flink-ic{transform:scale(.94)}
-.flink.visited .flink-ic::after{content:'\2713';position:absolute;right:-4px;top:-4px;font-size:13px;font-weight:900;line-height:1;color:var(--ai);text-shadow:0 1px 2px var(--bg),0 0 3px var(--bg),0 0 2px var(--bg);pointer-events:none}
+.flink.visited .flink-ic::after{content:'\2713';position:absolute;right:-5px;top:-5px;width:17px;height:17px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:900;line-height:1;color:var(--ai-text,var(--ai,#35c48f));background:var(--s1,#151a21);border:1px solid color-mix(in srgb,var(--ai) 45%,transparent);box-shadow:0 2px 6px rgba(0,0,0,.32);pointer-events:none}
 .flink:focus-visible{outline:2px solid var(--ai)!important;outline-offset:4px;border-radius:9px}
 .flink.fl-drag{filter:drop-shadow(0 10px 15px rgba(0,0,0,.35))}
 .flink.fl-drag .flink-ic{transform:scale(1.08)}
 body.fl-dragging{user-select:none!important;-webkit-user-select:none!important;cursor:grabbing!important}
+
+/* Placement matrix: dashed slots on every grid cell across the whole Home page. */
+#floatGrid{position:absolute;inset:0;z-index:25;display:none;pointer-events:none;background-repeat:repeat;background-position:0 6px}
+body.fl-dragging #floatGrid{display:block}
+body.fl-grid-on #floatGrid{display:block;pointer-events:auto;cursor:crosshair}
+#flGridBar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:160;display:none;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;max-width:calc(100vw - 18px);padding:8px 10px 8px 14px;border-radius:999px;background:var(--s1);border:1px solid var(--b2);box-shadow:0 12px 34px rgba(0,0,0,.4)}
+body.fl-grid-on #flGridBar{display:flex}
+#flGridBar .flg-tip{font-size:11px;line-height:1.35;color:var(--m2);max-width:min(320px,64vw)}
+#flGridBar button{padding:7px 12px;border-radius:999px;font-size:12px;font-weight:650;border:0;cursor:pointer;font-family:inherit;flex-shrink:0}
+#flGridAdd{background:var(--s2);color:var(--tx);border:1px solid var(--b2)!important}
+#flGridDone{background:var(--ai-solid,var(--ai));color:var(--on-ai-solid,#10101a)}
+.flink-cfg-ic{width:28px;height:28px;border-radius:9px;font-size:13px;box-shadow:none;flex-shrink:0}
+
+/* Tab swipe: drop expensive backdrop blur inside the moving view so card-heavy
+   pages (Body, Timetable) follow the finger smoothly. */
+html.m2028-swiping body:not(.x) .vw.on :is(.card,.wc,.st,.hero,.hero-streak,.flr,.flr-wrap,.fl-panel,.mo,.ssr,.cal-d,.ov){-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+
+/* Body page: skip layout/paint for off-screen plan blocks and cards so the long
+   page appears quickly when swiped in (intrinsic sizes keep the scrollbar steady). */
+#v-body .card{content-visibility:auto;contain-intrinsic-size:auto 300px}
+#v-body #fpOut>*{content-visibility:auto;contain-intrinsic-size:auto 160px}
+
 @media(max-width:680px){.flink{width:60px}.flink-ic{width:44px;height:44px;border-radius:13px;font-size:18px}.flink-lbl{max-width:60px;font-size:9.5px}}
 @media(prefers-reduced-motion:reduce){.flink,.flink-ic{transition:none!important}}
 </style>
 <script id="m2028-float-links">
 (function(){
 'use strict';
-/* Standalone floating link buttons: bare icons on the Home tab, no widget card
-   and no "Rearrange Widgets" step. Positions stay local to each device. */
+/* Standalone floating link buttons: bare icons on Home, no widget card
+   and no "Rearrange Widgets" step. Positions stay local to each device and
+   snap to a placement matrix (evenly spaced columns + rows) so buttons stay
+   levelled; the matrix can be shown across Home to add/place buttons. */
 var DEV='laptop';
 try{DEV=(window.M2028Device&&M2028Device.cls)||'laptop'}catch(e){}
 var POS_KEY='m_floatLinkPos__'+DEV;
 var DEFS_KEY='floatLinks';
 var TABS={dash:'Home',pomo:'Pomo',habits:'Habits',tasks:'Tasks',upsc:'UPSC',ai:'AI Courses',sched:'Timetable',road:'Roadmap',body:'Body',period:'Period',notes:'Notes'};
-var layer=null,drag=null,suppress=null,rafId=0,zTop=50,booted=false;
+var GRID_TOP=6, ROW_GAP=12, COL_GAP=10;
+var layer=null,gridEl=null,gridBar=null,drag=null,suppress=null,rafId=0,zTop=50,booted=false,pendingCell=null;
 
 function $(id){return document.getElementById(id)}
 function clamp(n,a,b){return Math.max(a,Math.min(b,n))}
 function normUrl(u){try{return normalizeUrl(u)}catch(e){return''}}
 function glyph(s){s=String(s||'').trim();if(!s)return'?';var c=Array.from(s)[0]||'?';return c.toUpperCase?c.toUpperCase():c}
-function hue(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))%360;return h}
-function iconBg(label){var h=hue(String(label||''));return'linear-gradient(145deg,hsl('+h+' 78% 62%),hsl('+((h+34)%360)+' 74% 46%))'}
 function tabLabel(t){return TABS[t]||String(t||'')}
 
 function readPos(){try{var p=JSON.parse(localStorage.getItem(POS_KEY)||'{}');return p&&typeof p==='object'&&!Array.isArray(p)?p:{}}catch(e){return{}}}
@@ -17951,6 +18012,51 @@ function markVisit(d){
   }catch(e){}
 }
 
+/* ---------------- placement matrix ---------------- */
+function cellSize(){
+  if(!layer)return {iw:DEV==='phone'?60:66,ih:DEV==='phone'?58:60};
+  var ref=layer.querySelector('.flink');
+  if(!ref){
+    ref=document.createElement('div');ref.className='flink';
+    ref.style.cssText='left:-9999px;top:0;visibility:hidden;pointer-events:none';
+    ref.innerHTML='<span class="flink-ic">A</span><span class="flink-lbl">Label</span>';
+    layer.appendChild(ref);
+    var w=ref.offsetWidth||(DEV==='phone'?60:66),h=ref.offsetHeight||(DEV==='phone'?58:60);
+    if(ref.parentNode)ref.parentNode.removeChild(ref);
+    return {iw:w,ih:h};
+  }
+  return {iw:ref.offsetWidth||(DEV==='phone'?60:66),ih:ref.offsetHeight||(DEV==='phone'?58:60)};
+}
+function snapSaved(g,p){
+  var px=p&&typeof p.x==='number'?p.x:0, py=p&&typeof p.y==='number'?p.y:0;
+  var col=clamp(Math.round(px*(g.cols-1)),0,g.cols-1);
+  var row=clamp(Math.round((py-g.top)/g.rowStep),0,g.rows-1);
+  return {col:col,row:row,x:xForCol(g,col),y:rowY(g,row)};
+}
+function gridFor(dash,iw,ih){
+  var W=Math.max(1,dash.clientWidth||window.innerWidth||390);
+  var maxLeft=Math.max(0,W-iw);
+  var cols=clamp(Math.round(maxLeft/Math.max(1,iw+COL_GAP))+1,2,26);
+  var colStep=cols>1?maxLeft/(cols-1):0;
+  var rowStep=Math.max(1,ih+ROW_GAP);
+  var maxTop=Math.max(0,dash.scrollHeight-ih);
+  var rows=Math.max(1,Math.floor((maxTop-GRID_TOP)/rowStep)+1);
+  return {W:W,iw:iw,ih:ih,cols:cols,rows:rows,colStep:colStep,rowStep:rowStep,top:GRID_TOP,maxLeft:maxLeft,maxTop:maxTop};
+}
+function colX(g,col){return g.cols>1?col*g.colStep:0}
+function rowY(g,row){return g.top+row*g.rowStep}
+function xForCol(g,col){return g.cols>1?clamp(col,0,g.cols-1)/(g.cols-1):0.5}
+function snapFromPx(g,left,top){
+  var col=clamp(Math.round(g.colStep?left/g.colStep:0),0,g.cols-1);
+  var row=clamp(Math.round((top-g.top)/g.rowStep),0,g.rows-1);
+  return {col:col,row:row,x:xForCol(g,col),y:rowY(g,row)};
+}
+function snapSaved(g,p){
+  var px=p&&typeof p.x==='number'?p.x:0, py=p&&typeof p.y==='number'?p.y:0;
+  var col=clamp(Math.round(px*(g.cols-1)),0,g.cols-1);
+  var row=clamp(Math.round((py-g.top)/g.rowStep),0,g.rows-1);
+  return {col:col,row:row,x:xForCol(g,col),y:rowY(g,row)};
+}
 function ensureLayer(){
   var dash=$('v-dash');if(!dash)return null;
   var l=$('floatLinks');
@@ -17963,30 +18069,131 @@ function ensureLayer(){
   layer=l;
   return l;
 }
+function ensureGrid(){
+  var dash=$('v-dash');if(!dash)return null;
+  var g=$('floatGrid');
+  if(!g){
+    g=document.createElement('div');g.id='floatGrid';g.setAttribute('aria-hidden','true');
+    dash.insertBefore(g,layer&&layer.parentNode===dash?layer.nextSibling:dash.firstChild);
+  }
+  if(!g._bound){g._bound=1;g.addEventListener('click',onGridClick);}
+  gridEl=g;
+  return g;
+}
+function ensureGridBar(){
+  if(gridBar&&gridBar.parentNode)return gridBar;
+  var bar=$('flGridBar');
+  if(!bar){
+    bar=document.createElement('div');bar.id='flGridBar';
+    bar.innerHTML='<span class="flg-tip">Tap an empty cell to add a button · drag icons to snap them to the matrix</span>'+
+      '<button type="button" id="flGridAdd">＋ Add link</button>'+
+      '<button type="button" id="flGridDone">Done</button>';
+    document.body.appendChild(bar);
+    $('flGridAdd').addEventListener('click',function(){openFloatLinkEditor('')});
+    $('flGridDone').addEventListener('click',function(){setFloatPlacement(false)});
+  }
+  gridBar=bar;
+  return bar;
+}
+function renderGridOverlay(dash,g){
+  if(!dash||!g)return;
+  var el=ensureGrid();if(!el)return;
+  el.style.height=Math.max(dash.scrollHeight||0,g.top+g.ih)+'px';
+  var svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+g.iw+'" height="'+g.ih+'"><rect x="0.5" y="0.5" width="'+(g.iw-1)+'" height="'+(g.ih-1)+'" rx="13" fill="rgba(128,140,165,0.06)" stroke="rgba(128,145,170,0.5)" stroke-width="1" stroke-dasharray="4 4"/></svg>';
+  el.style.backgroundImage='url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
+  el.style.backgroundSize=(g.cols>1?g.colStep:g.iw)+'px '+g.rowStep+'px';
+  el.style.backgroundPosition='0px '+g.top+'px';
+  el.dataset.cols=String(g.cols);el.dataset.rows=String(g.rows);
+  el.dataset.stepX=(+g.colStep).toFixed(3);el.dataset.stepY=String(g.rowStep);
+  el.dataset.top=String(g.top);el.dataset.iw=String(g.iw);el.dataset.ih=String(g.ih);
+  el.dataset.w=String(g.W);el.dataset.maxLeft=String(g.maxLeft);
+  el._g=g;el._dash=dash;
+}
 function heroBottom(dash){
   var h=dash.querySelector(':scope > .hero');
   if(!h)return 20;
   var t=dash.getBoundingClientRect().top;
   return Math.max(20,h.getBoundingClientRect().bottom-t+12);
 }
-function defaultPos(dash,iw,ih,placed){
-  var W=dash.clientWidth,gap=10,stepX=iw+gap,stepY=ih+gap,startY=heroBottom(dash);
-  /* On phones the cards fill the width, so sitting just under the hero covers the
-     first card's heading. Keep a new row over the lower half of the hero instead. */
-  if(DEV==='phone')startY=Math.max(20,heroBottom(dash)-ih-26);
-  var vh=window.innerHeight||800,maxStart=Math.max(20,vh-ih-24);
-  if(!isFinite(startY)||startY>maxStart)startY=Math.max(20,Math.min(240,maxStart));
-  for(var row=0;row<80;row++){
-    for(var col=0;col<4;col++){
-      var x=W-iw-col*stepX,y=startY+row*stepY;
-      if(x<0)continue;
-      var r={x:x,y:y,w:iw,h:ih};
-      var clash=placed.some(function(q){return r.x<q.x+q.w-1&&r.x+r.w>q.x+1&&r.y<q.y+q.h-1&&r.y+r.h>q.y+1});
-      if(!clash)return{x:W>iw?x/(W-iw):0.5,y:y};
+function cellFree(g,col,row,placed){
+  var r={x:colX(g,col),y:rowY(g,row),w:g.iw,h:g.ih};
+  return !placed.some(function(q){return r.x<q.x+q.w-1&&r.x+r.w>q.x+1&&r.y<q.y+q.h-1&&r.y+r.h>q.y+1});
+}
+/* Buttons never stack on top of each other: an occupied cell resolves to the
+   closest free cell (orthogonal neighbours first, deterministic order). */
+function findFreeCell(g,col,row,placed){
+  col=clamp(col,0,g.cols-1);row=clamp(row,0,g.rows-1);
+  if(cellFree(g,col,row,placed))return {col:col,row:row};
+  var maxR=Math.max(g.cols,g.rows),r,dr,dc,c,rr,cands;
+  for(r=1;r<=maxR;r++){
+    cands=[];
+    for(dr=-r;dr<=r;dr++)for(dc=-r;dc<=r;dc++){
+      if(Math.max(Math.abs(dr),Math.abs(dc))!==r)continue;
+      c=col+dc;rr=row+dr;
+      if(c<0||c>=g.cols||rr<0||rr>=g.rows)continue;
+      if(cellFree(g,c,rr,placed))cands.push({col:c,row:rr,score:dr*dr+dc*dc});
+    }
+    if(cands.length){
+      cands.sort(function(a,b){return a.score-b.score||a.row-b.row||a.col-b.col});
+      return {col:cands[0].col,row:cands[0].row};
     }
   }
-  return{x:0.5,y:startY};
+  return {col:col,row:row};
 }
+function placedFromDom(except){
+  var out=[];
+  if(!layer)return out;
+  Array.prototype.forEach.call(layer.children,function(c){
+    if(c===except||!c.classList||!c.classList.contains('flink'))return;
+    out.push({x:parseFloat(c.style.left)||0,y:parseFloat(c.style.top)||0,w:c.offsetWidth||66,h:c.offsetHeight||60});
+  });
+  return out;
+}
+function defaultPos(dash,g,placed){
+  var hb=heroBottom(dash),startRow=0;
+  if(DEV==='phone'){
+    /* Phones: sit on the lower half of the hero so the first card heading stays readable. */
+    startRow=Math.max(0,Math.round((hb-g.ih-26-g.top)/g.rowStep));
+  }else{
+    startRow=Math.max(0,Math.ceil((hb-g.top)/g.rowStep));
+  }
+  startRow=Math.min(startRow,g.rows-1);
+  for(var row=startRow;row<g.rows;row++){
+    for(var col=g.cols-1;col>=0;col--){
+      if(cellFree(g,col,row,placed))return {col:col,row:row,x:xForCol(g,col),y:rowY(g,row)};
+    }
+  }
+  var fr=Math.max(0,g.rows-1);
+  return {col:g.cols-1,row:fr,x:xForCol(g,g.cols-1),y:rowY(g,fr)};
+}
+function setFloatPlacement(on){
+  on=!!on;
+  if(on){
+    var dash=$('v-dash');
+    if(dash&&!dash.classList.contains('on')){try{showV('dash')}catch(e){}}
+    try{closeMo('dashCfgMo')}catch(e){}
+    ensureGridBar();
+    document.body.classList.add('fl-grid-on');
+    renderFloatLinks();
+    dash=$('v-dash');
+    if(dash&&gridEl){
+      var cs=cellSize();
+      renderGridOverlay(dash,gridFor(dash,cs.iw,cs.ih));
+    }
+    banner('Grid on — tap a cell to add a button, drag icons to align. Tap Done when finished.');
+  }else{
+    leaveGridMode();
+    var d=$('v-dash');
+    if(d&&d.classList.contains('on'))renderFloatLinks();
+  }
+  return on;
+}
+function leaveGridMode(){
+  document.body.classList.remove('fl-grid-on');
+  if(gridEl){delete gridEl.dataset.activeCol;delete gridEl.dataset.activeRow;}
+}
+
+/* ---------------- floating buttons ---------------- */
 function makeLink(d){
   var el=document.createElement(d.url?'a':'button');
   if(d.url){
@@ -17997,10 +18204,11 @@ function makeLink(d){
   el.className='flink';
   el.dataset.flid=d.id;
   el.setAttribute('draggable','false');
+  el.setAttribute('data-tab-swipe','off');
   el.setAttribute('aria-label',d.label+(d.url?' (opens link)':' (jump to section)'));
   el.title=d.url?d.label+' — '+d.url.replace(/^https?:\/\//i,''):d.label+' — '+tabLabel(d.tab||'');
   var ic=document.createElement('span');
-  ic.className='flink-ic';ic.textContent=glyph(d.label);ic.style.background=iconBg(d.label);
+  ic.className='flink-ic';ic.textContent=glyph(d.label);
   var lb=document.createElement('span');
   lb.className='flink-lbl';lb.textContent=d.label;
   el.appendChild(ic);el.appendChild(lb);
@@ -18012,6 +18220,8 @@ function renderFloatLinks(){
   if(!ensureLayer())return;
   var dash=$('v-dash');if(!dash||!dash.classList.contains('on'))return;
   var W=dash.clientWidth;if(W<40)return;
+  var cs=cellSize();
+  var g=gridFor(dash,cs.iw,cs.ih);
   var defs=readDefs(),pos=readPos(),dirty=false,placed=[],zMax=0;
   Object.keys(pos).forEach(function(k){var z=parseInt(pos[k]&&pos[k].z,10);if(isFinite(z)&&z>zMax)zMax=z});
   if(zMax>zTop)zTop=zMax;
@@ -18020,21 +18230,24 @@ function renderFloatLinks(){
     var el=makeLink(d);
     el.style.left='0px';el.style.top='0px';el.style.visibility='hidden';
     layer.appendChild(el);
-    var iw=el.offsetWidth||64,ih=el.offsetHeight||76;
     var p=pos[d.id];
     if(!p||typeof p!=='object'||typeof p.x!=='number'||typeof p.y!=='number'||!isFinite(p.x)||!isFinite(p.y)){
-      p=defaultPos(dash,iw,ih,placed);pos[d.id]=p;dirty=true;
+      var dp=defaultPos(dash,g,placed);p={x:dp.x,y:dp.y};pos[d.id]=p;dirty=true;
     }
     if(p.x<0||p.x>1){p.x=clamp(p.x,0,1);dirty=true}
-    var maxLeft=Math.max(0,W-iw),maxTop=Math.max(0,dash.scrollHeight-ih);
-    if(p.y<0||p.y>maxTop){p.y=clamp(p.y,0,maxTop);dirty=true}
     if(!isFinite(p.z)||p.z<=0){p.z=++zTop;dirty=true}
-    var left=clamp(p.x*maxLeft,0,maxLeft),top=clamp(p.y,0,maxTop);
-    el.style.left=Math.round(left)+'px';el.style.top=Math.round(top)+'px';el.style.zIndex=String(p.z);
+    var s=snapSaved(g,p);
+    s=findFreeCell(g,s.col,s.row,placed);
+    var nx=xForCol(g,s.col),ny=rowY(g,s.row);
+    if(Math.abs(nx-p.x)>1e-6||ny!==p.y){p.x=nx;p.y=ny;dirty=true}
+    var left=Math.round(colX(g,s.col)),top=Math.round(rowY(g,s.row));
+    if(p.y!==top){p.y=top;dirty=true}
+    el.style.left=left+'px';el.style.top=top+'px';el.style.zIndex=String(p.z);
     el.style.visibility='';
-    placed.push({x:left,y:top,w:iw,h:ih});
+    placed.push({x:left,y:top,w:g.iw,h:g.ih});
   });
   if(dirty)writePos(pos);
+  renderGridOverlay(dash,g);
 }
 function scheduleRender(){
   if(rafId)return;
@@ -18048,12 +18261,22 @@ function onPointerDown(e){
   if(!el||!layer||!layer.contains(el))return;
   var dash=$('v-dash');if(!dash)return;
   var left=parseFloat(el.style.left)||0,top=parseFloat(el.style.top)||0;
-  drag={el:el,id:el.dataset.flid,pid:e.pointerId,pt:e.pointerType||'mouse',sx:e.clientX,sy:e.clientY,left:left,top:top,scrollY:window.scrollY||0,moved:false,last:e,iw:el.offsetWidth,ih:el.offsetHeight,dash:dash};
+  drag={el:el,id:el.dataset.flid,pid:e.pointerId,pt:e.pointerType||'mouse',sx:e.clientX,sy:e.clientY,left:left,top:top,rawLeft:left,rawTop:top,scrollY:window.scrollY||0,moved:false,last:e,iw:el.offsetWidth||66,ih:el.offsetHeight||60,dash:dash,placed:placedFromDom(el)};
   try{el.setPointerCapture(e.pointerId)}catch(_){}
   document.addEventListener('pointermove',onPointerMove,{passive:false});
   document.addEventListener('pointerup',onPointerUp,true);
   document.addEventListener('pointercancel',onPointerUp,true);
   drag.timer=setInterval(autoScroll,16);
+}
+function snapDrag(d,rawLeft,rawTop){
+  var g=gridFor(d.dash,d.iw,d.ih);
+  var s=snapFromPx(g,clamp(rawLeft,0,g.maxLeft),clamp(rawTop,0,g.maxTop));
+  s=findFreeCell(g,s.col,s.row,d.placed||[]);
+  var left=Math.round(colX(g,s.col)),top=Math.round(rowY(g,s.row));
+  d.el.style.left=left+'px';d.el.style.top=top+'px';
+  d.cell={col:s.col,row:s.row};d.rawLeft=rawLeft;d.rawTop=rawTop;
+  if(!gridEl)ensureGrid();
+  if(gridEl){gridEl.dataset.activeCol=String(s.col);gridEl.dataset.activeRow=String(s.row);}
 }
 function updateDrag(e){
   if(!drag)return;
@@ -18064,17 +18287,17 @@ function updateDrag(e){
     drag.moved=true;
     drag.el.classList.add('fl-drag');
     document.body.classList.add('fl-dragging');
+    try{renderGridOverlay(drag.dash,gridFor(drag.dash,drag.iw,drag.ih))}catch(_){}
     var p=readPos()[drag.id];
-    if(p){p.z=++zTop;drag.el.style.zIndex=String(p.z);writePos(readPosAssign(drag.id,p))}
+    if(p){p.z=++zTop;drag.el.style.zIndex=String(p.z);var all=readPos();all[drag.id]=p;writePos(all)}
   }
   if(e.cancelable)e.preventDefault();
   var dash=drag.dash,W=dash.clientWidth;
   var maxLeft=Math.max(0,W-drag.iw),maxTop=Math.max(0,dash.scrollHeight-drag.ih);
   var scrollDelta=(window.scrollY||0)-drag.scrollY;
-  var left=clamp(drag.left+dx,0,maxLeft),top=clamp(drag.top+dy+scrollDelta,0,maxTop);
-  drag.el.style.left=Math.round(left)+'px';drag.el.style.top=Math.round(top)+'px';
+  var rawLeft=clamp(drag.left+dx,0,maxLeft),rawTop=clamp(drag.top+dy+scrollDelta,0,maxTop);
+  snapDrag(drag,rawLeft,rawTop);
 }
-function readPosAssign(id,p){var all=readPos();all[id]=p;return all}
 function autoScroll(){
   if(!drag||!drag.moved||!drag.last)return;
   var y=drag.last.clientY,H=window.innerHeight,speed=0;
@@ -18086,9 +18309,11 @@ function autoScroll(){
   if((window.scrollY||0)!==before)updateDrag(drag.last);
 }
 function saveDragged(d){
-  var dash=d.dash,W=dash.clientWidth,maxLeft=Math.max(1,W-d.iw);
+  var g=gridFor(d.dash,d.iw,d.ih);
+  var left=clamp(parseFloat(d.el.style.left)||0,0,g.maxLeft),top=clamp(parseFloat(d.el.style.top)||0,0,g.maxTop);
+  var s=snapFromPx(g,left,top);
   var pos=readPos();
-  pos[d.id]={x:clamp((parseFloat(d.el.style.left)||0)/maxLeft,0,1),y:Math.max(0,parseFloat(d.el.style.top)||0),z:parseInt(d.el.style.zIndex,10)||zTop};
+  pos[d.id]={x:xForCol(g,s.col),y:rowY(g,s.row),z:parseInt(d.el.style.zIndex,10)||zTop};
   writePos(pos);
 }
 function onPointerMove(e){
@@ -18105,18 +18330,24 @@ function onPointerUp(e){
   document.removeEventListener('pointerup',onPointerUp,true);
   document.removeEventListener('pointercancel',onPointerUp,true);
   try{d.el.releasePointerCapture(d.pid)}catch(_){}
-  updateDrag(e);
+  if(e.type!=='pointercancel'&&(e.clientX||e.clientY))updateDrag(e);
   if(d.moved){
     suppress={id:d.id,until:Date.now()+700};
     saveDragged(d);
   }
   drag=null;
+  if(d.moved)renderFloatLinks();
 }
 function onClick(e){
   var el=e.target&&e.target.closest&&e.target.closest('.flink');
   if(!el)return;
   if(suppress&&suppress.id===el.dataset.flid&&Date.now()<suppress.until){
     e.preventDefault();e.stopPropagation();suppress=null;return;
+  }
+  if(document.body.classList.contains('fl-grid-on')){
+    e.preventDefault();e.stopPropagation();
+    openFloatLinkEditor(el.dataset.flid);
+    return;
   }
   var d=readDefs().filter(function(x){return x.id===el.dataset.flid})[0];
   if(!d)return;
@@ -18134,6 +18365,20 @@ function onAuxClick(e){
   var d=readDefs().filter(function(x){return x.id===el.dataset.flid})[0];
   if(d){markVisit(d);if(d.freq)el.classList.add('visited')}
 }
+function onGridClick(e){
+  if(!document.body.classList.contains('fl-grid-on'))return;
+  var dash=$('v-dash');if(!dash||!gridEl)return;
+  if(e.target&&e.target.closest&&e.target.closest('.flink'))return;
+  var cs=cellSize(),g=gridFor(dash,cs.iw,cs.ih);
+  var old=gridEl._g;
+  if(!old||old.W!==g.W||old.iw!==g.iw||old.ih!==g.ih||old.rows!==g.rows)renderGridOverlay(dash,g);
+  var r=gridEl.getBoundingClientRect();
+  var lx=(e.clientX||0)-r.left,ly=(e.clientY||0)-r.top;
+  var col=clamp(Math.round(g.colStep?lx/g.colStep:0),0,g.cols-1);
+  var row=clamp(Math.round((ly-g.top)/g.rowStep),0,g.rows-1);
+  var cell=findFreeCell(g,col,row,placedFromDom(null));
+  openFloatLinkEditor('',{x:xForCol(g,cell.col),y:rowY(g,cell.row),col:cell.col,row:cell.row});
+}
 
 function nextId(){return'fl'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
 function ensureEditor(){
@@ -18142,7 +18387,7 @@ function ensureEditor(){
   ov.className='ov';ov.id='flEditMo';
   ov.innerHTML='<div class="mo" style="max-width:400px">'+
     '<div class="mot" id="flEditTitle">Add Link Button</div>'+
-    '<div style="font-size:11px;color:var(--m2);margin:-6px 0 12px">This becomes a bare icon on Home. Drag it anywhere.</div>'+
+    '<div style="font-size:11px;color:var(--m2);margin:-6px 0 12px">This becomes a bare icon on Home. Drag it anywhere — it snaps to the placement grid.</div>'+
     '<input type="hidden" id="flEditId">'+
     '<div style="margin-bottom:9px"><label style="font-size:11px;color:var(--m2)">Button name</label><input type="text" id="flEditLabel" class="inp" maxlength="80" style="margin-top:4px" placeholder="e.g. YouTube"></div>'+
     '<div style="margin-bottom:9px"><label style="font-size:11px;color:var(--m2)">Link</label><input type="text" id="flEditUrl" class="inp" style="margin-top:4px" placeholder="paste a link, e.g. youtube.com"></div>'+
@@ -18160,10 +18405,11 @@ function ensureEditor(){
   }
   $('flEditUrl').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();saveFloatLink()}});
 }
-function openFloatLinkEditor(id){
+function openFloatLinkEditor(id,cell){
   ensureEditor();
   var d=null;
   if(id){d=readDefs().filter(function(x){return x.id===id})[0];if(!d)return}
+  pendingCell=(!id&&cell&&typeof cell==='object'&&isFinite(cell.x)&&isFinite(cell.y))?{x:clamp(cell.x,0,1),y:Math.max(0,cell.y)}:null;
   $('flEditId').value=d?d.id:'';
   $('flEditTitle').textContent=d?'Edit Link Button':'Add Link Button';
   $('flEditLabel').value=d?d.label:'';
@@ -18192,10 +18438,25 @@ function saveFloatLink(){
   saveDefs(defs);
   closeMo('flEditMo');
   if(idx<0){
-    try{closeMo('dashCfgMo')}catch(e){}
-    try{showV('dash')}catch(e){}
-    scheduleRender();setTimeout(renderFloatLinks,0);
-    setTimeout(function(){try{showWidgetPopup('Link button')}catch(e){banner('Link button added to Home.')}},250);
+    var cell=pendingCell;pendingCell=null;
+    if(cell){
+      var pos=readPos();
+      pos[obj.id]={x:clamp(cell.x,0,1),y:Math.max(0,cell.y),z:++zTop};
+      writePos(pos);
+      if(document.body.classList.contains('fl-grid-on')){
+        renderFloatLinks();renderFloatCfg();banner('Link button placed. Tap Done when finished.');
+      }else{
+        try{closeMo('dashCfgMo')}catch(e){}
+        try{showV('dash')}catch(e){}
+        renderFloatLinks();renderFloatCfg();
+        setTimeout(function(){try{showWidgetPopup('Link button')}catch(e){banner('Link button added to Home.')}},250);
+      }
+    }else{
+      try{closeMo('dashCfgMo')}catch(e){}
+      try{showV('dash')}catch(e){}
+      scheduleRender();setTimeout(renderFloatLinks,0);renderFloatCfg();
+      setTimeout(function(){try{showWidgetPopup('Link button')}catch(e){banner('Link button added to Home.')}},250);
+    }
   }else{
     renderFloatLinks();renderFloatCfg();banner('Link button updated.');
   }
@@ -18223,9 +18484,8 @@ function renderFloatCfg(){
     var row=document.createElement('div');
     row.style.cssText='display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--b)';
     var ic=document.createElement('span');
+    ic.className='flink-ic flink-cfg-ic';
     ic.textContent=glyph(d.label);
-    ic.style.cssText='width:28px;height:28px;border-radius:9px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:750;flex-shrink:0';
-    ic.style.background=iconBg(d.label);
     var main=document.createElement('div'),top=document.createElement('div'),dest=document.createElement('div');
     main.style.cssText='flex:1;min-width:0';
     top.style.cssText='font-size:13px;color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
@@ -18252,11 +18512,15 @@ function ensureCfgSection(){
   sec.style.cssText='padding-top:12px;border-top:1px solid var(--b);margin-bottom:14px';
   sec.innerHTML='<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">'+
     '<div><div style="font-size:13px;font-weight:600;color:var(--tx)">Floating Link Buttons</div>'+
-    '<div style="font-size:11px;color:var(--m2);margin-top:4px">Bare icons on Home. Drag them anywhere — no widget or rearrange mode needed.</div></div>'+
-    '<button type="button" class="btn b-ai sm" id="flAddBtn" style="flex-shrink:0">+ Add</button></div>'+
+    '<div style="font-size:11px;color:var(--m2);margin-top:4px">Bare icons on Home. Drag them anywhere — they snap to the placement grid.</div></div>'+
+    '<div style="display:flex;gap:6px;flex-shrink:0">'+
+      '<button type="button" class="btn b-gh sm" id="flGridOpenBtn" title="Show the placement grid on Home">⊞ Grid</button>'+
+      '<button type="button" class="btn b-ai sm" id="flAddBtn">+ Add</button>'+
+    '</div></div>'+
     '<div id="floatLinksCfgList" style="margin-top:7px"></div>';
   after.parentNode.insertBefore(sec,after.nextSibling);
   $('flAddBtn').addEventListener('click',function(){openFloatLinkEditor('')});
+  $('flGridOpenBtn').addEventListener('click',function(){setFloatPlacement(true)});
 }
 
 function decorateAddWidgetLink(){
@@ -18315,7 +18579,10 @@ function wrap(name,after){
   };
 }
 function installHooks(){
-  wrap('showV',function(v){if(v==='dash')scheduleRender()});
+  wrap('showV',function(v){
+    if(v==='dash')scheduleRender();
+    else if(document.body&&document.body.classList.contains('fl-grid-on'))leaveGridMode();
+  });
   wrap('renderDash',function(){scheduleRender()});
   wrap('applyDashCfg',function(){decorateAddWidgetLink();scheduleRender()});
   wrap('openDashCfg',function(){ensureCfgSection();renderFloatCfg()});
@@ -18328,7 +18595,8 @@ function installHooks(){
       var items=[];try{items=_cwLinkItems}catch(e){}
       items=(items||[]).filter(function(x){return x&&x.label&&(x.url||x.tab)});
       if(!items.length){banner('Add at least one button first.');return}
-      var defs=readDefs();
+      var defs=readDefs(),pos=readPos(),cs=null,dash=$('v-dash');
+      if(dash&&layer){cs=cellSize();}
       items.forEach(function(x){
         var url=x.url?normUrl(String(x.url)):'',tab=x.tab?String(x.tab):'';
         if(!url&&!tab)return;
@@ -18336,8 +18604,10 @@ function installHooks(){
         if(url)o.url=url;else o.tab=tab;
         if(x.freq==='daily'||x.freq==='weekly')o.freq=x.freq;
         defs.push(o);
+        if(dash&&cs){var g=gridFor(dash,cs.iw,cs.ih);var s=defaultPos(dash,g,[]);pos[o.id]={x:s.x,y:s.y,z:++zTop};}
       });
       saveDefs(defs);
+      if(dash&&cs)writePos(pos);
       try{resetCWForm()}catch(e){}
       try{closeMo('dashCfgMo')}catch(e){}
       try{showV('dash')}catch(e){}
@@ -18349,6 +18619,8 @@ function installHooks(){
 function boot(){
   if(booted)return;booted=true;
   ensureLayer();
+  ensureGrid();
+  ensureGridBar();
   ensureCfgSection();
   decorateAddWidgetLink();
   installHooks();
@@ -18359,9 +18631,19 @@ function boot(){
   }
   var migrated=migrateLegacy();
   window.addEventListener('resize',scheduleRender);
+  /* The Home page height changes after widgets mount, get hidden or collapse
+     (Fit plan toggle, widget toggles, late renders). Re-fit the matrix overlay
+     and re-snap buttons so rows never go stale and nothing sits below the page. */
+  if(window.ResizeObserver){
+    var rd=$('v-dash');
+    if(rd)new ResizeObserver(function(){try{scheduleRender()}catch(e){}}).observe(rd);
+  }
   window.addEventListener('focus',scheduleRender);
   window.addEventListener('orientationchange',function(){setTimeout(scheduleRender,200)});
   window.addEventListener('storage',function(e){if(e.key&&/floatlink/i.test(e.key))scheduleRender()});
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Escape'&&document.body.classList.contains('fl-grid-on')&&!document.querySelector('.ov.op'))setFloatPlacement(false);
+  });
   if(migrated){try{applyDashCfg()}catch(e){}}
   scheduleRender();setTimeout(renderFloatCfg,80);
   setTimeout(function(){
@@ -18375,7 +18657,8 @@ window.saveFloatLink=saveFloatLink;
 window.deleteFloatLink=deleteFloatLink;
 window.askDeleteFloatLink=askDeleteFloatLink;
 window.renderFloatLinks=renderFloatLinks;
-window.m2028FloatLinks={read:readDefs,save:saveDefs,readPos:readPos,writePos:writePos,key:POS_KEY,dev:DEV,readLayout:readLayout,layoutKey:layoutKey,migrate:migrateLegacy};
+window.setFloatPlacement=setFloatPlacement;
+window.m2028FloatLinks={read:readDefs,save:saveDefs,readPos:readPos,writePos:writePos,key:POS_KEY,dev:DEV,readLayout:readLayout,layoutKey:layoutKey,migrate:migrateLegacy,setPlacement:setFloatPlacement,gridOn:function(){return document.body.classList.contains('fl-grid-on')},grid:function(){var d=$('v-dash');if(!d)return null;var cs=cellSize();return gridFor(d,cs.iw,cs.ih)}};
 
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
 })();

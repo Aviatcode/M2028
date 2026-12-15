@@ -2237,11 +2237,14 @@
     _lastLogSig = '';
     renderPomLog();
     if (wasActive) {
+      // One stable id: ending again replaces the previous "Session ended." alert instead of
+      // stacking another copy in the Action Center.
       showChromeNotification(
         'Session ended.',
         partial
           ? `Saved ${fmtTime(partial.el)} of ${st.sub || 'General'} — stopped at ${partial.t}.`
-          : 'Focus timer reset to 50 minutes.'
+          : 'Focus timer reset to 50 minutes.',
+        'm2028_pomo_manual'
       );
     }
   }
@@ -3145,8 +3148,27 @@
         priority: 2
       };
       if (silent) opts.silent = true;
-      if (id) chrome.notifications.create(id, opts);
-      else chrome.notifications.create(opts);
+      const fire = () => {
+        if (id) chrome.notifications.create(id, opts);
+        else chrome.notifications.create(opts);
+      };
+      // Pomodoro alerts replace each other: keep only the newest one in the notification center.
+      if (id && /^m2028_pomo_/i.test(id) && chrome.notifications.getAll) {
+        chrome.notifications.getAll(function (all) {
+          const stale = Object.keys(all || {}).filter(function (x) {
+            return x !== id && /^m2028[_-]pom/i.test(x);
+          });
+          if (!stale.length) return fire();
+          let left = stale.length;
+          stale.forEach(function (x) {
+            chrome.notifications.clear(x, function () {
+              if (--left <= 0) fire();
+            });
+          });
+        });
+      } else {
+        fire();
+      }
     }
   }
 

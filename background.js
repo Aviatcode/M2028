@@ -2073,6 +2073,19 @@ async function playPomoSound(kind, phaseEnd) {
 // There are no live/countdown notifications and no alert when the final break ends.
 const POMO_ON_TIME_MS = 15 * 1000;
 
+// Old builds posted several kinds of Pomodoro notifications (live countdown, warning, cycle end,
+// next-session, per-millisecond end ids). They pile up in the Windows Action Center, so whenever a
+// new Pomodoro alert is created - or the extension/browser starts - remove every stale one first.
+const POMO_NOTIF_RE = /^m2028[_-]pom/i;
+async function clearPomoNotifications(keepId) {
+  if (!chrome.notifications || !chrome.notifications.getAll) return;
+  try {
+    const all = await chrome.notifications.getAll();
+    const ids = Object.keys(all || {}).filter((id) => id !== keepId && POMO_NOTIF_RE.test(id));
+    await Promise.all(ids.map((id) => chrome.notifications.clear(id)));
+  } catch (e) {}
+}
+
 async function schedulePomoAlarms(st) {
   try {
     await chrome.alarms.clear('m2028_pomo_alarm');
@@ -2271,6 +2284,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
           // The id is tied to the phase end so the popup's copy of the same alert replaces
           // this notification instead of appearing as a duplicate.
           const nid = (isLong ? 'm2028_pomo_all_' : 'm2028_pomo_end_') + phaseEnd;
+          await clearPomoNotifications(nid);
           chrome.notifications.create(nid, {
             type: 'basic',
             iconUrl: 'icon-192.png',
@@ -2632,8 +2646,8 @@ reviveDetection();
 ensureVideoScript();
 // Chrome can suspend/restart the worker or update it while the browser stays open. Rebuild alarms and all
 // derived caches whenever the browser or the extension starts, instead of waiting for a tab event.
-try { chrome.runtime.onStartup.addListener(reviveDetection); } catch (e) {}
-try { chrome.runtime.onInstalled.addListener(reviveDetection); } catch (e) {}
+try { chrome.runtime.onStartup.addListener(() => { reviveDetection(); clearPomoNotifications(); }); } catch (e) {}
+try { chrome.runtime.onInstalled.addListener(() => { reviveDetection(); clearPomoNotifications(); }); } catch (e) {}
 
 // Sync storage changes with background alarms and extension badges
 chrome.storage.onChanged.addListener((changes, area) => {

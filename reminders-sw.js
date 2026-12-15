@@ -10,8 +10,10 @@ var IOS=/iP(hone|ad|od)/.test(UA)||(/Safari/.test(UA)&&!/Chrome|Chromium|CriOS|E
 function db(){return new Promise(function(ok,no){var r=indexedDB.open(DB,1);r.onupgradeneeded=function(){r.result.createObjectStore('kv')};r.onsuccess=function(){ok(r.result)};r.onerror=function(){no(r.error)}})}
 function put(k,v){return db().then(function(d){return new Promise(function(ok){var t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=ok;t.onerror=ok})})}
 function get(k){return db().then(function(d){return new Promise(function(ok){var q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=function(){ok(q.result)};q.onerror=function(){ok()}})})}
-function show(x){return self.registration.showNotification(x.title,{body:x.body||'',icon:'icon-192.png',badge:'icon-192.png',vibrate:[200,100,200],tag:x.tag||('m2028-bg-'+(x.k||x.title)),renotify:true,requireInteraction:!/^(m2028-)?pom/.test(x.tag||x.k||''),data:{url:self.registration.scope}})}
-function isPom(x){return !!(x&&(x.tag==='m2028-pom'||/^pom_/.test(x.k||'')))}
+var POM_TAG=/^m2028[-_](pom|pomo|bg-pom|live)/i;
+function isPom(x){return !!(x&&(POM_TAG.test(x.tag||'')||/^pom[_-]/i.test(x.k||'')))}
+function closeOldPom(keep){if(!self.registration.getNotifications)return Promise.resolve();return self.registration.getNotifications().then(function(l){l.forEach(function(n){var t=(n&&n.tag)||'';if(t===keep)return;if(POM_TAG.test(t))try{n.close()}catch(e){}})})}
+function show(x){var tag=x.tag||('m2028-bg-'+(x.k||x.title)),go=function(){return self.registration.showNotification(x.title,{body:x.body||'',icon:'icon-192.png',badge:'icon-192.png',vibrate:[200,100,200],tag:tag,renotify:true,requireInteraction:!/^(m2028-)?pom/.test(tag||x.k||''),data:{url:self.registration.scope}})};return isPom(x)?closeOldPom(tag).then(go):go()}
 function fireDue(){return Promise.all([get('list'),get('fired'),get('ext')]).then(function(r){
   var L=r[0]||[],F=r[1]||{},hasExt=!!r[2],now=Date.now(),jobs=[],keep={};
   L.forEach(function(x){if(F[x.k])keep[x.k]=1;if(x.ts<=now&&now-x.ts<216e5&&!F[x.k]){keep[x.k]=1;F[x.k]=1;if(!(hasExt&&!IOS&&isPom(x)))jobs.push(show(x))}});

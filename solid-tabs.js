@@ -5,12 +5,13 @@
   const root = document.documentElement;
   let navIntent = false;
 
-  const viewEls = () => Array.from(document.querySelectorAll(".vw"));
+  const _viewsCache = Array.from(document.querySelectorAll(".vw"));
+  const _viewIdsCache = _viewsCache.map((el) => (el && el.id ? el.id.replace(/^v-/, "") : ""));
   const idOf = (el) => (el && el.id ? el.id.replace(/^v-/, "") : "");
   const currentTab = () => idOf(document.querySelector(".vw.on")) || "dash";
   const motionOK = () => !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const viewIndex = (tab) => {
-    const index = viewEls().map(idOf).indexOf(tab);
+    const index = _viewIdsCache.indexOf(tab);
     return index < 0 ? Number.MAX_SAFE_INTEGER : index;
   };
 
@@ -31,11 +32,13 @@
     let settled = false;
     let activeAnim = null;
 
-    function syncTabState(nextTab, nextDir) {
+    const _isNativeOrTouch = () => root.classList.contains("m2028-native") ||
+      (window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches);
+
+    function syncTabState(nextTab, nextDir, touchShiftVar) {
       activeTab = nextTab;
       if (nextDir !== undefined) direction = nextDir;
-      root.dataset.m2028Tab = activeTab;
-      root.style.setProperty("--m2028-tab-shift", (direction > 0 ? 22 : -22) + "px");
+      if (touchShiftVar) root.style.setProperty("--m2028-tab-shift", (direction > 0 ? 22 : -22) + "px");
     }
 
     function cancelAnim() {
@@ -50,19 +53,20 @@
       const el = document.getElementById("v-" + tab);
       if (!el || typeof el.animate !== "function") return;
       try {
+        const fast = _isNativeOrTouch();
         const anim = el.animate(
           [
-            { opacity: 0.01, transform: "translate3d(" + (dir * 16) + "px,4px,0) scale(.994)" },
+            { opacity: fast ? 0.55 : 0.01, transform: "translate3d(" + (dir * (fast ? 10 : 16)) + "px,0,0)" },
             { opacity: 1, transform: "none" }
           ],
-          { duration: 240, easing: "cubic-bezier(.16,1,.3,1)" }
+          { duration: fast ? 150 : 220, easing: "cubic-bezier(.16,1,.3,1)" }
         );
         activeAnim = anim;
         const done = () => { if (activeAnim === anim) activeAnim = null; };
         if (anim && anim.finished && typeof anim.finished.then === "function") {
           anim.finished.then(done, done);
         } else {
-          setTimeout(done, 260);
+          setTimeout(done, fast ? 170 : 240);
         }
       } catch (e) {}
     }
@@ -77,17 +81,15 @@
       if (target === from || !motionOK() || document.visibilityState === "hidden" || (!settled && !navIntent)) {
         cancelAnim();
         const result = original.apply(this, args);
-        syncTabState(target);
+        syncTabState(target, undefined, false);
         return result;
       }
 
       const dir = viewIndex(target) >= viewIndex(from) ? 1 : -1;
-      root.style.setProperty("--m2028-tab-shift", (dir > 0 ? 22 : -22) + "px");
-
-      const skipVT = root.classList.contains("m2028-native") ||
-        (window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches);
+      const skipVT = _isNativeOrTouch();
 
       if (navIntent && !skipVT && !vtActive && typeof document.startViewTransition === "function") {
+        root.style.setProperty("--m2028-tab-shift", (dir > 0 ? 22 : -22) + "px");
         cancelAnim();
         const mine = token;
         root.classList.add("m2028-tab-vt");
@@ -97,7 +99,7 @@
           transition = document.startViewTransition(() => {
             if (mine !== sequence) return;
             original.apply(this, args);
-            syncTabState(target, dir);
+            syncTabState(target, dir, true);
           });
           currentVT = transition;
         } catch (e) {
@@ -105,7 +107,7 @@
           currentVT = null;
           root.classList.remove("m2028-tab-vt");
           original.apply(this, args);
-          syncTabState(target, dir);
+          syncTabState(target, dir, false);
           animateIn(target, dir);
           return;
         }
@@ -129,7 +131,7 @@
       }
 
       const result = original.apply(this, args);
-      syncTabState(target, dir);
+      syncTabState(target, dir, false);
       animateIn(target, dir);
       return result;
     }

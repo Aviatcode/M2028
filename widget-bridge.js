@@ -525,9 +525,20 @@
     ["togH", "markAll", "togTask", "saveTasks", "toggleDailyCheck", "applyTheme", "paintTheme", "ccPick", "ccReset", "ccOceanRed"].forEach(wrapMutator);
     try {
       if (typeof MutationObserver === "function" && nativePlugin()) {
-        var thObs = new MutationObserver(function () { schedulePush(); });
-        thObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-glass", "style"] });
-        if (document.body) thObs.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+        var _lastThSig = "";
+        var checkThemeObs = function () {
+          var cs = $("ccStyle"), po = $("palOverride");
+          var sig = (document.documentElement.getAttribute("data-theme") || "") + "|" +
+            (document.documentElement.getAttribute("data-glass") || "") + "|" +
+            (document.body ? document.body.className : "") + "|" +
+            (cs ? cs.textContent.length : 0) + "|" + (po ? po.textContent.length : 0);
+          if (sig === _lastThSig) return;
+          _lastThSig = sig;
+          schedulePush();
+        };
+        var thObs = new MutationObserver(checkThemeObs);
+        thObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-glass"] });
+        if (document.body) thObs.observe(document.body, { attributes: true, attributeFilter: ["class"] });
       }
     } catch (e) { }
     if (window.M2028Pom && !window.M2028Pom.__mwg) {

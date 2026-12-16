@@ -15,7 +15,7 @@
    in every other case (signed out, expired login, offline, error) it asks exactly as before, so nothing else changes. */
 (function(){try{
 var U="https://lvzcctsqcpikisdzztot.supabase.co",K="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2emNjdHNxY3Bpa2lzZHp6dG90Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE3MDk4OTQsImV4cCI6MjA5NzI4NTg5NH0.Z1GejKEAkFuJmum-amd5zin8TFEIaeptroRtjFmojdw",LIB="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js";
-if(localStorage.getItem("m_hadSession")!=="true"||localStorage.getItem("m_guestMode")==="true")return;
+if(!navigator.onLine||localStorage.getItem("m_hadSession")!=="true"||localStorage.getItem("m_guestMode")==="true")return;
 var ss=JSON.parse(localStorage.getItem("sb-lvzcctsqcpikisdzztot-auth-token")||"null");
 var tok=ss&&ss.access_token,uid=ss&&ss.user&&ss.user.id,exp=ss&&ss.expires_at;
 if(!tok||!uid||!exp||exp<Date.now()/1000+60)return;
@@ -406,7 +406,7 @@ html[data-navpos="right"] .sdbar{right:0;border-left:1px solid var(--b)}
 <div id="appShell" style="display:none">
 <div class="tb">
 <div class="tb-l">
-<div class="logo" onclick="showV('dash')" title="Go to Home" role="button" aria-label="M2028 home"><img class="logo-img" src="data:image/png;base64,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" width="34" height="34" alt="M2028" decoding="async"></div>
+<div class="logo" onclick="showV('dash')" title="Go to Home" role="button" aria-label="M2028 home"><img class="logo-img" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAMAAAD04JH5AAABCGlDQ1BJQ0MgUHJvZmlsZQAAeJxjYGA8wQAELAYMDLl5JUVB7k4KEZFRCuwPGBiBEAwSk4sLGHADoKpv1yBqL+viUYcLcKakFicD6Q9ArFIEtBxopAiQLZIOYWuA2EkQtg2IXV5SUAJkB4DYRSFBzkB2CpCtkY7ETkJiJxcUgdT3ANk2uTmlyQh3M/Ck5oUGA2kOIJZhKGYIYnBncAL5H6IkfxEDg8VXBgbmCQixpJkMDNtbGRgkbiHEVBYwMPC3MDBsO48QQ4RJQWJRIliIBYiZ0tIYGD4tZ2DgjWRgEL7AwMAVDQsIHG5TALvNnSEfCNMZchhSgSKeDHkMyQx6QJYRgwGDIYMZAKbWPz9HbOBQAAAAYFBMVEX////+/v79/f38/Pz7+/v6+vr4+Pj09PTp6end3d2/v7+oqKiUlJR6enptbW1YWFhCQkI1NTUtLS0sLCwjIyMUFBQQEBAKCgoHBwcGBgYFBQUEBAQDAwMCAgIBAQEAAABRq7vcAAAIj0lEQVR42tVbh5brqBJEwXKYmTv2JAWg+P+/XECJKCFb9juPs7O+thCUuquLBgERc4EIlfCvWwti30iki326XW4HI4DxO+5oRF9EuBZSWiHzNTzjeVcbJbtZH9ONmxogj7kxqT8gGQDWbxC7shNBC/ScYrRTpW27/rP/Srvhe2d8badv3fhturmvwfgmF4C2jWqE6mbo0LX8pPon/d/42dfqq+rLVHWqPrvxbvXZ1E0X5DoRHnd427R8f5sziYG7AADioWoaagGCwQp41NtEF9p0Di01BzAEkP6V122IEPCZvSzccHWqL13NnerEvoHW/NGoDNQ3buGjfcMkpA1210K3OAiICZHWTxqSFhCYFuD10wdAfb02g4EY99VIbvYh01gPalig7cSLSteGAPDm2fSbi2HrOQzd+NjecjoE1voAUMeawpbkKDUSfBe0zX3Mwl23zXybANRcvLCw2nNB/YRuEHdP4wJg9R7dLeRSzpVpwB8B0Pb5GhzU4xFA1z3VA96FtnUANK14aekBIAoAyW5IUgafG54FHBdEAOAh9VkEkD4SIfojkmDBfmADAHagV/L91AXQ0deS0ANA6dZJXaqxIylB52TFr7aAyQE8nA7dMZsNkhD3c2pzbdsFeG5CGArPHgDu0YF9DNSTHjtx4EESJkbBvusmXfs/FqLNFgB+fmIzciQsU7l1KA0AWGqHifc3+b+HtWEcZrdaAPg7HX8Rypzp798fx/JEUtVB3AVYHw2Z+EfIh/BRcvF9Op/eBVu4m+PtdDr/WR14g5HMiJbmv+jOJDvX8KZMXHwRQqpvsKgCMPEpq5xsALYLlBIuukC1UZTkn2UCDBY45BUZ+RFKmXh9zg6ZBoCFlGyRhBAXUh7IuYPvgq8iKwpyjTJUeU9WsCyA4GAUV1AmbnmRZ2WgGwWAZAU5NxwRAvye8jxfB7DkAi7eSFlIH1wEDwHItXtYLH7JwQUQUsIuPopw/BwL8n4hh/Lmkk1yoMhykuencJBKgFWRE9sFiGTFRi4O7yEOv59kJtvMMO2CU3Yg70ETMGm84nDKlqOgd0FsVQLSi4Xsuj6T4vgzPScmF0jrnLPy+D1cgtX/VcF+J6scWFBCKj7IQfJPsvkoxYg5YfhVHMi/wTrwQrA9k6r4HgEgMhZgCQBQn/Pswno6S1fD5UBJPqBC/dojMLyoQlAhe/MAdDQ5CqhQj/cpqKJCpdkOD4CscyAXyl0D/J3y4vSDt5ASYnVqNniZX0iuVJiLn6rIzg3cMDwox1w0SmbdzKTzKnlRzAAwJ6XrAAwaadcrObB76QEoC4hrUeZne1jU4SuxMwPAaIZ0EqpelRWldRmuuTS0RQLlgkICaDW4DwscGwC3wnfBQkJiM5nhq5xiXA0Jh/xqitHoglY/raVGUsCLilw4Z6kAYkpall99u0z04cZ9AANFTTVS5KnKm2AhACmD0azC4xAANOfMFKOZA1RHaVl9TehGtEwkAXAsgCkG1XNNgyDVtLYecwQwxTyf04C8B5sKIJBGKhXOs3M7vTWT37PMFCMJIO8BqB4NsGMIMpECABEO9E9ljLSzGHkWGGx+6V+S6gFExSUXiRboIiqc5ac/44HxfVTZx/SLAaBn3aATPdLx31EAMLPicCqoXE792GYBADLuyoNMXaUaSXk4lqM2B8MwKQq4FNii+mGUTaVlShgvAm4Yzug+BuJX2cCHEIA2ZW6oVFiJkFN0ZjSawAKggrZUatSJazZnL3cD0Nqf/btdrzf5N5bbuxltpgtG6r9LD8ssespQ7hUijq8qyw85cYocdbJJjOYwnMbfsroN3GHiIQA6FSTBUk7DjuWCKQNRGjSPC0kkNFwAM6E/XgJFpgWjGNkuUJsPJG+P8s8QCxsAUi0wZRN+eZvFaATQGcQtM2m5fqaCqAvatZRsEKFfTrlTOtxkn0Nm5FpA93aQKcKnKZ8rHMDoAnipYE8kuBPSWfE8AFKCKsmKaQBdBICFMASVkVR9h6Y7rE9BdRfMBTBMY26CC7HAAS8hcTkwzCjCEz6VFpTZrc8TJwAGeaXluAgAmCGEOOBku5dZS8ODpBYjWwfGpKHSIYgFDoSU0JpSQY4rKp+LzFVkWpAff2T3Hgf01U9nfrY9DFkgAw+EKA0BCExu38jGBQqdCnprQvb1XIuRo4RjOma9Q0qTYurMR7NjdM2hH6eyYyYrqKirCtsFgSl6UawuUNjLT79Hifk3vgQqOSKHBGkiplfJQgt4MxxtgeOWrFgC+Pz8vC2/iLjKKn/SFH/y81vwxeX6m6zTWmuo1J0bhrLi57zBhjc71mOGEwWgMg9bbohR2i8HyKprmx84dVsLDsd48H1Q+m4X3PPC4j4EiOBqN60TPqE88PJ69alXNn1hw8zola9sZhdg54BLBNB0T95O7CzBegmJvYUDaw+BLd2G3ud4C5Urr2z6FTbsJwepSzS7+j0AQO0rRlwHItv+gU1d4v4Xl0C0gUdPZcQ2MGCzpXEfgMZTwnY3pydtf/UA0Bdv5eqY4wLW7MfwJBe42/lSNzRibaBPbKaGMzecId1Dv82FezsqnZ1MeLI75qgn84TzKSoYATrvbJ5PWLRsYfDa+vwrFai7rxjC3dqN+9pP9Ezjb+0WT9/Jg8C8zAYgth2vwA4h4Bx04rV4SbEe1DpjQusn659urR52ccEHYLLzWURAbVON2JfnYz7YwfuBvbm8XjzmA0mQ7gEGAoGE1loWaNz8gZg4+9Sk6XAv/51czUmo0NWdp3IkkAO2TcN2nyPoE3xukgmYp+0sMjatPis4nDXsj/WN5//GI3zjqcLxQOD03agxHjxs6ia83hA98gnOqF3UigRTPzLW/+mfqPlp1jX/xXj0oArx4+S1udndh16RFKlYzVHJ40+OhPPVSRYAniK+j7vgtQDumgDj/9kC/wHMBD+345hB+AAAAABJRU5ErkJggg==" width="34" height="34" alt="M2028" decoding="async"></div>
 </div>
 <div class="tb-r">
 <div class="sp" onclick="gotoTab('habits')"><span id="spEl">0</span></div>
@@ -3039,13 +3039,13 @@ async function flushQ(){
   done();
 }
 pushAll=async function(f){
-  if(_user&&_cloudOK){banner("Syncing to cloud...");
-    try{await Promise.all(getAllKeys().map(k=>push(k,f)));banner("✓ All data backed up to cloud")}
-    catch(e){banner("Sync failed — data still saved locally.")}
-  }else banner("Cloud sync unavailable right now — data still saved locally.");
+  if(_user&&_cloudOK){
+    try{await Promise.all(getAllKeys().map(k=>push(k,f)))}
+    catch(e){console.warn("Silent sync retry queued:",e)}
+  }
 };
 let tok=null;
-setTimeout(()=>{if(!S.go("hadSession",!1))return;loadSupa().then(ok=>{if(!ok||!supa)return;
+setTimeout(()=>{if(!S.go("hadSession",!1)||!navigator.onLine)return;loadSupa().then(ok=>{if(!ok||!supa)return;
   supa.auth.getSession().then(r=>{tok=r&&r.data&&r.data.session?r.data.session.access_token:null}).catch(()=>{});
   supa.auth.onAuthStateChange((_e,s)=>{tok=s?s.access_token:null});
 })},1500);
@@ -3081,7 +3081,7 @@ window.m2028Stash=stash;
 document.addEventListener("visibilitychange",()=>{if(document.hidden){bgFlush();stash()}});
 addEventListener("pagehide",()=>{bgFlush();stash()});
 addEventListener("offline",stash);
-addEventListener("online",()=>{_user&&_cloudOK&&_syncReady&&[..._dirty].forEach(k=>push(k))});
+addEventListener("online",()=>{if(_user&&_cloudOK&&_syncReady){_dirty.forEach(k=>push(k))}if(window.M2028Widget){try{window.M2028Widget.drainPendingActions();window.M2028Widget.pushToNative(false)}catch(e){}}});
 
 /* ---------- 2. Extra synced keys + merge rules ---------- */
 const oKeys=getAllKeys;
@@ -7001,9 +7001,7 @@ html body.pink #v-pomo .pomo-snd select{font-size:clamp(10px,calc(4.4*var(--k)),
 #m2028Inst .btns{display:flex;flex-direction:column;gap:10px;width:100%}
 #m2028Inst button{border-radius:14px;padding:14px 16px;font-size:16px;cursor:pointer;border:1px solid var(--b,#2a2f3a);background:none;color:var(--m2,#9a98b0)}
 #m2028Inst button.go{background:var(--ai,#4fd8a0);border-color:var(--ai,#4fd8a0);color:#000;font-weight:700}
-#m2028Pill{position:fixed;left:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 84px);z-index:9400;display:none;pointer-events:none;background:var(--s2,#1a1e27);color:var(--m2,#9a98b0);border:1px solid var(--b,#2a2f3a);border-radius:999px;padding:5px 11px;font-size:11px}
-#m2028Pill.on{display:block}
-#m2028Pill.off{color:var(--bd,#e8965a);border-color:var(--bd,#e8965a)}
+#m2028Pill{display:none!important}
 </style>
 
 <script id="m2028-pwa">
@@ -7172,23 +7170,11 @@ setTimeout(qaFromUrl,500);
 addEventListener("pageshow",function(e){if(e.persisted)qaFromUrl()});
 
 /* =========================================================
-   4. Offline / waiting-to-sync indicator
+   4. Silent background sync (bottom-left pill removed)
    ========================================================= */
-var pillState="",pillT=null;
-function pill(){
-  var p=$("m2028Pill");
-  if(!p){p=document.createElement("div");p.id="m2028Pill";document.body.appendChild(p)}
-  var off=!navigator.onLine,n=0;
-  try{n=_user?_dirty.size:0}catch(e){}
-  var st=off?"off":(n&&window.__m2028Verified?"sync":"");
-  if(st===pillState)return;
-  pillState=st;clearTimeout(pillT);
-  if(!st){p.className="";return}
-  p.className=st==="off"?"on off":"on";
-  p.textContent=st==="off"?"Offline - saved on this device"+(n?" ("+n+" waiting)":""):"Syncing "+n+" change"+(n>1?"s":"")+"...";
-  pillT=setTimeout(function(){p.className=""},3000);
-}
-setInterval(pill,2000);addEventListener("online",pill);addEventListener("offline",pill);
+function pill(){var p=$("m2028Pill");if(p)p.remove()}
+pill();
+addEventListener("online",function(){try{if(typeof _resumePull==="function")_resumePull()}catch(e){}});
 })();
 </script>
 
@@ -10420,7 +10406,7 @@ const ext = a => (a.name.split('.').pop() || '').slice(0, 4);
 function badge(n) { // only show storage state when it needs attention
   if (n.dest === 'pending') return '<span class="nt-tag bd">Choose storage</span>';
   if (n.dest === 'cloud' && n.sync === 'error') return '<span class="nt-tag rd" title="' + esc(n.err) + '">Sync error</span>';
-  if (n.dest === 'cloud' && n.sync !== 'synced') return '<span class="nt-tag">Syncing…</span>';
+  if (n.dest === 'cloud' && n.sync !== 'synced') return '';
   return '';
 }
 function card(n) {
@@ -12016,9 +12002,7 @@ html{scrollbar-gutter:stable}
       setTimeout(function(){var i=document.getElementById('tskInp');if(i){i.scrollIntoView({block:'center',behavior:'smooth'});i.focus()}},80);
     }
   });
-  /* ---- 4. connection notice ---- */
-  window.addEventListener('offline',function(){note('You are offline. Changes are saved on this device and will sync when you are back.')});
-  window.addEventListener('online',function(){note('Back online.')});
+  /* ---- 4. silent offline/online sync (no popup banners) ---- */
   /* ---- 5. alert() is blocked or suppressed in some browsers and installed apps: show it in the app instead ---- */
   var _al=window.alert;
   window.alert=function(m){try{note(String(m))}catch(e){try{_al.call(window,m)}catch(_){}}};
@@ -16945,15 +16929,15 @@ function switchTo(id,dir){
   try{W.scrollTo({top:0,left:0,behavior:'auto'})}catch(e){try{W.scrollTo(0,0)}catch(_){}}
   if(nv&&!reduced()&&nv.animate){
     killEntry(nv);
-    var startX=(dir||1)*28;
+    var startX=(dir||1)*16;
     nv.style.willChange='transform,opacity';
-    nv.style.transform='translate3d('+startX+'px,0,0)';
-    nv.style.opacity='0.78';
+    nv.style.transform='translate3d('+startX+'px,0,0) scale(.988)';
+    nv.style.opacity='0.72';
     requestAnimationFrame(function(){
       if(!nv.isConnected){return}
       var anim=nv.animate(
-        [{transform:'translate3d('+startX+'px,0,0)',opacity:0.78},{transform:'translate3d(0,0,0)',opacity:1}],
-        {duration:195,easing:'cubic-bezier(.22,1,.36,1)'}
+        [{transform:'translate3d('+startX+'px,0,0) scale(.988)',opacity:0.72},{transform:'translate3d(0,0,0) scale(1)',opacity:1}],
+        {duration:190,easing:'cubic-bezier(.16,1,.3,1)'}
       );
       S.anim=anim;
       nv.style.transform='';
@@ -19021,6 +19005,19 @@ html[data-glass="transparent"]:not(.m2028-native) body:not(.x):not(.xx):not(.xxx
   -webkit-backdrop-filter:blur(10px) saturate(1.25)!important;
   backdrop-filter:blur(10px) saturate(1.25)!important;
 }
+
+/* shadcn/ui-inspired motion tokens (sliding tab indicator + Dialog zoom-in-95 + TabsContent glide) */
+#tnbNav,#bniNav{position:relative}
+.m2028-tab-ind{position:absolute;left:0;bottom:2px;width:1px;height:2.5px;border-radius:999px;background:var(--ai-solid,var(--ai));transform-origin:0 50%;opacity:0;pointer-events:none;z-index:2;transition:transform .24s cubic-bezier(.16,1,.3,1),opacity .14s ease;will-change:transform}
+#bniNav .m2028-tab-ind{top:2px;bottom:auto;height:3px}
+#bniNav.has-tab-ind .bnbt.on::before,#tnbNav.has-tab-ind .nb.on::after{display:none!important}
+#tnbNav .m2028-tab-ind{bottom:3px;height:2.5px}
+html body .ov{transition:opacity .15s cubic-bezier(.16,1,.3,1),display .15s allow-discrete}
+html body .ov .mo{opacity:0;transform:translate3d(0,6px,0) scale(.955);transition:transform .18s cubic-bezier(.16,1,.3,1),opacity .15s cubic-bezier(.16,1,.3,1)}
+html body .ov.op .mo{opacity:1;transform:translate3d(0,0,0) scale(1)}
+@starting-style{html body .ov.op .mo{opacity:0;transform:translate3d(0,6px,0) scale(.955)}}
+html body :is(.btn,.nb,.bnbt,.chip):active{transform:scale(.975)}
+@media (prefers-reduced-motion:reduce){.m2028-tab-ind{transition:none!important}}
 
 /* Native WebView & touch phones/tablets: compositor-only 90/120Hz-tuned transitions (no box-shadow repaints, instant scroll reset) */
 html.m2028-native{scroll-behavior:auto!important}

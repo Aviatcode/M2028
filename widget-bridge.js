@@ -981,6 +981,11 @@
   window.addEventListener("focus", function () {
     drainPendingActions();
   });
+  window.addEventListener("online", function () {
+    drainPendingActions();
+    syncNativeAuth();
+    pushToNative(false);
+  });
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();

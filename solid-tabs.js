@@ -41,6 +41,7 @@
       activeTab = nextTab;
       if (nextDir !== undefined) direction = nextDir;
       if (touchShiftVar) root.style.setProperty("--m2028-tab-shift", (direction > 0 ? 22 : -22) + "px");
+      syncIndicator();
     }
 
     function cancelAnim() {
@@ -60,20 +61,21 @@
       activeAnimEl = null;
     }
 
-    /** Compositor-only, rAF-aligned enter animation tuned for 90/120Hz displays. */
+    /** shadcn/ui TabsContent-style compositor animation: subtle fade + zoom-in + crisp glide (Expo-out). */
     function animateIn(tab, dir) {
       cancelAnim();
       const el = document.getElementById("v-" + tab);
       if (!el || typeof el.animate !== "function") return;
       const fast = _isNativeOrTouch();
-      const startX = dir * (fast ? 18 : 22);
+      const startX = dir * (fast ? 12 : 14);
       const startOp = fast ? 0.72 : 0.01;
-      const dur = fast ? 210 : 240;
+      const startScale = fast ? 0.988 : 0.985;
+      const dur = fast ? 190 : 210;
       activeAnimEl = el;
       // Set start frame synchronously so the freshly revealed view never flashes un-offset before rAF
       el.style.willChange = "transform, opacity";
       el.style.opacity = String(startOp);
-      el.style.transform = "translate3d(" + startX + "px,0,0)";
+      el.style.transform = "translate3d(" + startX + "px,0,0) scale(" + startScale + ")";
       const mine = sequence;
       animRaf = requestAnimationFrame(() => {
         animRaf = 0;
@@ -81,10 +83,10 @@
         try {
           const anim = el.animate(
             [
-              { opacity: startOp, transform: "translate3d(" + startX + "px,0,0)" },
-              { opacity: 1, transform: "translate3d(0,0,0)" }
+              { opacity: startOp, transform: "translate3d(" + startX + "px,0,0) scale(" + startScale + ")" },
+              { opacity: 1, transform: "translate3d(0,0,0) scale(1)" }
             ],
-            { duration: dur, easing: "cubic-bezier(.22,1,.36,1)", fill: "none" }
+            { duration: dur, easing: "cubic-bezier(.16,1,.3,1)", fill: "none" }
           );
           activeAnim = anim;
           el.style.opacity = "";
@@ -107,6 +109,45 @@
           el.style.transform = "";
           activeAnimEl = null;
         }
+      });
+    }
+
+    /** shadcn/ui shared sliding tab pill indicator (GPU transform only, zero layout animation). */
+    let indRaf = 0, indSettle = 0;
+    function measureIndicator() {
+      const barIds = window.innerWidth <= 680 ? ["bniNav"] : ["tnbNav"];
+      for (let i = 0; i < barIds.length; i++) {
+        const bar = document.getElementById(barIds[i]);
+        if (!bar || !bar.offsetParent) continue;
+        const on = bar.querySelector(".on");
+        let ind = bar.querySelector(".m2028-tab-ind");
+        if (!on) {
+          if (ind) ind.style.opacity = "0";
+          continue;
+        }
+        if (!ind) {
+          ind = document.createElement("span");
+          ind.className = "m2028-tab-ind";
+          ind.setAttribute("aria-hidden", "true");
+          bar.classList.add("has-tab-ind");
+          bar.insertBefore(ind, bar.firstChild);
+        }
+        const x = on.offsetLeft;
+        const w = on.offsetWidth;
+        if (w > 0) {
+          ind.style.opacity = "1";
+          ind.style.transform = "translate3d(" + x + "px,0,0) scaleX(" + w + ")";
+        }
+      }
+    }
+    function syncIndicator() {
+      if (indRaf) cancelAnimationFrame(indRaf);
+      clearTimeout(indSettle);
+      indRaf = requestAnimationFrame(() => {
+        indRaf = 0;
+        measureIndicator();
+        // Re-measure once after nav pill padding expansion settles
+        indSettle = setTimeout(measureIndicator, 280);
       });
     }
 
@@ -199,7 +240,8 @@
     root.classList.add("m2028-solid-tabs");
     root.dataset.m2028Solid = VERSION;
 
-    const markSettled = () => { settled = true; };
+    const markSettled = () => { settled = true; syncIndicator(); };
+    window.addEventListener("resize", syncIndicator, { passive: true });
     if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(markSettled, { timeout: 2500 });
     else setTimeout(markSettled, 900);
 

@@ -84,7 +84,10 @@
       const dir = viewIndex(target) >= viewIndex(from) ? 1 : -1;
       root.style.setProperty("--m2028-tab-shift", (dir > 0 ? 22 : -22) + "px");
 
-      if (navIntent && !vtActive && typeof document.startViewTransition === "function") {
+      const skipVT = root.classList.contains("m2028-native") ||
+        (window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches);
+
+      if (navIntent && !skipVT && !vtActive && typeof document.startViewTransition === "function") {
         cancelAnim();
         const mine = token;
         root.classList.add("m2028-tab-vt");

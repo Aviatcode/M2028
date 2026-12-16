@@ -43,10 +43,16 @@ if (!manifest.includes('<supports-screens')) {
   const appIdx = manifest.indexOf('<application');
   if (appIdx >= 0) manifest = manifest.slice(0, appIdx) + supports + manifest.slice(appIdx);
 }
-if (!manifest.includes('android:resizeableActivity=')) {
+if (!/<application\b[^>]*android:hardwareAccelerated=/.test(manifest)) {
+  manifest = manifest.replace(
+    /(<application\b[^>]*)(>)/,
+    (m, open, close) => open + '\n        android:hardwareAccelerated="true"' + close
+  );
+}
+if (!/<activity\b[^>]*MainActivity[^>]*android:resizeableActivity=/.test(manifest)) {
   manifest = manifest.replace(
     /(<activity\b[^>]*MainActivity[^>]*)(>)/,
-    (m, open, close) => open + '\n            android:resizeableActivity="true"' + close
+    (m, open, close) => open + '\n            android:resizeableActivity="true"\n            android:hardwareAccelerated="true"' + close
   );
 }
 manifest = manifest.replace(/\s*android:screenOrientation="(portrait|reversePortrait|sensorPortrait)"/g, '');

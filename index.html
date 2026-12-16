@@ -27,7 +27,7 @@ window.__m2028Early={uid:uid,at:Date.now(),p:p,url:U};
 </script>
 <script>/* iPhone/iPad zoom into any field smaller than 16px when you tap it; capping the zoom level stops that without touching Android */if(/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)){document.querySelector('meta[name=viewport]').setAttribute("content","width=device-width,initial-scale=1.0,maximum-scale=1.0,viewport-fit=cover")}</script>
 <style>@keyframes wpfadein{from{opacity:0}}html.wpfade.haswp body:not(.x)::before{animation:wpfadein .8s ease both}</style>
-<script>(function(){try{var t=JSON.parse(localStorage.getItem("m_theme")||'"dark"');if(t==="glass")t="dark";var d=document.documentElement;d.setAttribute("data-theme",t);var gm=localStorage.getItem("m_glassMode");if(gm){try{if(gm.charAt(0)==='"')gm=JSON.parse(gm)}catch(e){}gm=String(gm).replace(/^"+|"+$/g,"").toLowerCase()}if(gm!=="opaque"&&gm!=="translucent"&&gm!=="transparent")gm="translucent";d.setAttribute("data-glass",gm);window.__bootTheme=t;window.M2028_JRN={jdef:{n:"Midnight paper",bg:"#17161a",tx:"#ece7e0",ac:"#e8a0b4"},snow:{n:"Plain paper",bg:"#ffffff",tx:"#1e1e1e",ac:"#1e1e1e"},rose:{n:"Rose paper",bg:"#ffd9e3",tx:"#4a1d33",ac:"#d6457a"},kraft:{n:"Kraft",bg:"#efe3cc",tx:"#3a2e1f",ac:"#b4562f"},blue:{n:"Blueprint",bg:"#1b2233",tx:"#e6e9f2",ac:"#8fb4ff"},pine:{n:"Pine",bg:"#14221b",tx:"#dfeee4",ac:"#9fd8b0"}};window.m2028JournalFonts=function(){try{if(document.getElementById("m2028-journal-fonts"))return;var l=document.createElement("link");l.id="m2028-journal-fonts";l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=Caveat:wght@500..700&family=Kalam:wght@300;400;700&display=swap";document.head.appendChild(l)}catch(e){}};if(t==="journal")window.m2028JournalFonts();
+<script>(function(){try{var t=JSON.parse(localStorage.getItem("m_theme")||'"dark"');if(t==="glass")t="dark";var d=document.documentElement;if((window.Capacitor&&typeof window.Capacitor.isNativePlatform==="function"&&window.Capacitor.isNativePlatform())||/; wv\)/i.test(navigator.userAgent||""))d.classList.add("m2028-native");d.setAttribute("data-theme",t);var gm=localStorage.getItem("m_glassMode");if(gm){try{if(gm.charAt(0)==='"')gm=JSON.parse(gm)}catch(e){}gm=String(gm).replace(/^"+|"+$/g,"").toLowerCase()}if(gm!=="opaque"&&gm!=="translucent"&&gm!=="transparent")gm="translucent";d.setAttribute("data-glass",gm);window.__bootTheme=t;window.M2028_JRN={jdef:{n:"Midnight paper",bg:"#17161a",tx:"#ece7e0",ac:"#e8a0b4"},snow:{n:"Plain paper",bg:"#ffffff",tx:"#1e1e1e",ac:"#1e1e1e"},rose:{n:"Rose paper",bg:"#ffd9e3",tx:"#4a1d33",ac:"#d6457a"},kraft:{n:"Kraft",bg:"#efe3cc",tx:"#3a2e1f",ac:"#b4562f"},blue:{n:"Blueprint",bg:"#1b2233",tx:"#e6e9f2",ac:"#8fb4ff"},pine:{n:"Pine",bg:"#14221b",tx:"#dfeee4",ac:"#9fd8b0"}};window.m2028JournalFonts=function(){try{if(document.getElementById("m2028-journal-fonts"))return;var l=document.createElement("link");l.id="m2028-journal-fonts";l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=Caveat:wght@500..700&family=Kalam:wght@300;400;700&display=swap";document.head.appendChild(l)}catch(e){}};if(t==="journal")window.m2028JournalFonts();
 var c=JSON.parse(localStorage.getItem("m_customColors")||"null");var b=null;if(c&&c.bg&&c.tx&&(!c.t||c.t===t))b=c.bg;else if(c&&c[t]&&c[t].bg)b=c[t].bg;
 var L=function(h){h=String(h).replace("#","");if(h.length===3)h=h.replace(/./g,"$&$&");var n=parseInt(h,16),f=function(v){v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)};return .2126*f(n>>16&255)+.7152*f(n>>8&255)+.0722*f(n&255)>=.25};
 window.__bootCls=(t==="journal"?"journal":t==="pink"?"pink":(b?(L(b)?"light":""):(t==="light"?"light":"")));
@@ -3578,7 +3578,7 @@ setTimeout(()=>{migrate();stale();lastSig="";try{renderPomLog()}catch(e){}},3500
 })();
 
 </script>
-<script>(function(){if(location.protocol==="chrome-extension:"||!("serviceWorker"in navigator))return;var had=!!navigator.serviceWorker.controller,reg=null,lastChk=0;function showSoon(){window.__m2028UpdReady=1;try{if(window.m2028ShowUpd)window.m2028ShowUpd()}catch(e){}}function check(force){if(!reg||document.getElementById("m2028upd"))return;var n=Date.now();if(!force&&n-lastChk<300000)return;lastChk=n;try{var p=reg.update();p&&p.catch&&p.catch(function(){})}catch(e){}}navigator.serviceWorker.addEventListener("controllerchange",function(){if(!had)return;had=0;showSoon()});function start(){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(r){reg=r;setTimeout(function(){check(1)},4000);document.addEventListener("visibilitychange",function(){if(!document.hidden)check(0)});addEventListener("online",function(){check(0)})}).catch(function(e){console.log("SW failed:",e)})}if(document.readyState==="complete")setTimeout(start,700);else addEventListener("load",function(){setTimeout(start,900)},{once:true})})();</script><script id="m2028-cc2">
+<script>(function(){if(location.protocol==="chrome-extension:"||!("serviceWorker"in navigator))return;if(window.Capacitor&&typeof window.Capacitor.isNativePlatform==="function"&&window.Capacitor.isNativePlatform()){try{navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister()})}).catch(function(){})}catch(e){}return}var had=!!navigator.serviceWorker.controller,reg=null,lastChk=0;function showSoon(){window.__m2028UpdReady=1;try{if(window.m2028ShowUpd)window.m2028ShowUpd()}catch(e){}}function check(force){if(!reg||document.getElementById("m2028upd"))return;var n=Date.now();if(!force&&n-lastChk<300000)return;lastChk=n;try{var p=reg.update();p&&p.catch&&p.catch(function(){})}catch(e){}}navigator.serviceWorker.addEventListener("controllerchange",function(){if(!had)return;had=0;showSoon()});function start(){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(r){reg=r;setTimeout(function(){check(1)},4000);document.addEventListener("visibilitychange",function(){if(!document.hidden)check(0)});addEventListener("online",function(){check(0)})}).catch(function(e){console.log("SW failed:",e)})}if(document.readyState==="complete")setTimeout(start,700);else addEventListener("load",function(){setTimeout(start,900)},{once:true})})();</script><script id="m2028-cc2">
 (function(){
 const $=id=>document.getElementById(id),DEF={journal:{bg:"#17161a",tx:"#ece7e0",ac:"#e8a0b4"},dark:{bg:"#0a0000",tx:"#fff1ee",ac:"#e61f19"},light:{bg:"#faf4f2",tx:"#2a1210",ac:"#c8201a"},pink:{bg:"#ffb7ce",tx:"#4a1230",ac:"#ff6eb4"}},
 NAME={dark:"Dark",light:"Light",pink:"Girl",journal:"Journal"},
@@ -3884,8 +3884,45 @@ if(o.dataset.eo===undefined){RX.lastIndex=0;if(!RX.test(o.textContent))return;o.
 o.textContent=pink?o.dataset.eo:o.dataset.eo.replace(RX,"").replace(/^\s+/,"")
 });
 }
-var q=false;
-function run(){if(q)return;q=true;requestAnimationFrame(function(){q=false;try{obs.disconnect();proc(document.body);opts()}finally{obs.observe(document.body,cfg)}})}
+var q=false,pendNodes=new Set(),needOpts=false;
+function flushMut(){
+  q=false;
+  var batch=Array.from(pendNodes);pendNodes.clear();
+  var doOpts=needOpts;needOpts=false;
+  try{
+    obs.disconnect();
+    for(var i=0;i<batch.length;i++){
+      var nd=batch[i];
+      if(!nd||!nd.isConnected)continue;
+      if(nd.nodeType===3){
+        var p=nd.parentNode;
+        if(p&&!SKIP[p.nodeName]&&!(p.closest&&p.closest(".ei,[contenteditable='true'],select,#pinkFloat,#pinkCursor"))){
+          RX.lastIndex=0;if(RX.test(nd.nodeValue))proc(p);
+        }
+      }else if(nd.nodeType===1){
+        if(!SKIP[nd.nodeName]&&!(nd.closest&&nd.closest(".ei,[contenteditable='true'],select,#pinkFloat,#pinkCursor")))proc(nd);
+      }
+    }
+    if(doOpts)opts();
+  }finally{obs.observe(document.body,cfg)}
+}
+function run(muts){
+  if(muts){
+    for(var i=0;i<muts.length;i++){
+      var m=muts[i];
+      if(m.type==="characterData"){if(m.target)pendNodes.add(m.target)}
+      else if(m.addedNodes&&m.addedNodes.length){
+        for(var j=0;j<m.addedNodes.length;j++){
+          var an=m.addedNodes[j];
+          pendNodes.add(an);
+          if(an.nodeName==="OPTION"||an.nodeName==="SELECT"||(an.nodeType===1&&an.firstElementChild&&an.querySelector&&an.querySelector("option")))needOpts=true;
+        }
+      }
+    }
+  }
+  if(!pendNodes.size&&!needOpts)return;
+  if(q)return;q=true;requestAnimationFrame(flushMut);
+}
 var cfg={childList:true,subtree:true,characterData:true},obs=new MutationObserver(run);
 function go(){proc(document.body);opts();obs.observe(document.body,cfg);
 new MutationObserver(opts).observe(document.body,{attributes:true,attributeFilter:["class"]})}
@@ -7484,7 +7521,12 @@ html body .wc-cd .cdin b{font-size:calc(var(--cdw,148px)*.3)}
   function key(el){var p=[],n=el;while(n&&!n.id&&n!==document.body&&n.parentNode){p.unshift(Array.prototype.indexOf.call(n.parentNode.children,n));n=n.parentNode}return(n&&n.id||'body')+'/'+p.join('.')}
   function snap(){
     var out={y:window.scrollY,x:window.scrollX,els:[]};
-    try{document.querySelectorAll('.vw.on *,#acctMo *,#dashCfgMo *').forEach(function(e){if(e.scrollTop>0&&e.scrollHeight>e.clientHeight)out.els.push([key(e),e.scrollTop])})}catch(_){}
+    try{
+      var sel='.vw.on *';
+      var a=document.getElementById('acctMo');if(a&&a.classList.contains('op'))sel+=',#acctMo *';
+      var d=document.getElementById('dashCfgMo');if(d&&d.classList.contains('op'))sel+=',#dashCfgMo *';
+      document.querySelectorAll(sel).forEach(function(e){if(e.scrollTop>0&&e.scrollHeight>e.clientHeight)out.els.push([key(e),e.scrollTop])});
+    }catch(_){}
     return out;
   }
   function find(k){var i=k.indexOf('/'),id=k.slice(0,i),path=k.slice(i+1),n=id==='body'?document.body:document.getElementById(id);if(!n)return null;if(path){var a=path.split('.');for(var j=0;j<a.length;j++){n=n.children[+a[j]];if(!n)return null}}return n}
@@ -16441,7 +16483,7 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
     var cur=(document.querySelector('.vw.on')||{id:'v-dash'}).id.replace('v-','');
     var changed=lastSyncTab!==null&&lastSyncTab!==cur;
     lastSyncTab=cur;
-    var active=null;
+    var matched=[];
     document.querySelectorAll('#tnbNav .nb,#bniNav .bnbt,#sdbarNav .nb').forEach(function(b){
       var on=b.getAttribute('data-tab')===cur;
       b.classList.toggle('on',on);
@@ -16450,11 +16492,12 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
         if(changed){
           clearTimeout(b.__navPopT);
           b.classList.remove('nav-pop');
-          void b.offsetWidth;
-          b.classList.add('nav-pop');
-          b.__navPopT=setTimeout(function(){b.classList.remove('nav-pop')},420);
+          if(!document.documentElement.classList.contains('m2028-native')){
+            requestAnimationFrame(function(){b.classList.add('nav-pop');});
+            b.__navPopT=setTimeout(function(){b.classList.remove('nav-pop')},420);
+          }
         }
-        if(b.getClientRects().length)active=b;
+        matched.push(b);
       }
       else{b.removeAttribute('aria-current');b.classList.remove('nav-pop');clearTimeout(b.__navPopT)}
     });
@@ -16465,7 +16508,11 @@ html.m2028-tab-vt .bnb{view-transition-name:m2028-nav-bottom}
       more.classList.toggle('on',inRest);
       if(inRest)more.setAttribute('aria-current','page');else more.removeAttribute('aria-current');
     }
-    if(active)requestAnimationFrame(function(){centerActive(active);});
+    if(matched.length)requestAnimationFrame(function(){
+      for(var i=0;i<matched.length;i++){
+        if(matched[i].getClientRects().length){centerActive(matched[i]);break;}
+      }
+    });
   };
 
   var root=document.documentElement,lastY=Math.max(0,window.pageYOffset||0),down=0,up=0,ticking=false,hidden=false;
@@ -18788,8 +18835,10 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 #colorMo .glass-seg button.on{background:var(--ai-solid,var(--ai));color:var(--on-ai-solid,#000);border-color:transparent;box-shadow:0 2px 10px color-mix(in srgb,var(--ai) 32%,transparent)}
 
 /* ===== Universal Laptop Glass Modes across ALL colors & themes ===== */
-/* Note: active tab swipe temporarily drops blur for 60fps finger tracking */
-html.m2028-swiping body:not(.x) .vw.on :is(.card,.wc,.st,.hero){-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+/* Note: active tab swipe & scroll temporarily drop blur for smooth 60fps tracking */
+html.m2028-swiping body:not(.x) .vw.on :is(.card,.wc,.st,.hero),
+html.m2028-scrolling body:not(.x) .vw.on :is(.card,.wc,.st,.hero){-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html body .vw.on{contain:layout style}
 
 /* --- 1) OPAQUE: crisp solid surface, zero bleed-through, fastest paint --- */
 html[data-glass="opaque"].m2028-gl.m2028-gl.m2028-gl body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero){
@@ -18806,18 +18855,18 @@ html[data-glass="translucent"].m2028-gl.m2028-gl.m2028-gl body:not(.x):not(.xx):
   box-shadow:0 12px 30px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(255,255,255,.06)!important;
 }
 /* --- 2) TRANSLUCENT (default): authentic frosted laptop glass for ALL colors --- */
-html[data-glass="translucent"]:not(.m2028-swiping) body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero,#v-upsc.cv-canvas :is(#upscSubs,#upscCustomBooks)>div.cv-item),
-html[data-glass="translucent"]:not(.m2028-swiping).m2028-gl.m2028-gl.m2028-gl body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero){
-  -webkit-backdrop-filter:blur(24px) saturate(1.7) brightness(1.06)!important;
-  backdrop-filter:blur(24px) saturate(1.7) brightness(1.06)!important;
+html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-scrolling):not(.m2028-native) body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero,#v-upsc.cv-canvas :is(#upscSubs,#upscCustomBooks)>div.cv-item),
+html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-scrolling):not(.m2028-native).m2028-gl.m2028-gl.m2028-gl body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero){
+  -webkit-backdrop-filter:blur(10px) saturate(1.25)!important;
+  backdrop-filter:blur(10px) saturate(1.25)!important;
 }html[data-glass="translucent"] body:is(.light,.pink):not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero,#v-upsc.cv-canvas :is(#upscSubs,#upscCustomBooks)>div.cv-item){
   background:linear-gradient(145deg,rgba(255,255,255,.64) 0%,color-mix(in srgb,var(--s1) 48%,rgba(255,255,255,.28)) 52%,color-mix(in srgb,var(--ai) 9%,rgba(255,255,255,.36)) 100%)!important;
   border:1px solid color-mix(in srgb,var(--tx) 12%,rgba(255,255,255,.82))!important;
-  box-shadow:0 10px 26px rgba(15,23,42,.10),inset 0 1px 0 rgba(255,255,255,.90),inset 0 -1px 0 rgba(255,255,255,.35)!important;
+  box-shadow:0 8px 20px rgba(15,23,42,.10),inset 0 1px 0 rgba(255,255,255,.90)!important;
 }
-html[data-glass="translucent"]:not(.m2028-swiping) body:is(.light,.pink):not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero,#v-upsc.cv-canvas :is(#upscSubs,#upscCustomBooks)>div.cv-item){
-  -webkit-backdrop-filter:blur(22px) saturate(1.75) brightness(1.03)!important;
-  backdrop-filter:blur(22px) saturate(1.75) brightness(1.03)!important;
+html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-scrolling):not(.m2028-native) body:is(.light,.pink):not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero,#v-upsc.cv-canvas :is(#upscSubs,#upscCustomBooks)>div.cv-item){
+  -webkit-backdrop-filter:blur(10px) saturate(1.25)!important;
+  backdrop-filter:blur(10px) saturate(1.25)!important;
 }
 html[data-glass="translucent"] body:not(.pink):not(.x) :is(.wc,.card,.st)::before{opacity:.42}
 html[data-glass="translucent"] body:not(.x) :is(#wHabits>div,#dw-check [data-dc],#wScreenTimeContent>div[style*="var(--s2)"],#wCalStrip>div,.dash-w .hr,.dash-w .row,.dash-w .bi,.dash-w .ci){
@@ -18825,9 +18874,9 @@ html[data-glass="translucent"] body:not(.x) :is(#wHabits>div,#dw-check [data-dc]
   border-color:color-mix(in srgb,var(--tx) 12%,transparent)!important;
 }
 /* Translucent hero & nav chrome polish */
-html[data-glass="translucent"] body:not(.x) :is(.hero-streak,.mo:not(.ms-mo)){
-  -webkit-backdrop-filter:blur(22px) saturate(1.6)!important;
-  backdrop-filter:blur(22px) saturate(1.6)!important;
+html[data-glass="translucent"]:not(.m2028-native) body:not(.x) :is(.hero-streak,.mo:not(.ms-mo)){
+  -webkit-backdrop-filter:blur(10px) saturate(1.25)!important;
+  backdrop-filter:blur(10px) saturate(1.25)!important;
 }
 /* Keep modals easy to read on translucent */
 html[data-glass="translucent"] body:not(.x):not(.xx):not(.xxx) .mo:not(.ms-mo){
@@ -18870,20 +18919,36 @@ html[data-glass="transparent"] body:is(.light,.pink):not(.x) .dash-w>.wc{
 }
 /* Keep popups readable even in transparent mode */
 html[data-glass="transparent"] body:not(.x):not(.xx):not(.xxx) .mo:not(.ms-mo){
-  background:color-mix(in srgb,var(--s1) 68%,transparent)!important;
-  -webkit-backdrop-filter:blur(22px) saturate(1.5)!important;
-  backdrop-filter:blur(22px) saturate(1.5)!important;
+  background:color-mix(in srgb,var(--s1) 82%,transparent)!important;
+}
+html[data-glass="transparent"]:not(.m2028-native) body:not(.x):not(.xx):not(.xxx) .mo:not(.ms-mo){
+  -webkit-backdrop-filter:blur(10px) saturate(1.25)!important;
+  backdrop-filter:blur(10px) saturate(1.25)!important;
 }
 
-/* Lighter blur on phones/tablets when user chooses glass so scrolling stays smooth */
+/* Native WebView & touch phones/tablets: skip per-card GPU backdrop-filter blur so scrolling/swiping runs at full 60fps while preserving all 3 visual glass modes via layered gradients & specular borders */
+html.m2028-native body:not(.x) :is(.card,.wc,.st,.hero,.mo:not(.ms-mo),.sdbar,#sdHandle){
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+html.m2028-native[data-glass="translucent"] body:not(.x):not(.light):not(.pink) :is(.card,.wc,.st,.hero),
+html.m2028-native[data-glass="translucent"] body:not(.x) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
+  background:linear-gradient(145deg,color-mix(in srgb,var(--tx) 12%,var(--s1)) 0%,color-mix(in srgb,var(--s1) 88%,transparent) 55%,color-mix(in srgb,var(--ai) 12%,var(--s1)) 100%)!important;
+}
+html.m2028-native[data-glass="translucent"] body:is(.light,.pink):not(.x) :is(.card,.wc,.st,.hero){
+  background:linear-gradient(145deg,rgba(255,255,255,.88) 0%,color-mix(in srgb,var(--s1) 86%,rgba(255,255,255,.6)) 100%)!important;
+}
 @media (max-width:680px),(hover:none) and (pointer:coarse){
-  html[data-glass="translucent"]:not(.m2028-swiping) body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero){
-    -webkit-backdrop-filter:blur(12px) saturate(1.35)!important;
-    backdrop-filter:blur(12px) saturate(1.35)!important;
+  html[data-glass="translucent"] body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero,.sdbar,#sdHandle){
+    -webkit-backdrop-filter:none!important;
+    backdrop-filter:none!important;
   }
-  html[data-glass="transparent"]:not(.m2028-swiping) body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero){
-    -webkit-backdrop-filter:blur(6px) saturate(1.2)!important;
-    backdrop-filter:blur(6px) saturate(1.2)!important;
+  html[data-glass="transparent"] body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero,.sdbar,#sdHandle){
+    -webkit-backdrop-filter:none!important;
+    backdrop-filter:none!important;
+  }
+  html[data-glass="translucent"] body:not(.x):not(.light):not(.pink) :is(.card,.wc,.st,.hero){
+    background:linear-gradient(145deg,color-mix(in srgb,var(--tx) 11%,color-mix(in srgb,var(--s1) 84%,transparent)) 0%,color-mix(in srgb,var(--s1) 82%,transparent) 58%,color-mix(in srgb,var(--ai) 10%,color-mix(in srgb,var(--s1) 82%,transparent)) 100%)!important;
   }
 }
 /* Link folder cards stay bare floating icons in all glass modes */
@@ -19345,8 +19410,10 @@ html body #v-body #actRemCard .ar-row:last-of-type{margin-bottom:6px}
 
 <style id="m2028-alltabs-glass-layout">
 /* ===== 1. Extend all 3 glass modes to EVERY tab EXCEPT #v-draw ===== */
-/* Pause only GPU blur during active swipe while keeping glass background/border/shadow 100% locked */
-html.m2028-swiping body:not(.x) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
+/* Pause only GPU blur during active swipe or scroll while keeping glass background/border/shadow 100% locked */
+html.m2028-swiping body:not(.x) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat),
+html.m2028-scrolling body:not(.x) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat),
+html.m2028-native body:not(.x) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
   -webkit-backdrop-filter:none!important;
   backdrop-filter:none!important;
 }
@@ -19369,17 +19436,17 @@ html[data-glass="translucent"] body:not(.x):not(.xx):not(.xxx) :is(#v-pomo,#v-wa
   box-shadow:0 12px 30px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.26),inset 0 -1px 0 rgba(255,255,255,.06)!important;
 }
 /* TRANSLUCENT mode (default): frosted glass on all non-Draw cards & panels */
-html[data-glass="translucent"]:not(.m2028-swiping) body:not(.x):not(.xx):not(.xxx) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
-  -webkit-backdrop-filter:blur(24px) saturate(1.7) brightness(1.06)!important;
-  backdrop-filter:blur(24px) saturate(1.7) brightness(1.06)!important;
+html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-scrolling):not(.m2028-native) body:not(.x):not(.xx):not(.xxx) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
+  -webkit-backdrop-filter:blur(10px) saturate(1.25)!important;
+  backdrop-filter:blur(10px) saturate(1.25)!important;
 }html[data-glass="translucent"] body:is(.light,.pink):not(.x):not(.xx):not(.xxx) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
   background:linear-gradient(145deg,rgba(255,255,255,.64) 0%,color-mix(in srgb,var(--s1) 48%,rgba(255,255,255,.28)) 52%,color-mix(in srgb,var(--ai) 9%,rgba(255,255,255,.36)) 100%)!important;
   border:1px solid color-mix(in srgb,var(--tx) 12%,rgba(255,255,255,.82))!important;
-  box-shadow:0 10px 26px rgba(15,23,42,.10),inset 0 1px 0 rgba(255,255,255,.90),inset 0 -1px 0 rgba(255,255,255,.35)!important;
+  box-shadow:0 8px 20px rgba(15,23,42,.10),inset 0 1px 0 rgba(255,255,255,.90)!important;
 }
-html[data-glass="translucent"]:not(.m2028-swiping) body:is(.light,.pink):not(.x):not(.xx):not(.xxx) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
-  -webkit-backdrop-filter:blur(22px) saturate(1.75) brightness(1.03)!important;
-  backdrop-filter:blur(22px) saturate(1.75) brightness(1.03)!important;
+html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-scrolling):not(.m2028-native) body:is(.light,.pink):not(.x):not(.xx):not(.xxx) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
+  -webkit-backdrop-filter:blur(10px) saturate(1.25)!important;
+  backdrop-filter:blur(10px) saturate(1.25)!important;
 }
 /* Inner sub-panels scale cleanly on translucent */
 html[data-glass="translucent"] body:not(.x) :is(#v-body .bd-stat,#v-block .mbk-step,#v-upsc #upscSubs .bi,#v-ai #projDash>div){
@@ -19412,19 +19479,20 @@ html[data-glass="transparent"] body:not(.x) :is(#v-body .bd-stat,#v-block .mbk-s
   background-color:color-mix(in srgb,var(--s2) 24%,transparent)!important;
   border-color:color-mix(in srgb,var(--tx) 16%,transparent)!important;
 }
-/* Lighter blur on phones/tablets for non-Draw glass panels too */
+/* Skip GPU blur on phones/tablets & native WebView for non-Draw glass panels */
 @media (max-width:680px),(hover:none) and (pointer:coarse){
-  html[data-glass="translucent"]:not(.m2028-swiping) body:not(.x) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
-    -webkit-backdrop-filter:blur(12px) saturate(1.35)!important;
-    backdrop-filter:blur(12px) saturate(1.35)!important;
+  html[data-glass] body:not(.x) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
+    -webkit-backdrop-filter:none!important;
+    backdrop-filter:none!important;
   }
+  html[data-glass] body:not(.x) #v-pomo .pomo-timer .dial{filter:none!important}
 }
 
 /* Keep the .ssr art window rich inside Susurrus while outer card stays glass */
 html[data-glass] body #v-pomo .ssr-stage{border-radius:14px;overflow:hidden}
-/* Note: keep Pomodoro dial legible inside glass */
-html[data-glass="transparent"] body:not(.x) #v-pomo .pomo-timer .dial,
-html[data-glass="translucent"] body:not(.x) #v-pomo .pomo-timer .dial{filter:drop-shadow(0 6px 18px rgba(0,0,0,.35))}
+/* Note: keep Pomodoro dial legible inside glass (desktop browsers only) */
+html[data-glass="transparent"]:not(.m2028-native) body:not(.x) #v-pomo .pomo-timer .dial,
+html[data-glass="translucent"]:not(.m2028-native) body:not(.x) #v-pomo .pomo-timer .dial{filter:drop-shadow(0 6px 14px rgba(0,0,0,.3))}
 
 /* ===== 2. Readjust & tighten widgets across ALL other tabs (respecting .cv-canvas!) ===== */
 /* Shared compact rhythm on non-Home tabs */

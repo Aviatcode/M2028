@@ -3404,8 +3404,17 @@
     }
   }
 
+  function skipNativeLoopback() {
+    try {
+      const cap = window.Capacitor;
+      const isNative = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+      const ep = String(state.endpoint || defaultEndpoint());
+      return isNative && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(ep);
+    } catch { return false; }
+  }
+
   function scheduleOfflineRetry() {
-    if (!state.enabled || lastHealthOk || document.hidden || offlineRetryTimer) return;
+    if (!state.enabled || lastHealthOk || document.hidden || offlineRetryTimer || skipNativeLoopback()) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     const delay = OFFLINE_BACKOFF_MS[Math.min(offlineAttempt, OFFLINE_BACKOFF_MS.length - 1)];
     offlineAttempt += 1;
@@ -3510,7 +3519,7 @@
   }
 
   async function checkHealth(allowRediscover = true) {
-    if (!state.enabled) return;
+    if (!state.enabled || skipNativeLoopback()) return;
     if (healthCheckingPromise) return healthCheckingPromise;
     clearOfflineRetry();
     healthCheckingPromise = runHealthCheck(allowRediscover);
@@ -4164,7 +4173,7 @@
       .catch(() => {});
     await discoverEndpoint();
     await tokenReady;
-    if (state.enabled) {
+    if (state.enabled && !skipNativeLoopback()) {
       checkHealth();
       warmup();
     }

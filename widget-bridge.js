@@ -274,7 +274,7 @@
     _pushTimer = setTimeout(function () {
       pushToNative(false);
       if ($("widgetMo") && $("widgetMo").classList.contains("op")) renderPreview();
-    }, 180);
+    }, 600);
   }
 
   function syncNativeAuth() {
@@ -449,7 +449,7 @@
   }
 
   function installHooks() {
-    ["togH", "markAll", "togTask", "saveTasks", "toggleDailyCheck", "renderDash", "renderBody"].forEach(wrapMutator);
+    ["togH", "markAll", "togTask", "saveTasks", "toggleDailyCheck"].forEach(wrapMutator);
     if (window.M2028Pom && !window.M2028Pom.__mwg) {
       ["start", "pause", "resume", "stop"].forEach(function (m) {
         var orig = window.M2028Pom[m];
@@ -844,15 +844,37 @@
     openSetup: openSetup
   };
 
+  function installScrollPerfGuard() {
+    var scrollTimer = null;
+    var scrolling = false;
+    var root = document.documentElement;
+    window.addEventListener("scroll", function () {
+      if (!scrolling) {
+        scrolling = true;
+        root.classList.add("m2028-scrolling");
+      }
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(function () {
+        scrolling = false;
+        root.classList.remove("m2028-scrolling");
+      }, 160);
+    }, { passive: true, capture: true });
+  }
+
   function boot() {
     injectStyles();
     injectSettingsButton();
     installHooks();
-    syncNativeAuth();
-    pushToNative(true);
-    drainPendingActions();
-    setTimeout(drainPendingActions, 900);
+    installScrollPerfGuard();
+    if (nativePlugin()) drainPendingActions();
     handleUrlWithRetry(10);
+    // Defer initial native sync until after first paint so startup stays instant
+    var deferred = function () {
+      syncNativeAuth();
+      pushToNative(true);
+    };
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(deferred, { timeout: 2000 });
+    else setTimeout(deferred, 1200);
   }
 
   document.addEventListener("visibilitychange", function () {

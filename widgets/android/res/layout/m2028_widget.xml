@@ -4,230 +4,426 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="12dp"
+    android:padding="14dp"
     android:background="@drawable/m2028_widget_bg">
 
+    <!-- Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical">
 
-        <TextView
-            android:id="@+id/w_title"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:text="M2028 · 0/0"
-            android:textColor="#9AA3B5"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/w_streak"
+            <TextView
+                android:id="@+id/w_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="Today"
+                android:textColor="#FFF5F7FA"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/w_subtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="M2028"
+                android:textColor="#FF96A0B4"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/w_streak_wrap"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/m2028_widget_pill_on"
+            android:layout_height="26dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/m2028_widget_badge"
             android:paddingLeft="8dp"
-            android:paddingRight="8dp"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp"
-            android:text="0d"
-            android:textColor="#4FD8A0"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+            android:paddingRight="9dp">
 
-        <TextView
+            <ImageView
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:src="@drawable/m2028_ic_flame"
+                android:contentDescription="Streak" />
+
+            <TextView
+                android:id="@+id/w_streak"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="3dp"
+                android:text="0d"
+                android:textColor="#FF4FD8A0"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <ImageView
             android:id="@+id/w_refresh"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:layout_marginLeft="6dp"
-            android:gravity="center"
-            android:text="↻"
-            android:textColor="#9AA3B5"
-            android:textSize="14sp" />
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginLeft="4dp"
+            android:padding="7dp"
+            android:src="@drawable/m2028_ic_refresh"
+            android:contentDescription="Refresh widget" />
     </LinearLayout>
 
+    <!-- Progress bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <ProgressBar
+            android:id="@+id/w_prog"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="0dp"
+            android:layout_height="5dp"
+            android:layout_weight="1"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/m2028_progress" />
 
         <TextView
-            android:id="@+id/w_pill_ex"
-            android:layout_width="0dp"
-            android:layout_height="30dp"
-            android:layout_weight="1"
-            android:layout_marginRight="6dp"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:background="@drawable/m2028_widget_pill"
-            android:gravity="center"
-            android:text="Ex"
-            android:textColor="#F3F5FA"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/w_pill_gym"
-            android:layout_width="0dp"
-            android:layout_height="30dp"
-            android:layout_weight="1"
-            android:layout_marginRight="6dp"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:background="@drawable/m2028_widget_pill"
-            android:gravity="center"
-            android:text="Gym"
-            android:textColor="#F3F5FA"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/w_pill_food"
-            android:layout_width="0dp"
-            android:layout_height="30dp"
-            android:layout_weight="1"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:background="@drawable/m2028_widget_pill"
-            android:gravity="center"
-            android:text="Food"
-            android:textColor="#F3F5FA"
-            android:textSize="11sp"
+            android:id="@+id/w_prog_txt"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="8dp"
+            android:text="0/3"
+            android:textColor="#FF96A0B4"
+            android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/w_row_1"
+    <!-- Daily Check pills -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="7dp"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:text="○ Habit 1"
-        android:textColor="#F3F5FA"
-        android:textSize="12sp" />
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
 
+        <LinearLayout
+            android:id="@+id/w_pill_ex"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:layout_marginRight="6dp"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:background="@drawable/m2028_widget_pill">
+
+            <ImageView
+                android:id="@+id/w_pill_ex_ic"
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:layout_marginRight="4dp"
+                android:visibility="gone"
+                android:src="@drawable/m2028_ic_check"
+                android:contentDescription="" />
+
+            <TextView
+                android:id="@+id/w_pill_ex_tx"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="Ex"
+                android:textColor="#FFF5F7FA"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/w_pill_gym"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:layout_marginRight="6dp"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:background="@drawable/m2028_widget_pill">
+
+            <ImageView
+                android:id="@+id/w_pill_gym_ic"
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:layout_marginRight="4dp"
+                android:visibility="gone"
+                android:src="@drawable/m2028_ic_check"
+                android:contentDescription="" />
+
+            <TextView
+                android:id="@+id/w_pill_gym_tx"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="Gym"
+                android:textColor="#FFF5F7FA"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/w_pill_food"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:background="@drawable/m2028_widget_pill">
+
+            <ImageView
+                android:id="@+id/w_pill_food_ic"
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:layout_marginRight="4dp"
+                android:visibility="gone"
+                android:src="@drawable/m2028_ic_check"
+                android:contentDescription="" />
+
+            <TextView
+                android:id="@+id/w_pill_food_tx"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="Food"
+                android:textColor="#FFF5F7FA"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Empty state -->
     <TextView
-        android:id="@+id/w_row_2"
+        android:id="@+id/w_empty"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:text="○ Habit 2"
-        android:textColor="#F3F5FA"
-        android:textSize="12sp" />
+        android:layout_marginTop="10dp"
+        android:padding="10dp"
+        android:gravity="center"
+        android:background="@drawable/m2028_widget_row"
+        android:text="Open M2028 once to sync your habits &amp; tasks"
+        android:textColor="#FF96A0B4"
+        android:textSize="12sp"
+        android:visibility="gone" />
 
-    <TextView
-        android:id="@+id/w_row_3"
+    <!-- Habit rows (2 on compact, up to 5 on tablets) -->
+    <LinearLayout
+        android:id="@+id/w_h1"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:visibility="gone"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:textColor="#F3F5FA"
-        android:textSize="12sp" />
+        android:layout_height="36dp"
+        android:layout_marginTop="8dp"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/m2028_widget_row"
+        android:visibility="gone">
+        <ImageView android:id="@+id/w_h1_ic" android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/m2028_ic_circle" android:contentDescription="" />
+        <TextView android:id="@+id/w_h1_tx" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="9dp" android:maxLines="1" android:ellipsize="end" android:textColor="#FFF5F7FA" android:textSize="13sp" />
+    </LinearLayout>
 
-    <TextView
-        android:id="@+id/w_row_4"
+    <LinearLayout
+        android:id="@+id/w_h2"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:visibility="gone"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:textColor="#F3F5FA"
-        android:textSize="12sp" />
+        android:layout_height="36dp"
+        android:layout_marginTop="5dp"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/m2028_widget_row"
+        android:visibility="gone">
+        <ImageView android:id="@+id/w_h2_ic" android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/m2028_ic_circle" android:contentDescription="" />
+        <TextView android:id="@+id/w_h2_tx" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="9dp" android:maxLines="1" android:ellipsize="end" android:textColor="#FFF5F7FA" android:textSize="13sp" />
+    </LinearLayout>
 
-    <TextView
-        android:id="@+id/w_row_5"
+    <LinearLayout
+        android:id="@+id/w_h3"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:visibility="gone"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:textColor="#F3F5FA"
-        android:textSize="12sp" />
+        android:layout_height="36dp"
+        android:layout_marginTop="5dp"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/m2028_widget_row"
+        android:visibility="gone">
+        <ImageView android:id="@+id/w_h3_ic" android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/m2028_ic_circle" android:contentDescription="" />
+        <TextView android:id="@+id/w_h3_tx" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="9dp" android:maxLines="1" android:ellipsize="end" android:textColor="#FFF5F7FA" android:textSize="13sp" />
+    </LinearLayout>
 
-    <TextView
-        android:id="@+id/w_row_task"
+    <LinearLayout
+        android:id="@+id/w_h4"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:text="☐ Task"
-        android:textColor="#D0D6E4"
-        android:textSize="12sp" />
+        android:layout_height="36dp"
+        android:layout_marginTop="5dp"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/m2028_widget_row"
+        android:visibility="gone">
+        <ImageView android:id="@+id/w_h4_ic" android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/m2028_ic_circle" android:contentDescription="" />
+        <TextView android:id="@+id/w_h4_tx" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="9dp" android:maxLines="1" android:ellipsize="end" android:textColor="#FFF5F7FA" android:textSize="13sp" />
+    </LinearLayout>
 
-    <TextView
-        android:id="@+id/w_row_task_2"
+    <LinearLayout
+        android:id="@+id/w_h5"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:visibility="gone"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:textColor="#D0D6E4"
-        android:textSize="12sp" />
+        android:layout_height="36dp"
+        android:layout_marginTop="5dp"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/m2028_widget_row"
+        android:visibility="gone">
+        <ImageView android:id="@+id/w_h5_ic" android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/m2028_ic_circle" android:contentDescription="" />
+        <TextView android:id="@+id/w_h5_tx" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="9dp" android:maxLines="1" android:ellipsize="end" android:textColor="#FFF5F7FA" android:textSize="13sp" />
+    </LinearLayout>
 
-    <TextView
-        android:id="@+id/w_row_task_3"
+    <!-- Task rows (1 on compact, up to 3 on tablets) -->
+    <LinearLayout
+        android:id="@+id/w_t1"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:visibility="gone"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:textColor="#D0D6E4"
-        android:textSize="12sp" />
+        android:layout_height="36dp"
+        android:layout_marginTop="5dp"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/m2028_widget_row"
+        android:visibility="gone">
+        <ImageView android:id="@+id/w_t1_ic" android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/m2028_ic_square" android:contentDescription="" />
+        <TextView android:id="@+id/w_t1_tx" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="9dp" android:maxLines="1" android:ellipsize="end" android:textColor="#FFE1E6F0" android:textSize="13sp" />
+    </LinearLayout>
 
+    <LinearLayout
+        android:id="@+id/w_t2"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_marginTop="5dp"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/m2028_widget_row"
+        android:visibility="gone">
+        <ImageView android:id="@+id/w_t2_ic" android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/m2028_ic_square" android:contentDescription="" />
+        <TextView android:id="@+id/w_t2_tx" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="9dp" android:maxLines="1" android:ellipsize="end" android:textColor="#FFE1E6F0" android:textSize="13sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/w_t3"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_marginTop="5dp"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/m2028_widget_row"
+        android:visibility="gone">
+        <ImageView android:id="@+id/w_t3_ic" android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/m2028_ic_square" android:contentDescription="" />
+        <TextView android:id="@+id/w_t3_tx" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="9dp" android:maxLines="1" android:ellipsize="end" android:textColor="#FFE1E6F0" android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- Flexible spacer pins footer cleanly at the bottom when stretched on tablets -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:orientation="vertical" />
 
+    <!-- Action Footer -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="10dp"
         android:orientation="horizontal">
 
-        <TextView
+        <LinearLayout
             android:id="@+id/w_btn_add"
             android:layout_width="0dp"
-            android:layout_height="30dp"
+            android:layout_height="40dp"
             android:layout_weight="1"
-            android:layout_marginRight="6dp"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:background="@drawable/m2028_widget_btn"
+            android:layout_marginRight="7dp"
+            android:orientation="horizontal"
             android:gravity="center"
-            android:text="+ Task"
-            android:textColor="#000000"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:background="@drawable/m2028_widget_btn">
 
-        <TextView
+            <ImageView
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:src="@drawable/m2028_ic_plus"
+                android:contentDescription="" />
+
+            <TextView
+                android:id="@+id/w_btn_add_tx"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="5dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="Add Task"
+                android:textColor="#FF07150F"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/w_btn_pomo"
             android:layout_width="0dp"
-            android:layout_height="30dp"
+            android:layout_height="40dp"
             android:layout_weight="1"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:background="@drawable/m2028_widget_pill"
+            android:orientation="horizontal"
             android:gravity="center"
-            android:text="▶ Focus 25m"
-            android:textColor="#F3F5FA"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:background="@drawable/m2028_widget_btn_alt">
+
+            <ImageView
+                android:id="@+id/w_pomo_ic"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:src="@drawable/m2028_ic_play"
+                android:contentDescription="" />
+
+            <TextView
+                android:id="@+id/w_pomo_tx"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="5dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="Focus 25m"
+                android:textColor="#FFF5F7FA"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+
+            <Chronometer
+                android:id="@+id/w_pomo_chrono"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="5dp"
+                android:visibility="gone"
+                android:textColor="#FF4FD8A0"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

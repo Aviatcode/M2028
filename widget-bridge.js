@@ -27,13 +27,15 @@
     var isIPhone = /iPhone|iPod/.test(ua);
     var isIOS = isIPad || isIPhone;
     var isAndroid = /Android/i.test(ua);
-    var isTablet = isIPad || (isAndroid && !/Mobile/i.test(ua));
+    var isLinuxTouchTablet = !isIOS && !isAndroid && /Linux/i.test(ua) && touch > 1 && Math.min(screen.width || 0, screen.height || 0) >= 600;
+    if (isLinuxTouchTablet) isAndroid = true;
+    var isTablet = isIPad || (isAndroid && (!/Mobile/i.test(ua) || isLinuxTouchTablet));
     var platform = isIOS ? "ios" : (isAndroid ? "android" : "desktop");
 
     var deviceLabel = "Desktop / Laptop";
     if (isIPhone) deviceLabel = "iPhone";
     else if (isIPad) deviceLabel = "iPad";
-    else if (isAndroid) deviceLabel = isTablet ? "Android Tablet" : "Android Phone";
+    else if (isAndroid) deviceLabel = isTablet ? (isLinuxTouchTablet ? "Android Tablet (Desktop mode)" : "Android Tablet") : "Android Phone";
     else if (/Windows/i.test(ua)) deviceLabel = "Windows PC";
     else if (/Mac/i.test(ua) || plat === "MacIntel") deviceLabel = "Mac";
     else if (/Linux/i.test(ua)) deviceLabel = "Linux PC";
@@ -701,7 +703,7 @@
     if (target === "android") {
       var isHereAnd = d.platform === "android";
       var andInstallTxt = "In <strong>Chrome</strong>, tap <strong>⋮ → Install app</strong> (or Add to Home screen).";
-      if (isHereAnd && d.browser === "Edge") andInstallTxt = "In <strong>Edge</strong>, tap <strong>≡ → Add to phone</strong>.";
+      if (isHereAnd && d.browser === "Edge") andInstallTxt = "In <strong>Edge</strong>, tap <strong>≡ → Add to phone / Install</strong>.";
       else if (isHereAnd && d.browser === "Samsung Internet") andInstallTxt = "In <strong>Samsung Internet</strong>, tap <strong>≡ → Add page to → Home screen</strong>.";
       else if (isHereAnd && d.browser === "Firefox") andInstallTxt = "In <strong>Firefox</strong>, tap <strong>⋮ → Install</strong>.";
 
@@ -711,10 +713,10 @@
 
       body.innerHTML =
         '<div class="wg-card">' +
-        '<b>Step 2 · Steps for ' + (isHereAnd ? esc(d.deviceLabel) : "Android") + ' (works now)</b>' +
+        '<b>Step 2 · Steps for ' + (isHereAnd ? esc(d.deviceLabel) : "Android Phone / Tablet") + ' (works now)</b>' +
         andStep1 +
         stepHtml(2, "Long-press the <strong>M2028 icon</strong> on your Home Screen for 4 instant actions: <strong>Add task</strong>, <strong>Focus</strong>, <strong>Exercise</strong>, and <strong>Body</strong>.") +
-        stepHtml(3, "Want a <strong>widget box on your Home Screen</strong> today? Install <strong>HTTP Shortcuts</strong> (free) or <strong>KWGT</strong> from the Play Store and bind its buttons to these action links:") +
+        stepHtml(3, "Want a <strong>real resizable M2028 Tracker widget</strong> (phones &amp; Android tablets)? Install the <strong>M2028 APK</strong> from GitHub Actions, open it once, then long-press your Home Screen → <strong>Widgets → M2028</strong> (resize taller on tablets to show up to 5 habits &amp; 3 tasks). Or use <strong>HTTP Shortcuts</strong> / <strong>KWGT</strong> with these action links:") +
         '<input class="wg-url" readonly value="' + esc(addUrl) + '" aria-label="Add task URL">' +
         '<div class="wg-btnrow">' +
         '<button type="button" class="btn b-gh sm" id="wgCopyAddUrl">+ Task</button>' +

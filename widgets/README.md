@@ -77,5 +77,6 @@ Create an iOS Shortcut calling **Run Script → M2028** with **Texts** input:
 
 ## Verification Status
 
-- **Runtime-tested:** `widget-bridge.js` deep-link actions, URL param cleanup, `window.M2028Widget.getSnapshot()`, live preview & setup modal UI, `app.webmanifest` JSON, `sw.js` `v60`, and `M2028-Widget.js` JS syntax check.
-- **Not compiled / not device-tested on this machine:** Native Android `.java` (`widgets/android/`) and iOS `.swift` (`widgets/ios-widgetkit/`) are scaffolds matching the repo's existing `ShareInboxPlugin.java` / `ShareViewController.swift` pattern. This Windows machine has no Android SDK/Gradle and no macOS/Xcode.
+- **Native Android AppWidget** (`widgets/android/` + `mobile-app/`) supports **both Android phones and Android tablets** (portrait & landscape, split-screen/freeform `resizeableActivity="true"`, `<supports-screens>` large/xlarge). Resizing the widget taller on a tablet automatically expands it from **2 habits + 1 task** up to **5 habits + 3 tasks**.
+- **Runtime-tested:** `widget-bridge.js` deep-link actions, URL param cleanup, `window.M2028Widget.getSnapshot()`, device detection across phones/tablets/desktop, live preview & setup modal UI, `app.webmanifest` JSON, `sw.js` `v63`, and `M2028-Widget.js` JS syntax check.
+- **Android APK compiled in CI** via `.github/workflows/android-apk.yml` (Capacitor `8.7.1`, `com.aviatcode.m2028`). Native iOS `.swift` (`widgets/ios-widgetkit/`) requires macOS/Xcode and has not been compiled here.

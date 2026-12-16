@@ -18,6 +18,8 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:text="M2028 · 0/0"
             android:textColor="#9AA3B5"
             android:textSize="11sp"
@@ -60,6 +62,8 @@
             android:layout_height="30dp"
             android:layout_weight="1"
             android:layout_marginRight="6dp"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:background="@drawable/m2028_widget_pill"
             android:gravity="center"
             android:text="Ex"
@@ -73,6 +77,8 @@
             android:layout_height="30dp"
             android:layout_weight="1"
             android:layout_marginRight="6dp"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:background="@drawable/m2028_widget_pill"
             android:gravity="center"
             android:text="Gym"
@@ -85,6 +91,8 @@
             android:layout_width="0dp"
             android:layout_height="30dp"
             android:layout_weight="1"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:background="@drawable/m2028_widget_pill"
             android:gravity="center"
             android:text="Food"
@@ -116,6 +124,39 @@
         android:textSize="12sp" />
 
     <TextView
+        android:id="@+id/w_row_3"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:visibility="gone"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textColor="#F3F5FA"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/w_row_4"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:visibility="gone"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textColor="#F3F5FA"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/w_row_5"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:visibility="gone"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textColor="#F3F5FA"
+        android:textSize="12sp" />
+
+    <TextView
         android:id="@+id/w_row_task"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -125,6 +166,34 @@
         android:text="☐ Task"
         android:textColor="#D0D6E4"
         android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/w_row_task_2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:visibility="gone"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textColor="#D0D6E4"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/w_row_task_3"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:visibility="gone"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textColor="#D0D6E4"
+        android:textSize="12sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -138,6 +207,8 @@
             android:layout_height="30dp"
             android:layout_weight="1"
             android:layout_marginRight="6dp"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:background="@drawable/m2028_widget_btn"
             android:gravity="center"
             android:text="+ Task"
@@ -150,6 +221,8 @@
             android:layout_width="0dp"
             android:layout_height="30dp"
             android:layout_weight="1"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:background="@drawable/m2028_widget_pill"
             android:gravity="center"
             android:text="▶ Focus 25m"

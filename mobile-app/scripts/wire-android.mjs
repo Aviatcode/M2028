@@ -35,9 +35,21 @@ for (const file of ['M2028WidgetStore.java', 'M2028WidgetProvider.java', 'M2028W
 // 2. Copy widget XML layouts/drawables/provider metadata
 copyDir(path.join(WIDGET_SRC, 'res'), RES_DST);
 
-// 3. Patch AndroidManifest.xml with the AppWidget receiver (idempotent)
+// 3. Patch AndroidManifest.xml with tablet screen support, resizable activity & AppWidget receiver (idempotent)
 const manifestPath = path.join(ANDROID_MAIN, 'AndroidManifest.xml');
 let manifest = fs.readFileSync(manifestPath, 'utf8');
+if (!manifest.includes('<supports-screens')) {
+  const supports = '    <supports-screens\n        android:smallScreens="true"\n        android:normalScreens="true"\n        android:largeScreens="true"\n        android:xlargeScreens="true"\n        android:anyDensity="true" />\n\n';
+  const appIdx = manifest.indexOf('<application');
+  if (appIdx >= 0) manifest = manifest.slice(0, appIdx) + supports + manifest.slice(appIdx);
+}
+if (!manifest.includes('android:resizeableActivity=')) {
+  manifest = manifest.replace(
+    /(<activity\b[^>]*MainActivity[^>]*)(>)/,
+    (m, open, close) => open + '\n            android:resizeableActivity="true"' + close
+  );
+}
+manifest = manifest.replace(/\s*android:screenOrientation="(portrait|reversePortrait|sensorPortrait)"/g, '');
 if (!manifest.includes('M2028WidgetProvider')) {
   const snippet = fs.readFileSync(path.join(WIDGET_SRC, 'AndroidManifest-widget-snippet.xml'), 'utf8')
     .replace(/<!--[\s\S]*?-->\s*/g, '')
@@ -45,8 +57,8 @@ if (!manifest.includes('M2028WidgetProvider')) {
   const closeIdx = manifest.lastIndexOf('</application>');
   if (closeIdx < 0) throw new Error('Could not find </application> in AndroidManifest.xml');
   manifest = manifest.slice(0, closeIdx) + '    ' + snippet.replace(/\r?\n/g, '\n    ') + '\n\n' + manifest.slice(closeIdx);
-  fs.writeFileSync(manifestPath, manifest, 'utf8');
 }
+fs.writeFileSync(manifestPath, manifest, 'utf8');
 
 // 4. Patch MainActivity.java to register M2028WidgetBridgePlugin before super.onCreate (idempotent)
 const mainActivityPath = path.join(JAVA_DST, 'MainActivity.java');

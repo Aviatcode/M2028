@@ -7081,6 +7081,7 @@ function qaFromParams(p){
   try{
     var shared=[p.get("title"),p.get("text"),p.get("url")].filter(Boolean).join(" - ");
     if(p.get("action")==="add-task"||shared)qaOpen(shared);
+    else if(p.get("action")&&window.M2028Widget&&window.M2028Widget.handleParams)window.M2028Widget.handleParams(p);
   }catch(e){}
 }
 function qaFromUrl(){try{qaFromParams(new URLSearchParams(location.search))}catch(e){}}
@@ -19708,5 +19709,6 @@ html body #v-notes:not(.cv-canvas) .nt-card{border-radius:14px!important}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
 })();
 </script>
+<script src="widget-bridge.js" defer></script>
 </body>
 </html>

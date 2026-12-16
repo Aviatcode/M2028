@@ -1,0 +1,81 @@
+# M2028 Home-Screen Widgets (Android & iOS)
+
+Pure websites/PWAs **cannot** install native Android `AppWidget`s or iOS `WidgetKit` widgets directly from the browser. This folder + `widget-bridge.js` provides a complete, honest two-tier solution matching the repo's existing Capacitor native scaffolds (`ShareInboxPlugin.java`, `ShareViewController.swift`).
+
+## Options at a Glance
+
+| Option | Platform | Requires build/store? | Works from Home Screen? |
+|---|---|---|---|
+| **PWA Icon Shortcuts** (`app.webmanifest`) | Android & Desktop | **No** (live now) | Long-press app icon → Add task, Focus, Exercise, Body |
+| **Scriptable Widget** (`widgets/ios-scriptable/M2028-Widget.js`) | iPhone & iPad | **No** (free Scriptable app) | Live streak, Daily Check, habits, tasks & Pomodoro with one-tap action links (+ optional Shortcuts background toggle) |
+| **KWGT / HTTP Shortcuts** | Android | **No** | Custom widget box firing M2028 `?action=...` deep links |
+| **Native Android AppWidget** (`widgets/android/`) | Android | Yes (Capacitor + Android SDK) | **True in-place buttons** (Daily Check, habits, task, Pomodoro) without opening the app |
+| **Native iOS WidgetKit** (`widgets/ios-widgetkit/`) | iPhone & iPad | Yes (Capacitor + macOS Xcode) | **True iOS 17+ in-place buttons** via `AppIntents` without opening the app |
+
+---
+
+## 1. Shared Action Deep Links (already live in `widget-bridge.js`)
+
+Any widget, shortcut, or launcher can trigger these URLs on `https://aviatcode.github.io/M2028/index.html`:
+
+- `?action=add-task` — opens Quick Add Task modal
+- `?action=toggle-daily&k=ex` (or `workout` / `food`) — toggles Daily Check item
+- `?action=toggle-habit&id=<habitId>` — toggles today's habit (e.g. `hindu`, `ai`, `ncert`, `rev`, `workout`)
+- `?action=toggle-task&id=<taskId>` — toggles task done/undone
+- `?action=pomo-start` / `pomo-pause` / `pomo-toggle` / `pomo-stop` — controls the Pomodoro timer
+- `?action=open&tab=body` (or `dash`, `pomo`, `sched`, `wall`, `upsc`, `ai`, `road`, `block`, `period`, `notes`, `money`, `draw`)
+
+Processed query params are stripped with `history.replaceState` so refreshing the app never double-toggles.
+
+Open **Profile → Settings → Home Screen Widgets** inside M2028 for a live interactive preview and 1-tap copy buttons.
+
+---
+
+## 2. iPhone & iPad — Ready Right Now (Scriptable)
+
+1. Install **Scriptable** from the App Store (free).
+2. Open M2028 → **Profile → Settings → Home Screen Widgets → Copy Scriptable code** (or copy `widgets/ios-scriptable/M2028-Widget.js`).
+3. Create a new script in Scriptable named **`M2028`**, paste the script, and tap **Run** once.
+4. Sign in with your M2028 email & password (stored locally in **iOS Keychain** — never hardcoded in the script), or pick **Skip (quick-link mode)**.
+5. Long-press your Home Screen → **+** → **Scriptable** (Small, Medium, or Large) → long-press the widget → **Edit Widget** → set Script to **`M2028`**.
+
+### Optional: iOS Shortcuts silent toggle (no app open)
+Create an iOS Shortcut calling **Run Script → M2028** with **Texts** input:
+- `toggle-daily:ex`, `toggle-daily:workout`, or `toggle-daily:food`
+- `toggle-habit:<habitId>`
+- `toggle-task:<taskId>`
+
+---
+
+## 3. Android — Ready Right Now (No Build)
+
+- **PWA Icon Shortcuts:** Install M2028 in Chrome (`⋮ → Install app`). Long-press the home-screen icon for **Add task**, **Focus**, **Exercise**, and **Body**.
+- **Custom widget box:** In **KWGT** or **HTTP Shortcuts**, bind tap actions to the `?action=...` URLs listed in section 1 (also copyable from **Settings → Home Screen Widgets**).
+
+---
+
+## 4. True Native Interactive Widgets (Capacitor Shell)
+
+### Android (`widgets/android/`)
+1. Copy `M2028WidgetStore.java`, `M2028WidgetProvider.java`, and `M2028WidgetBridgePlugin.java` into your Capacitor `android/app/src/main/java/<your-package>/` folder (update `package com.example.m2028;`).
+2. Copy `res/layout/m2028_widget.xml`, `res/xml/m2028_widget_info.xml`, and `res/drawable/*.xml` into `android/app/src/main/res/`.
+3. Merge `AndroidManifest-widget-snippet.xml` into `android/app/src/main/AndroidManifest.xml`.
+4. Register the plugin in `MainActivity.java`:
+   ```java
+   registerPlugin(M2028WidgetBridgePlugin.class);
+   ```
+5. `widget-bridge.js` automatically detects `Capacitor.Plugins.WidgetBridge`, pushes live snapshots, syncs auth config, and drains queued offline taps whenever the app opens or resumes.
+
+### iOS (`widgets/ios-widgetkit/`)
+1. In Xcode (macOS required), add a **Widget Extension** target (iOS 17+ for interactive `Button(intent:)` toggles).
+2. Enable the **App Groups** capability on **both** the main app and widget targets using the same ID as `ShareViewController.swift` (default `group.com.example.m2028`).
+3. Add `M2028WidgetStore.swift`, `M2028WidgetIntents.swift`, and `M2028Widget.swift` to the **Widget Extension** target (and include `M2028WidgetStore.swift` in the main app target too).
+4. Add `WidgetBridgePlugin.swift` and `WidgetBridgePlugin.m` to the **main app** target.
+5. Note: `M2028WidgetIntents.swift` queues offline taps in App Group `UserDefaults` so `widget-bridge.js` reconciles them cleanly when M2028 opens, and optionally PATCHes `dailyCheck` directly to Supabase REST when signed in.
+
+---
+
+## Verification Status
+
+- **Runtime-tested:** `widget-bridge.js` deep-link actions, URL param cleanup, `window.M2028Widget.getSnapshot()`, live preview & setup modal UI, `app.webmanifest` JSON, `sw.js` `v60`, and `M2028-Widget.js` JS syntax check.
+- **Not compiled / not device-tested on this machine:** Native Android `.java` (`widgets/android/`) and iOS `.swift` (`widgets/ios-widgetkit/`) are scaffolds matching the repo's existing `ShareInboxPlugin.java` / `ShareViewController.swift` pattern. This Windows machine has no Android SDK/Gradle and no macOS/Xcode.

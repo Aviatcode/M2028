@@ -1,0 +1,17 @@
+<!-- Merge inside <application> of android/app/src/main/AndroidManifest.xml -->
+<receiver
+    android:name=".M2028WidgetProvider"
+    android:exported="true"
+    android:label="M2028 Tracker">
+    <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="com.example.m2028.WIDGET_TOGGLE_DAILY" />
+        <action android:name="com.example.m2028.WIDGET_TOGGLE_HABIT" />
+        <action android:name="com.example.m2028.WIDGET_TOGGLE_TASK" />
+        <action android:name="com.example.m2028.WIDGET_TOGGLE_POMO" />
+        <action android:name="com.example.m2028.WIDGET_REFRESH" />
+    </intent-filter>
+    <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/m2028_widget_info" />
+</receiver>

@@ -172,16 +172,20 @@ public class M2028WidgetProvider extends AppWidgetProvider {
             widthDp = landscape ? maxW : minW;
         }
 
-        int maxHabits = 2;
-        int maxTasks = 1;
-        if (heightDp >= 350) {
+        int maxHabits = 1;
+        int maxTasks = 0;
+        if (heightDp >= 460) {
             maxHabits = 5; maxTasks = 3;
-        } else if (heightDp >= 290) {
+        } else if (heightDp >= 390) {
             maxHabits = 4; maxTasks = 2;
-        } else if (heightDp >= 230) {
+        } else if (heightDp >= 355) {
+            maxHabits = 3; maxTasks = 2;
+        } else if (heightDp >= 315) {
             maxHabits = 3; maxTasks = 1;
-        } else if (heightDp < 175) {
-            maxHabits = 1; maxTasks = 0;
+        } else if (heightDp >= 275) {
+            maxHabits = 2; maxTasks = 1;
+        } else if (heightDp >= 240) {
+            maxHabits = 2; maxTasks = 0;
         }
         boolean narrow = widthDp < 220;
 

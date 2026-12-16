@@ -7499,19 +7499,43 @@ html body .wc-cd .cdin b{font-size:calc(var(--cdw,148px)*.3)}
       i.replaceWith(t);requestAnimationFrame(function(){grow(t)});
     });
   }
-  function fit(){
-    document.querySelectorAll('.dash-w,.cv-item,.fl-panel').forEach(function(w){
-      var x=w.getBoundingClientRect().width;if(!x)return;
-      w.classList.toggle('fit-narrow',x<250);w.classList.toggle('fit-tiny',x<190);
-      w.querySelectorAll('textarea.rtext').forEach(grow);
-    });
+  function fit(forceGrow){
+    var nodes=document.querySelectorAll('.dash-w,.cv-item,.fl-panel');
+    var rects=[];
+    for(var i=0;i<nodes.length;i++){
+      var w=nodes[i],x=w.getBoundingClientRect().width;
+      if(x)rects.push([w,x]);
+    }
+    for(var j=0;j<rects.length;j++){
+      var el=rects[j][0],rw=Math.round(rects[j][1]);
+      if(el.__lastW===rw&&!forceGrow)continue;
+      el.__lastW=rw;
+      el.classList.toggle('fit-narrow',rw<250);el.classList.toggle('fit-tiny',rw<190);
+      el.querySelectorAll('textarea.rtext').forEach(grow);
+    }
   }
-  var pend=false;
-  function sched(){if(pend)return;pend=true;requestAnimationFrame(function(){pend=false;conv();fit()})}
+  var pend=false,needFit=false;
+  function sched(muts){
+    if(muts&&Array.isArray(muts)){
+      var relevant=false;
+      for(var i=0;i<muts.length;i++){
+        var an=muts[i].addedNodes;
+        if(!an||!an.length)continue;
+        for(var j=0;j<an.length;j++){
+          var n=an[j];
+          if(n.nodeType===1&&(n.matches&&n.matches('.dash-w,.cv-item,.fl-panel,input.rtext,textarea.rtext')||(n.firstElementChild&&n.querySelector&&n.querySelector('input.rtext,textarea.rtext,.dash-w,.cv-item,.fl-panel')))){relevant=true;break}
+        }
+        if(relevant)break;
+      }
+      if(!relevant)return;
+    }else{needFit=true}
+    if(pend)return;pend=true;
+    requestAnimationFrame(function(){var fg=needFit;needFit=false;pend=false;conv();fit(fg)});
+  }
   new MutationObserver(sched).observe(document.body,{childList:true,subtree:true});
-  window.addEventListener('resize',sched);
-  if(window.ResizeObserver){var ro=new ResizeObserver(sched);document.querySelectorAll('.dash-w').forEach(function(w){ro.observe(w)})}
-  setTimeout(sched,300);
+  window.addEventListener('resize',function(){sched()});
+  if(window.ResizeObserver){var ro=new ResizeObserver(function(){sched()});document.querySelectorAll('.dash-w').forEach(function(w){ro.observe(w)})}
+  setTimeout(function(){sched()},300);
 })();
 </script>
 <script id="m2028-keepscroll">
@@ -12035,12 +12059,18 @@ html body:not(.x):not(.xx) .tnb .nb.tnb-burger{flex:0 0 auto;margin-left:auto}
   function outer(b){var c=getComputedStyle(b);return b.getBoundingClientRect().width+(parseFloat(c.marginLeft)||0)+(parseFloat(c.marginRight)||0)}
 
   /* Phones: bottom bar shows as many tabs as fit (about 64px each); the rest go under "More". */
+  var _nsKey='',_nsVal=null;
   window.navSplit=function(){
     var v=visibleTabs(),w=document.documentElement.clientWidth||window.innerWidth;
-    if(w>680)return{bar:v,rest:[]};
-    var cap=Math.max(3,Math.floor(w/64));
-    if(v.length<=cap)return{bar:v,rest:[]};
-    return{bar:v.slice(0,cap-1),rest:v.slice(cap-1)};
+    var k=w+'|'+v.length;for(var i=0;i<v.length;i++)k+='|'+v[i].id;
+    if(_nsVal&&_nsKey===k)return _nsVal;
+    var out;
+    if(w>680)out={bar:v,rest:[]};
+    else{
+      var cap=Math.max(3,Math.floor(w/64));
+      out=v.length<=cap?{bar:v,rest:[]}:{bar:v.slice(0,cap-1),rest:v.slice(cap-1)};
+    }
+    _nsKey=k;_nsVal=out;return out;
   };
 
   /* Laptop / tablet: measure the real tab widths and move only the overflow into the hamburger. */
@@ -17317,6 +17347,12 @@ W.M2028TabSwipe={
   var started=false;
   function load(){
     if(started)return;started=true;
+    if(window.Capacitor&&typeof window.Capacitor.isNativePlatform==='function'&&window.Capacitor.isNativePlatform()){
+      try{
+        var ep=String(localStorage.getItem('m2028_thalaivar_endpoint')||'');
+        if(!ep||/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(ep))return;
+      }catch(e){return}
+    }
     var l=document.createElement('link');l.rel='stylesheet';l.href='thalaivar.css';document.head.appendChild(l);
     var s=document.createElement('script');s.src='thalaivar.js';s.defer=true;document.body.appendChild(s);
   }
@@ -17720,7 +17756,8 @@ function read(){
   return p;
 }
 function save(p){try{S.s('fitPlan',p)}catch(e){}}
-function fmt(v){return Math.round(v).toLocaleString('en-IN')}
+var _nf=typeof Intl==='object'&&Intl.NumberFormat?new Intl.NumberFormat('en-IN'):null;
+function fmt(v){var n=Math.round(v);return _nf?_nf.format(n):n.toLocaleString('en-IN')}
 function calc(p){
   var male=p.sex==='male';
   var bmr=10*p.weight+6.25*p.height-5*p.age+(male?5:-161);

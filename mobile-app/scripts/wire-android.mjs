@@ -66,30 +66,131 @@ if (!manifest.includes('M2028WidgetProvider')) {
 }
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
-// 4. Patch MainActivity.java to register M2028WidgetBridgePlugin before super.onCreate (idempotent)
+// 4. Patch MainActivity.java to register M2028WidgetBridgePlugin & unlock 90/120/144Hz display mode (idempotent)
 const mainActivityPath = path.join(JAVA_DST, 'MainActivity.java');
 if (!fs.existsSync(mainActivityPath)) {
   throw new Error(`Missing MainActivity.java at ${mainActivityPath}`);
 }
 let mainJava = fs.readFileSync(mainActivityPath, 'utf8');
-if (!mainJava.includes('M2028WidgetBridgePlugin')) {
-  if (!mainJava.includes('import android.os.Bundle;')) {
-    mainJava = mainJava.replace(
-      /(package\s+[^;]+;\s*)/,
-      '$1\nimport android.os.Bundle;\n'
-    );
-  }
-  if (/onCreate\s*\(\s*Bundle\s+\w+\s*\)/.test(mainJava)) {
-    mainJava = mainJava.replace(
-      /(super\.onCreate\s*\([^)]*\)\s*;)/,
-      'registerPlugin(M2028WidgetBridgePlugin.class);\n        $1'
-    );
-  } else {
-    mainJava = mainJava.replace(
-      /(public\s+class\s+MainActivity\s+extends\s+BridgeActivity\s*\{)/,
-      `$1\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(M2028WidgetBridgePlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n`
-    );
-  }
+if (!mainJava.includes('M2028WidgetBridgePlugin') || !mainJava.includes('requestHighRefreshRate')) {
+  const pkgMatch = mainJava.match(/^\s*(package\s+[^;]+;\s*)/);
+  const pkgLine = pkgMatch ? pkgMatch[1].trim() : 'package com.aviatcode.m2028;';
+  mainJava = `${pkgLine}
+
+import android.content.Context;
+import android.hardware.display.DisplayManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.Display;
+import android.view.Window;
+import android.view.WindowManager;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    private DisplayManager displayManager;
+    private int lastAppliedModeId = -1;
+    private float lastAppliedRate = 0f;
+
+    private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
+        @Override
+        public void onDisplayAdded(int displayId) {}
+
+        @Override
+        public void onDisplayRemoved(int displayId) {}
+
+        @Override
+        public void onDisplayChanged(int displayId) {
+            Display d = getCurrentDisplay();
+            if (d != null && d.getDisplayId() == displayId) {
+                requestHighRefreshRate();
+            }
+        }
+    };
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(M2028WidgetBridgePlugin.class);
+        super.onCreate(savedInstanceState);
+        requestHighRefreshRate();
+        try {
+            displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+            if (displayManager != null) {
+                displayManager.registerDisplayListener(displayListener, null);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        requestHighRefreshRate();
+    }
+
+    @Override
+    public void onDestroy() {
+        try {
+            if (displayManager != null) {
+                displayManager.unregisterDisplayListener(displayListener);
+            }
+        } catch (Throwable ignored) {}
+        super.onDestroy();
+    }
+
+    @SuppressWarnings("deprecation")
+    private Display getCurrentDisplay() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Display d = getDisplay();
+                if (d != null) return d;
+            }
+            WindowManager wm = getWindowManager();
+            return wm != null ? wm.getDefaultDisplay() : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** Pick the highest refresh-rate Display.Mode (e.g. 90/120/144Hz) matching the current resolution. */
+    private void requestHighRefreshRate() {
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+            Window window = getWindow();
+            Display display = getCurrentDisplay();
+            if (window == null || display == null) return;
+
+            Display.Mode current = display.getMode();
+            Display.Mode[] modes = display.getSupportedModes();
+            if (current == null || modes == null || modes.length == 0) return;
+
+            Display.Mode best = current;
+            int cw = current.getPhysicalWidth();
+            int ch = current.getPhysicalHeight();
+            float bestRate = current.getRefreshRate();
+
+            for (Display.Mode m : modes) {
+                if (m.getPhysicalWidth() == cw && m.getPhysicalHeight() == ch) {
+                    float rate = m.getRefreshRate();
+                    if (rate > bestRate + 0.1f) {
+                        bestRate = rate;
+                        best = m;
+                    }
+                }
+            }
+
+            // Cap preference only up to display's max native rate; prefer 120Hz+ when supported
+            int modeId = best.getModeId();
+            if (modeId == lastAppliedModeId && Math.abs(bestRate - lastAppliedRate) < 0.1f) return;
+
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.preferredDisplayModeId = modeId;
+            lp.preferredRefreshRate = bestRate;
+            window.setAttributes(lp);
+            lastAppliedModeId = modeId;
+            lastAppliedRate = bestRate;
+        } catch (Throwable ignored) {}
+    }
+}
+`;
   fs.writeFileSync(mainActivityPath, mainJava, 'utf8');
 }
 

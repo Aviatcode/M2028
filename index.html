@@ -16863,11 +16863,9 @@ function clearVisual(){
 function paint(){
   S.raf=0;
   if(!S.el)return;
-  var d=S.tx-S.x;
-  if(Math.abs(d)<0.4)S.x=S.tx;
-  else S.x+=d*0.5;
+  /* 1:1 finger tracking for zero-lag 90/120Hz swipe feel */
+  S.x=S.tx;
   S.el.style.transform=S.x?'translate3d('+S.x.toFixed(2)+'px,0,0)':'';
-  if(S.x!==S.tx)S.raf=requestAnimationFrame(paint);
 }
 function beginVisual(){
   var el=currentView();
@@ -16933,19 +16931,40 @@ function dismissKeyboard(){
   }catch(e){}
 }
 
-function switchTo(id){
+function switchTo(id,dir){
   var old=S.el;
   if(S.raf){cancelAnimationFrame(S.raf);S.raf=0}
   cancelAnim();
   if(old)resetEl(old);
   S.el=null;S.x=0;S.tx=0;
   dismissKeyboard();
+  W.__m2028SwipeSwitch=true;
   try{if(typeof W.showV==='function')W.showV(id)}catch(e){debug('showV failed: '+e)}
+  finally{W.__m2028SwipeSwitch=false}
   var nv=currentView();
-  killEntry(nv);
-  if(nv)try{nv.style.animation='none'}catch(e){}
   try{W.scrollTo({top:0,left:0,behavior:'auto'})}catch(e){try{W.scrollTo(0,0)}catch(_){}}
-  requestAnimationFrame(function(){requestAnimationFrame(function(){if(!S.el&&!S.anim)finishClass()})});
+  if(nv&&!reduced()&&nv.animate){
+    killEntry(nv);
+    var startX=(dir||1)*28;
+    nv.style.willChange='transform,opacity';
+    nv.style.transform='translate3d('+startX+'px,0,0)';
+    nv.style.opacity='0.78';
+    requestAnimationFrame(function(){
+      if(!nv.isConnected){return}
+      var anim=nv.animate(
+        [{transform:'translate3d('+startX+'px,0,0)',opacity:0.78},{transform:'translate3d(0,0,0)',opacity:1}],
+        {duration:195,easing:'cubic-bezier(.22,1,.36,1)'}
+      );
+      S.anim=anim;
+      nv.style.transform='';
+      nv.style.opacity='';
+      var done=function(){if(S.anim===anim)S.anim=null;nv.style.willChange='';if(!S.el&&!S.anim)finishClass()};
+      anim.onfinish=done;anim.oncancel=done;
+    });
+  }else{
+    if(nv)try{nv.style.animation='none'}catch(e){}
+    requestAnimationFrame(function(){requestAnimationFrame(function(){if(!S.el&&!S.anim)finishClass()})});
+  }
 }
 
 function commit(dir){
@@ -16958,7 +16977,7 @@ function commit(dir){
   resetEl(el);
   S.el=null;S.x=0;S.tx=0;
   S.busyUntil=now()+SWIPE_BUSY_MS;
-  switchTo(nb);                 /* show the next page now: the finger already did the slide */
+  switchTo(nb,dir);             /* crisp compositor handoff into next page at 90/120Hz */
   return true;
 }
 
@@ -16980,13 +16999,14 @@ function drawAnnounce(){
 /* Every visit to Draw starts with drawing off, so one finger can always swipe the page first.
    Copying the existing chain markers keeps the Notes / Draw / Solid tab wrappers working. */
 try{
+  var _vwCache=null;
   var sv=W.showV;
   if(typeof sv==='function'&&!sv.__swipeArm){
     var armWrap=function(id){
       /* Drop swipe-only animation locks from previous views, so a later tap still gets its animation. */
       try{
-        var vs=D.querySelectorAll('.vw');
-        for(var i=0;i<vs.length;i++)if(vs[i].style&&vs[i].style.animation)vs[i].style.animation='';
+        if(!_vwCache)_vwCache=D.querySelectorAll('.vw');
+        for(var i=0;i<_vwCache.length;i++)if(_vwCache[i].style&&_vwCache[i].style.animation)_vwCache[i].style.animation='';
       }catch(e){}
       var r=sv.apply(this,arguments);
       try{drawArmed=false;if(id==='draw')drawAnnounce()}catch(e){}
@@ -19002,7 +19022,14 @@ html[data-glass="transparent"]:not(.m2028-native) body:not(.x):not(.xx):not(.xxx
   backdrop-filter:blur(10px) saturate(1.25)!important;
 }
 
-/* Native WebView & touch phones/tablets: disable GPU backdrop-filter blurs on exact blurred elements (no universal * selector) & SVG turbulence filters so loading, scrolling, and tab switching stay silky smooth while preserving all 3 visual glass modes via layered gradients & specular borders */
+/* Native WebView & touch phones/tablets: compositor-only 90/120Hz-tuned transitions (no box-shadow repaints, instant scroll reset) */
+html.m2028-native{scroll-behavior:auto!important}
+html.m2028-native :is(button,.btn,.chip,.nb,.bnbt,.hc,.lnkbtn,.ract,.cal-d,.sp){transition:transform .14s cubic-bezier(.22,1,.36,1),opacity .14s ease,background-color .14s ease,border-color .14s ease,color .14s ease!important}
+html.m2028-native :is(.card,.wc,.st,.hr,.row){transition:background-color .16s ease,border-color .16s ease,transform .16s cubic-bezier(.22,1,.36,1)!important}
+html.m2028-native body.m2028-island :is(.tb,.tnb,.bnb,.sdbar){transition:transform .24s cubic-bezier(.22,1,.36,1),opacity .18s ease!important}
+html.m2028-native .ov{transition:opacity .18s cubic-bezier(.22,1,.36,1),display .18s allow-discrete!important}
+html.m2028-native .ov .mo{transition:transform .22s cubic-bezier(.22,1,.36,1),opacity .18s ease!important}
+html.m2028-native .ov.op .mo{will-change:transform,opacity}
 html.m2028-native :is(.card,.wc,.st,.hero,.mo:not(.ms-mo),.ov,.tb,.tnb,.bnb,.collapse-nav,.sdbar,#sdHandle,.nb-bar,.hero-streak,.dragHandle,.resizeHandle,.flr,.ssr,.ssr-chip,.ssr-play,#cvBar,#qaOv,#profMo,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat,.tv-fab,.tv-panel){
   -webkit-backdrop-filter:none!important;
   backdrop-filter:none!important;

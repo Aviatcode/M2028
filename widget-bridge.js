@@ -129,10 +129,89 @@
   }
 
   function getAccentHex() {
+    return resolveColorHex("--ai-solid") || resolveColorHex("--ai") || "#4fd8a0";
+  }
+
+  var _colorCanvasCtx = null;
+  function cssColorToHex(val) {
+    if (!val) return "";
+    val = String(val).trim();
+    if (!val || val === "transparent" || val === "none") return "";
+    var hm = val.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+    if (hm) {
+      var h = hm[1];
+      if (h.length === 3) return "#" + h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      return "#" + h.slice(0, 6);
+    }
+    var rm = val.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+    if (rm) {
+      var r = Math.max(0, Math.min(255, Math.round(Number(rm[1]))));
+      var g = Math.max(0, Math.min(255, Math.round(Number(rm[2]))));
+      var b = Math.max(0, Math.min(255, Math.round(Number(rm[3]))));
+      return "#" + [r, g, b].map(function (n) { return n.toString(16).padStart(2, "0"); }).join("");
+    }
     try {
-      var cs = getComputedStyle(document.documentElement);
-      return (cs.getPropertyValue("--ai") || "#4fd8a0").trim() || "#4fd8a0";
-    } catch (e) { return "#4fd8a0"; }
+      if (!_colorCanvasCtx) {
+        var cv = document.createElement("canvas");
+        cv.width = 1; cv.height = 1;
+        _colorCanvasCtx = cv.getContext("2d", { willReadFrequently: true });
+      }
+      _colorCanvasCtx.clearRect(0, 0, 1, 1);
+      _colorCanvasCtx.fillStyle = "#010203";
+      _colorCanvasCtx.fillStyle = val;
+      _colorCanvasCtx.fillRect(0, 0, 1, 1);
+      var d = _colorCanvasCtx.getImageData(0, 0, 1, 1).data;
+      if (d[3] === 0) return "";
+      return "#" + [d[0], d[1], d[2]].map(function (n) { return n.toString(16).padStart(2, "0"); }).join("");
+    } catch (e) { return ""; }
+  }
+
+  function resolveColorHex(cssVar) {
+    try {
+      var cs = getComputedStyle(document.body || document.documentElement);
+      var raw = cs.getPropertyValue(cssVar);
+      if (!raw || !raw.trim()) raw = getComputedStyle(document.documentElement).getPropertyValue(cssVar);
+      return cssColorToHex(raw);
+    } catch (e) { return ""; }
+  }
+
+  function hexLuminance(hex) {
+    hex = String(hex || "").replace("#", "");
+    if (hex.length !== 6) return 0.1;
+    var vals = [0, 2, 4].map(function (i) {
+      var v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * vals[0] + 0.7152 * vals[1] + 0.0722 * vals[2];
+  }
+
+  function getThemePalette() {
+    var name = "dark";
+    var glass = "translucent";
+    try {
+      name = document.documentElement.getAttribute("data-theme") || document.body.className || "dark";
+      glass = document.documentElement.getAttribute("data-glass") || "translucent";
+    } catch (e) { }
+    var bg = resolveColorHex("--bg") || "#0c0c0f";
+    var surface = resolveColorHex("--s1") || bg;
+    var rowBg = resolveColorHex("--s2") || surface;
+    var ink = resolveColorHex("--tx") || "#f5f7fa";
+    var muted = resolveColorHex("--m2") || resolveColorHex("--mt") || "#96a0b4";
+    var accent = resolveColorHex("--ai-solid") || resolveColorHex("--ai") || "#4fd8a0";
+    var isLight = hexLuminance(surface) >= 0.42;
+    var onAccent = hexLuminance(accent) >= 0.42 ? "#0b1110" : "#ffffff";
+    return {
+      name: String(name).split(" ")[0] || "dark",
+      glass: glass,
+      bg: bg,
+      surface: surface,
+      rowBg: rowBg,
+      ink: ink,
+      muted: muted,
+      accent: accent,
+      onAccent: onAccent,
+      isLight: isLight
+    };
   }
 
   function getSnapshot() {
@@ -222,15 +301,8 @@
     var streak = 0;
     try { if (typeof calcStreak === "function") streak = calcStreak() || 0; } catch (e) { }
 
-    var theme = "dark";
-    var glass = "translucent";
-    try {
-      theme = document.documentElement.getAttribute("data-theme") || document.body.className || "dark";
-      glass = document.documentElement.getAttribute("data-glass") || "translucent";
-    } catch (e) { }
-
     return {
-      version: 1,
+      version: 2,
       updatedAt: new Date().toISOString(),
       date: ds,
       streak: streak,
@@ -241,7 +313,7 @@
       tasksPending: tasksRaw.length,
       tasks: tasks,
       pomo: pomo,
-      theme: { name: String(theme).split(" ")[0] || "dark", glass: glass, accent: getAccentHex() }
+      theme: getThemePalette()
     };
   }
 
@@ -260,7 +332,8 @@
     var h = JSON.stringify({
       d: snap.date, s: snap.streak, dc: snap.dailyCheck,
       hb: snap.habits, tk: snap.tasks, tp: snap.tasksPending,
-      pr: snap.pomo.run, pm: snap.pomo.mode, pe: snap.pomo.endTs, pg: snap.theme.glass
+      pr: snap.pomo.run, pm: snap.pomo.mode, pe: snap.pomo.endTs,
+      th: snap.theme
     });
     if (!force && h === _lastSnapHash) return Promise.resolve(false);
     _lastSnapHash = h;
@@ -449,7 +522,14 @@
   }
 
   function installHooks() {
-    ["togH", "markAll", "togTask", "saveTasks", "toggleDailyCheck"].forEach(wrapMutator);
+    ["togH", "markAll", "togTask", "saveTasks", "toggleDailyCheck", "applyTheme", "paintTheme", "ccPick", "ccReset", "ccOceanRed"].forEach(wrapMutator);
+    try {
+      if (typeof MutationObserver === "function" && nativePlugin()) {
+        var thObs = new MutationObserver(function () { schedulePush(); });
+        thObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-glass", "style"] });
+        if (document.body) thObs.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+      }
+    } catch (e) { }
     if (window.M2028Pom && !window.M2028Pom.__mwg) {
       ["start", "pause", "resume", "stop"].forEach(function (m) {
         var orig = window.M2028Pom[m];

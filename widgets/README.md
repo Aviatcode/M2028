@@ -27,7 +27,7 @@ Any widget, shortcut, or launcher can trigger these URLs on `https://aviatcode.g
 
 Processed query params are stripped with `history.replaceState` so refreshing the app never double-toggles.
 
-Open **Profile → Settings → Home Screen Widgets** inside M2028 for a live interactive preview and 1-tap copy buttons.
+Open **Profile → Settings → Home Screen Widgets** inside M2028: it **auto-detects your device, OS version, browser, install state, and sign-in mode first**, then displays the exact numbered steps for that device (plus a manual switcher to preview iPhone/iPad or Android steps from a laptop) and a live interactive preview.
 
 ---
 

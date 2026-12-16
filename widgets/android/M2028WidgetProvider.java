@@ -1,4 +1,4 @@
-package com.example.m2028;   // <- change to your applicationId
+package com.aviatcode.m2028;   // <- matches mobile-app/capacitor.config.json appId
 
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
@@ -19,11 +19,12 @@ import org.json.JSONObject;
  * widget-bridge.js reconciliation, and optionally synced to Supabase REST.
  */
 public class M2028WidgetProvider extends AppWidgetProvider {
-    public static final String ACTION_TOGGLE_DAILY = "com.example.m2028.WIDGET_TOGGLE_DAILY";
-    public static final String ACTION_TOGGLE_HABIT = "com.example.m2028.WIDGET_TOGGLE_HABIT";
-    public static final String ACTION_TOGGLE_TASK  = "com.example.m2028.WIDGET_TOGGLE_TASK";
-    public static final String ACTION_TOGGLE_POMO  = "com.example.m2028.WIDGET_TOGGLE_POMO";
-    public static final String ACTION_REFRESH      = "com.example.m2028.WIDGET_REFRESH";
+    public static final String ACTION_TOGGLE_DAILY = "com.aviatcode.m2028.WIDGET_TOGGLE_DAILY";
+    public static final String ACTION_TOGGLE_HABIT = "com.aviatcode.m2028.WIDGET_TOGGLE_HABIT";
+    public static final String ACTION_TOGGLE_TASK  = "com.aviatcode.m2028.WIDGET_TOGGLE_TASK";
+    public static final String ACTION_TOGGLE_POMO  = "com.aviatcode.m2028.WIDGET_TOGGLE_POMO";
+    public static final String ACTION_REFRESH      = "com.aviatcode.m2028.WIDGET_REFRESH";
+    public static final String EXTRA_LAUNCH_ACTION = "m2028_action";
 
     private static final String APP_BASE_URL = "https://aviatcode.github.io/M2028/index.html";
 
@@ -79,9 +80,18 @@ public class M2028WidgetProvider extends AppWidgetProvider {
         );
     }
 
-    private static PendingIntent launchUrlIntent(Context ctx, String url, int reqCode) {
-        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    private static PendingIntent launchAppIntent(Context ctx, String launchAction, int reqCode) {
+        Intent i = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+        if (i != null) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            if (launchAction != null && !launchAction.isEmpty()) {
+                i.putExtra(EXTRA_LAUNCH_ACTION, launchAction);
+            }
+        } else {
+            String url = APP_BASE_URL + ((launchAction != null && !launchAction.isEmpty()) ? "?action=" + launchAction : "");
+            i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
         return PendingIntent.getActivity(
                 ctx, reqCode, i,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
@@ -97,7 +107,7 @@ public class M2028WidgetProvider extends AppWidgetProvider {
         rv.setTextViewText(R.id.w_title, "M2028 · " + habitsDone + "/" + habitsTotal);
         rv.setTextViewText(R.id.w_streak, "\uD83D\uDD25 " + streak + "d");
 
-        rv.setOnClickPendingIntent(R.id.w_root, launchUrlIntent(ctx, APP_BASE_URL, 100));
+        rv.setOnClickPendingIntent(R.id.w_root, launchAppIntent(ctx, null, 100));
         rv.setOnClickPendingIntent(R.id.w_refresh, broadcastIntent(ctx, ACTION_REFRESH, 101, null, null));
 
         // Daily Check pills
@@ -132,7 +142,7 @@ public class M2028WidgetProvider extends AppWidgetProvider {
         }
 
         // Footer buttons
-        rv.setOnClickPendingIntent(R.id.w_btn_add, launchUrlIntent(ctx, APP_BASE_URL + "?action=add-task", 401));
+        rv.setOnClickPendingIntent(R.id.w_btn_add, launchAppIntent(ctx, "add-task", 401));
         JSONObject pomo = snap.optJSONObject("pomo");
         boolean running = pomo != null && pomo.optBoolean("run", false);
         int remMin = Math.max(1, Math.round((pomo != null ? pomo.optInt("remainingSec", 1500) : 1500) / 60f));

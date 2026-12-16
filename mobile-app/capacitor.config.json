@@ -1,0 +1,8 @@
+{
+  "appId": "com.aviatcode.m2028",
+  "appName": "M2028",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

@@ -7,3 +7,8 @@ scratch/
 thalaivar/.env
 thalaivar/data/
 thalaivar/Modelfile
+
+# Capacitor Android build outputs (rebuilt cleanly by mobile-app scripts / GitHub Actions)
+mobile-app/node_modules/
+mobile-app/www/
+mobile-app/android/

@@ -1,5 +1,6 @@
-package com.example.m2028;   // <- change to your applicationId
+package com.aviatcode.m2028;   // <- matches mobile-app/capacitor.config.json appId
 
+import android.content.Intent;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -14,6 +15,30 @@ import org.json.JSONObject;
  */
 @CapacitorPlugin(name = "WidgetBridge")
 public class M2028WidgetBridgePlugin extends Plugin {
+
+    @Override
+    public void load() {
+        super.load();
+        if (getActivity() != null) captureLaunchIntent(getActivity().getIntent());
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        captureLaunchIntent(intent);
+    }
+
+    private void captureLaunchIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getStringExtra(M2028WidgetProvider.EXTRA_LAUNCH_ACTION);
+        if (action == null || action.isEmpty()) return;
+        intent.removeExtra(M2028WidgetProvider.EXTRA_LAUNCH_ACTION);
+        try {
+            JSONObject act = new JSONObject();
+            act.put("action", action);
+            M2028WidgetStore.queueAction(getContext(), act);
+        } catch (Exception ignored) {}
+    }
 
     @PluginMethod
     public void updateSnapshot(PluginCall call) {
@@ -47,6 +72,7 @@ public class M2028WidgetBridgePlugin extends Plugin {
 
     @PluginMethod
     public void drainPendingActions(PluginCall call) {
+        if (getActivity() != null) captureLaunchIntent(getActivity().getIntent());
         JSObject r = new JSObject();
         try {
             r.put("actions", new JSArray(M2028WidgetStore.getPendingActions(getContext()).toString()));

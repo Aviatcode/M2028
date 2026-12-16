@@ -18643,7 +18643,7 @@ function decorateAddWidgetLink(){
   var b=$('cwt-links');if(!b)return;
   b.setAttribute('onclick',"openFloatLinkEditor('')");
   b.setAttribute('title','Add a bare link icon to Home');
-  var sp=b.querySelector('span');if(sp)sp.textContent='Link Button';
+  var sp=b.querySelector('span:not(.eiw):not(.ei):not(.ec)');if(sp)sp.textContent='Link Button';
 }
 function layoutKey(){
   return DEV==='tablet'?'freeLayoutTablet':DEV==='phone'?'freeLayoutPhone':'freeLayout';

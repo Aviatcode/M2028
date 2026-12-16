@@ -1,4 +1,4 @@
-package com.example.m2028;   // <- change to your applicationId
+package com.aviatcode.m2028;   // <- matches mobile-app/capacitor.config.json appId
 
 import android.content.Context;
 import android.content.SharedPreferences;

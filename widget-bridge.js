@@ -15,9 +15,77 @@
   var _pushTimer = null;
   var _lastSnapHash = "";
   var _draining = false;
-  var _widgetTab = (/iP(hone|ad|od)/.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) ? "ios" : "android";
+  var _widgetTab = "auto";
   var _toastTimer = null;
   var _cachedScriptable = "";
+
+  function detectDevice() {
+    var ua = navigator.userAgent || "";
+    var plat = navigator.platform || "";
+    var touch = navigator.maxTouchPoints || 0;
+    var isIPad = /iPad/.test(ua) || (plat === "MacIntel" && touch > 1);
+    var isIPhone = /iPhone|iPod/.test(ua);
+    var isIOS = isIPad || isIPhone;
+    var isAndroid = /Android/i.test(ua);
+    var isTablet = isIPad || (isAndroid && !/Mobile/i.test(ua));
+    var platform = isIOS ? "ios" : (isAndroid ? "android" : "desktop");
+
+    var deviceLabel = "Desktop / Laptop";
+    if (isIPhone) deviceLabel = "iPhone";
+    else if (isIPad) deviceLabel = "iPad";
+    else if (isAndroid) deviceLabel = isTablet ? "Android Tablet" : "Android Phone";
+    else if (/Windows/i.test(ua)) deviceLabel = "Windows PC";
+    else if (/Mac/i.test(ua) || plat === "MacIntel") deviceLabel = "Mac";
+    else if (/Linux/i.test(ua)) deviceLabel = "Linux PC";
+
+    var browser = "Browser";
+    if (/EdgA?\/|EdgiOS\//i.test(ua)) browser = "Edge";
+    else if (/SamsungBrowser\//i.test(ua)) browser = "Samsung Internet";
+    else if (/CriOS\/|Chrome\//i.test(ua) && !/OPR\//i.test(ua)) browser = "Chrome";
+    else if (/FxiOS\/|Firefox\//i.test(ua)) browser = "Firefox";
+    else if (/OPR\/|Opera/i.test(ua)) browser = "Opera";
+    else if (/Safari\//i.test(ua) && !/Chrome|CriOS|FxiOS|EdgiOS/i.test(ua)) browser = "Safari";
+
+    var standalone = false;
+    try {
+      standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    } catch (e) { }
+
+    var cap = window.Capacitor;
+    var nativePluginObj = nativePlugin();
+    var nativeApp = !!(cap && ((typeof cap.isNativePlatform === "function" && cap.isNativePlatform()) || nativePluginObj));
+
+    var iosMatch = ua.match(/OS (\d+)_/);
+    var iosVersion = isIOS && iosMatch ? parseInt(iosMatch[1], 10) : null;
+    var andMatch = ua.match(/Android (\d+)/i);
+    var androidVersion = isAndroid && andMatch ? parseInt(andMatch[1], 10) : null;
+
+    var signedIn = false;
+    try {
+      if (typeof _user !== "undefined" && _user && _user.id) signedIn = true;
+      else if (typeof SUPA_URL !== "undefined") {
+        var sk = "sb-" + SUPA_URL.replace("https://", "").split(".")[0] + "-auth-token";
+        var raw = localStorage.getItem(sk);
+        var p = raw ? JSON.parse(raw) : null;
+        var sess = p && (p.currentSession || p);
+        signedIn = !!(sess && sess.user && sess.user.id);
+      }
+    } catch (e) { }
+
+    var canInstall = !!(window.__m2028Bip && typeof window.__m2028Bip.prompt === "function");
+
+    return {
+      platform: platform,
+      deviceLabel: deviceLabel,
+      browser: browser,
+      standalone: standalone,
+      nativeApp: nativeApp,
+      iosVersion: iosVersion,
+      androidVersion: androidVersion,
+      signedIn: signedIn,
+      canInstall: canInstall
+    };
+  }
 
   function $(id) { return document.getElementById(id); }
 
@@ -28,7 +96,7 @@
   }
 
   function todayKey() {
-    try { if (typeof TK === "function") return TK(); } catch (e) {}
+    try { if (typeof TK === "function") return TK(); } catch (e) { }
     var d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
@@ -47,7 +115,7 @@
       el.classList.add("on");
       clearTimeout(_toastTimer);
       _toastTimer = setTimeout(function () { el.classList.remove("on"); }, 2400);
-    } catch (e) {}
+    } catch (e) { }
   }
 
   function safeStoreGet(key, fallback) {
@@ -69,14 +137,14 @@
     var ds = todayKey();
     var allHabits = [];
     var todayHabits = [];
-    try { if (typeof getHabs === "function") allHabits = getHabs() || []; } catch (e) {}
+    try { if (typeof getHabs === "function") allHabits = getHabs() || []; } catch (e) { }
     try { if (typeof getTHabs === "function") todayHabits = getTHabs() || []; } catch (e) { todayHabits = allHabits; }
     var hdAll = safeStoreGet("hd", {});
     var hdToday = (hdAll && hdAll[ds] && typeof hdAll[ds] === "object") ? hdAll[ds] : {};
 
     var habits = todayHabits.map(function (h) {
       var st = 0;
-      try { if (typeof calcHabitStreak === "function") st = calcHabitStreak(h.id) || 0; } catch (e) {}
+      try { if (typeof calcHabitStreak === "function") st = calcHabitStreak(h.id) || 0; } catch (e) { }
       return {
         id: String(h.id || ""),
         label: String(h.label || "Habit"),
@@ -96,7 +164,7 @@
         var r2 = (dcMap && dcMap[ds]) || {};
         dc = { ex: !!r2.ex, workout: !!r2.workout, food: !!r2.food };
       }
-    } catch (e) {}
+    } catch (e) { }
     var dcDone = (dc.ex ? 1 : 0) + (dc.workout ? 1 : 0) + (dc.food ? 1 : 0);
 
     var tasksRaw = [];
@@ -104,7 +172,7 @@
       if (typeof getPendingTasks === "function") tasksRaw = getPendingTasks() || [];
       else if (typeof getTasks === "function") tasksRaw = (getTasks() || []).filter(function (t) { return t && !t.done; });
       else tasksRaw = (safeStoreGet("tasks", []) || []).filter(function (t) { return t && !t.done; });
-    } catch (e) {}
+    } catch (e) { }
     var tasks = tasksRaw.slice(0, 8).map(function (t) {
       return {
         id: String(t.id || ""),
@@ -147,17 +215,17 @@
           };
         }
       }
-    } catch (e) {}
+    } catch (e) { }
 
     var streak = 0;
-    try { if (typeof calcStreak === "function") streak = calcStreak() || 0; } catch (e) {}
+    try { if (typeof calcStreak === "function") streak = calcStreak() || 0; } catch (e) { }
 
     var theme = "dark";
     var glass = "translucent";
     try {
       theme = document.documentElement.getAttribute("data-theme") || document.body.className || "dark";
       glass = document.documentElement.getAttribute("data-glass") || "translucent";
-    } catch (e) {}
+    } catch (e) { }
 
     return {
       version: 1,
@@ -225,8 +293,8 @@
         accessToken: tok,
         refreshToken: ref,
         userId: uid
-      }).catch(function () {});
-    } catch (e) {}
+      }).catch(function () { });
+    } catch (e) { }
   }
 
   function applyAction(action, params, opts) {
@@ -311,7 +379,7 @@
         if (typeof showV === "function") showV(tab);
         return true;
       }
-    } catch (e) {}
+    } catch (e) { }
     return false;
   }
 
@@ -326,7 +394,7 @@
         var next = u.pathname + (u.searchParams.toString() ? "?" + u.searchParams.toString() : "") + u.hash;
         history.replaceState(null, "", next);
       }
-    } catch (e) {}
+    } catch (e) { }
   }
 
   function handleParams(params) {
@@ -360,10 +428,10 @@
         if (it && it.action) applyAction(it.action, it, { silent: true, fromQueue: true });
       });
       if (typeof plugin.ackPendingActions === "function") {
-        plugin.ackPendingActions().catch(function () {});
+        plugin.ackPendingActions().catch(function () { });
       }
       pushToNative(true);
-    }).catch(function () {}).finally(function () { _draining = false; });
+    }).catch(function () { }).finally(function () { _draining = false; });
   }
 
   function wrapMutator(name) {
@@ -371,7 +439,7 @@
     if (typeof orig !== "function" || orig.__mwg) return;
     var w = function () {
       var r = orig.apply(this, arguments);
-      try { schedulePush(); } catch (e) {}
+      try { schedulePush(); } catch (e) { }
       return r;
     };
     w.__mwg = 1;
@@ -386,7 +454,7 @@
         if (typeof orig !== "function") return;
         window.M2028Pom[m] = function () {
           var r = orig.apply(this, arguments);
-          try { schedulePush(); } catch (e) {}
+          try { schedulePush(); } catch (e) { }
           return r;
         };
       });
@@ -396,7 +464,7 @@
     if (typeof origGlass === "function" && !origGlass.__mwg) {
       var wg = function () {
         var r = origGlass.apply(this, arguments);
-        try { schedulePush(); } catch (e) {}
+        try { schedulePush(); } catch (e) { }
         return r;
       };
       wg.__mwg = 1;
@@ -430,9 +498,22 @@
       ".wg-foot{display:flex;gap:6px}",
       ".wg-act{flex:1;border:0;border-radius:9px;padding:6px 10px;font:700 11.5px inherit;cursor:pointer;background:var(--ai,#4fd8a0);color:#000}",
       ".wg-act.alt{background:color-mix(in srgb,var(--tx,#fff) 10%,transparent);color:var(--tx,#fff);border:1px solid color-mix(in srgb,var(--tx,#fff) 14%,transparent)}",
-      ".wg-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}",
-      ".wg-tab{border:1px solid var(--b,#2b3040);background:var(--s2,#181c26);color:var(--m2,#9aa0b0);border-radius:9px;padding:6px 8px;font:600 12px inherit;cursor:pointer}",
+      ".wg-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px}",
+      ".wg-tab{border:1px solid var(--b,#2b3040);background:var(--s2,#181c26);color:var(--m2,#9aa0b0);border-radius:9px;padding:6px 5px;font:600 11px inherit;cursor:pointer;white-space:nowrap}",
       ".wg-tab.on{background:color-mix(in srgb,var(--ai,#4fd8a0) 18%,transparent);border-color:var(--ai,#4fd8a0);color:var(--tx,#fff)}",
+      ".wg-det{background:color-mix(in srgb,var(--ai,#4fd8a0) 10%,var(--s2,#171b24));border:1px solid color-mix(in srgb,var(--ai,#4fd8a0) 35%,transparent);border-radius:11px;padding:9px 11px;margin-bottom:9px;font-size:11.5px;line-height:1.35;color:var(--tx,#eee)}",
+      ".wg-det-t{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ai,#4fd8a0);margin-bottom:3px}",
+      ".wg-det-main{font-size:12.5px;font-weight:700;margin-bottom:5px}",
+      ".wg-chips{display:flex;flex-wrap:wrap;gap:5px}",
+      ".wg-chip{font-size:10px;font-weight:600;padding:2px 7px;border-radius:999px;background:color-mix(in srgb,var(--tx,#fff) 9%,transparent);color:var(--m2,#cbd1df)}",
+      ".wg-chip.ok{background:color-mix(in srgb,var(--ai,#4fd8a0) 22%,transparent);color:var(--ai,#4fd8a0)}",
+      ".wg-step{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:11.5px;line-height:1.4;color:var(--m2,#b6bdcc)}",
+      ".wg-num{flex:0 0 18px;width:18px;height:18px;border-radius:50%;background:color-mix(in srgb,var(--ai,#4fd8a0) 22%,transparent);color:var(--ai,#4fd8a0);font:700 10.5px/18px inherit;text-align:center;margin-top:1px}",
+      ".wg-num.done{background:var(--ai,#4fd8a0);color:#000}",
+      ".wg-step-b{flex:1;min-width:0}",
+      ".wg-step-b strong{color:var(--tx,#fff)}",
+      ".wg-more{margin-top:7px;font-size:11px;color:var(--m2,#9aa0b0)}",
+      ".wg-more summary{cursor:pointer;font-weight:600;color:var(--tx,#e4e8f2);padding:3px 0}",
       ".wg-card{background:var(--s2,#171b24);border:1px solid var(--b,#2a3040);border-radius:11px;padding:10px 11px;margin-bottom:8px;font-size:11.5px;line-height:1.4;color:var(--tx,#eee)}",
       ".wg-card > b{display:block;font-size:12px;margin-bottom:4px}",
       ".wg-card ol{margin:3px 0 0 17px;padding:0;color:var(--m2,#aab0c0)}",
@@ -456,7 +537,7 @@
       if (navigator.clipboard && navigator.clipboard.writeText) {
         return navigator.clipboard.writeText(txt).then(done).catch(function () { fallbackCopy(txt, done); });
       }
-    } catch (e) {}
+    } catch (e) { }
     fallbackCopy(txt, done);
     return Promise.resolve();
   }
@@ -478,8 +559,8 @@
     var load = _cachedScriptable
       ? Promise.resolve(_cachedScriptable)
       : fetch(new URL(SCRIPTABLE_REL, location.href).href, { cache: "no-cache" })
-          .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
-          .then(function (t) { _cachedScriptable = t; return t; });
+        .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+        .then(function (t) { _cachedScriptable = t; return t; });
     load.then(function (code) {
       copyText(code, "✓ Scriptable widget copied");
     }).catch(function () {
@@ -509,75 +590,176 @@
 
     box.innerHTML =
       '<div class="wg-top">' +
-        '<span class="wg-brand">M2028 · ' + s.habitsDone + '/' + s.habitsTotal + ' habits</span>' +
-        '<span class="wg-streak">🔥 ' + s.streak + 'd</span>' +
+      '<span class="wg-brand">M2028 · ' + s.habitsDone + '/' + s.habitsTotal + ' habits</span>' +
+      '<span class="wg-streak">🔥 ' + s.streak + 'd</span>' +
       '</div>' +
       '<div class="wg-pills">' +
-        '<button type="button" class="wg-pill' + (dc.ex ? " on" : "") + '" data-wg-act="toggle-daily" data-wg-k="ex">' + (dc.ex ? "✓ " : "") + 'Ex</button>' +
-        '<button type="button" class="wg-pill' + (dc.workout ? " on" : "") + '" data-wg-act="toggle-daily" data-wg-k="workout">' + (dc.workout ? "✓ " : "") + 'Gym</button>' +
-        '<button type="button" class="wg-pill' + (dc.food ? " on" : "") + '" data-wg-act="toggle-daily" data-wg-k="food">' + (dc.food ? "✓ " : "") + 'Food</button>' +
+      '<button type="button" class="wg-pill' + (dc.ex ? " on" : "") + '" data-wg-act="toggle-daily" data-wg-k="ex">' + (dc.ex ? "✓ " : "") + 'Ex</button>' +
+      '<button type="button" class="wg-pill' + (dc.workout ? " on" : "") + '" data-wg-act="toggle-daily" data-wg-k="workout">' + (dc.workout ? "✓ " : "") + 'Gym</button>' +
+      '<button type="button" class="wg-pill' + (dc.food ? " on" : "") + '" data-wg-act="toggle-daily" data-wg-k="food">' + (dc.food ? "✓ " : "") + 'Food</button>' +
       '</div>' +
       '<div class="wg-list">' + rows + '</div>' +
       '<div class="wg-foot">' +
-        '<button type="button" class="wg-act" data-wg-act="add-task">+ Task</button>' +
-        '<button type="button" class="wg-act alt" data-wg-act="pomo-toggle">' + esc(pLabel) + '</button>' +
+      '<button type="button" class="wg-act" data-wg-act="add-task">+ Task</button>' +
+      '<button type="button" class="wg-act alt" data-wg-act="pomo-toggle">' + esc(pLabel) + '</button>' +
+      '</div>';
+  }
+
+  function stepHtml(num, body, isDone) {
+    return '<div class="wg-step"><span class="wg-num' + (isDone ? " done" : "") + '">' + (isDone ? "✓" : num) + '</span><div class="wg-step-b">' + body + '</div></div>';
+  }
+
+  function renderDetectedBanner(d) {
+    var box = $("wgDetected");
+    if (!box) return;
+    var icon = d.platform === "ios" ? "📱" : (d.platform === "android" ? "🤖" : "💻");
+    var ver = d.iosVersion ? (" · iOS " + d.iosVersion) : (d.androidVersion ? (" (" + d.androidVersion + ")") : "");
+    var env = d.nativeApp ? "Native M2028 app" : (d.standalone ? "Installed app (PWA)" : d.browser);
+    box.innerHTML =
+      '<div class="wg-det">' +
+      '<div class="wg-det-t">Step 1 · Detected on this device</div>' +
+      '<div class="wg-det-main">' + icon + " " + esc(d.deviceLabel + ver) + " · " + esc(env) + '</div>' +
+      '<div class="wg-chips">' +
+      '<span class="wg-chip' + (d.nativeApp || d.standalone ? " ok" : "") + '">' + (d.nativeApp ? "Native app" : (d.standalone ? "Installed on Home Screen" : "Browser (not installed yet)")) + '</span>' +
+      '<span class="wg-chip' + (d.signedIn ? " ok" : "") + '">' + (d.signedIn ? "Signed in · live sync ready" : "Guest mode · quick links") + '</span>' +
+      (d.nativeApp ? '<span class="wg-chip ok">WidgetBridge connected</span>' : "") +
+      '</div>' +
       '</div>';
   }
 
   function renderPanel() {
     var body = $("wgPanel");
     if (!body) return;
+    var d = detectDevice();
+    renderDetectedBanner(d);
+
+    var target = _widgetTab === "auto" ? d.platform : _widgetTab;
+    $("wgTabAuto").classList.toggle("on", _widgetTab === "auto");
     $("wgTabIos").classList.toggle("on", _widgetTab === "ios");
     $("wgTabAnd").classList.toggle("on", _widgetTab === "android");
+
     var addUrl = BASE_URL + "index.html?action=add-task";
     var exUrl = BASE_URL + "index.html?action=toggle-daily&k=ex";
+    var gymUrl = BASE_URL + "index.html?action=toggle-daily&k=workout";
+    var foodUrl = BASE_URL + "index.html?action=toggle-daily&k=food";
     var pomoUrl = BASE_URL + "index.html?action=pomo-start";
 
-    if (_widgetTab === "ios") {
+    if (d.nativeApp && _widgetTab === "auto" && (d.platform === "android" || d.platform === "ios")) {
+      var steps = d.platform === "android"
+        ? stepHtml(1, "Go to your Android Home Screen and <strong>long-press an empty space</strong>.") +
+        stepHtml(2, "Tap <strong>Widgets</strong> → scroll to <strong>M2028</strong>.") +
+        stepHtml(3, "Drag <strong>M2028 Tracker</strong> onto your Home Screen. Buttons toggle Daily Check, habits, tasks, and Pomodoro right in place.")
+        : stepHtml(1, "Go to your Home Screen and <strong>long-press an empty space</strong>.") +
+        stepHtml(2, d.iosVersion && d.iosVersion >= 18 ? "Tap <strong>Edit → Add Widget</strong> and search <strong>M2028</strong>." : "Tap <strong>+</strong> (top-left) and search <strong>M2028</strong>.") +
+        stepHtml(3, "Pick <strong>Small, Medium, or Large</strong> → tap <strong>Add Widget</strong>. " + (d.iosVersion && d.iosVersion < 17 ? "Upgrade to iOS 17+ for in-place button toggles." : "Buttons toggle right in place without opening the app."));
+      body.innerHTML =
+        '<div class="wg-card"><b>Step 2 · Add your native ' + (d.platform === "ios" ? "iPhone / iPad" : "Android") + ' widget</b>' +
+        steps +
+        '<div class="wg-btnrow"><button type="button" class="btn b-ai sm" id="wgRefreshNow">Refresh widget now</button></div></div>';
+      $("wgRefreshNow").onclick = function () { pushToNative(true).then(function () { showToast("✓ Widget refreshed"); }); };
+      return;
+    }
+
+    if (target === "ios") {
+      var isHereIos = d.platform === "ios";
+      var installStep = (isHereIos && d.standalone)
+        ? stepHtml(1, "<strong>M2028 is already installed</strong> on your Home Screen.", true)
+        : (isHereIos && d.browser !== "Safari")
+          ? stepHtml(1, "Open this page in <strong>Safari</strong> (tap Share → Open in Safari), then tap <strong>Share (□↑) → Add to Home Screen → Add</strong>.")
+          : stepHtml(1, "In <strong>Safari</strong>, tap <strong>Share (□↑) → Add to Home Screen → Add</strong> so action buttons open M2028 cleanly as an app.");
+      var addWidgetHint = (isHereIos && d.iosVersion && d.iosVersion >= 18)
+        ? "Long-press your Home Screen → <strong>Edit → Add Widget</strong> → search <strong>Scriptable</strong> (Medium or Large)."
+        : "Long-press your Home Screen → tap <strong>+</strong> → search <strong>Scriptable</strong> (Medium or Large).";
+      var signInHint = isHereIos
+        ? (d.signedIn
+          ? "Tap <strong>▶ Run</strong> once inside Scriptable and sign in with your M2028 email & password (stored only in iOS Keychain)."
+          : "Tap <strong>▶ Run</strong> once inside Scriptable → choose <strong>Skip (quick-link mode)</strong> (or sign in later with an M2028 account for live sync).")
+        : "Tap <strong>▶ Run</strong> once inside Scriptable to sign in with your M2028 account (stored only in iOS Keychain) — or pick <strong>Skip</strong> for quick-link mode.";
+
       body.innerHTML =
         '<div class="wg-card">' +
-          '<b>Option 1 · Ready now (free Scriptable app)</b>' +
-          '<ol>' +
-            '<li>Install <b>Scriptable</b> from the App Store.</li>' +
-            '<li>Tap <b>Copy Script</b> below, open Scriptable, tap <b>+</b>, and paste it.</li>' +
-            '<li>Name it <b>M2028</b>. Run it once to sign in with your M2028 account (stored safely in iOS Keychain) — or skip sign-in for quick buttons only.</li>' +
-            '<li>Long-press your Home Screen → <b>+</b> → <b>Scriptable</b> (Medium or Large) → choose script <b>M2028</b>.</li>' +
-          '</ol>' +
-          '<div class="wg-btnrow">' +
-            '<button type="button" class="btn b-ai sm" id="wgCopyScript">Copy Scriptable code</button>' +
-            '<button type="button" class="btn b-gh sm" id="wgCopyAddUrl">Copy +Task link</button>' +
-          '</div>' +
+        '<b>Step 2 · Steps for ' + (isHereIos ? esc(d.deviceLabel) : "iPhone / iPad") + ' (works now, no Mac/Xcode)</b>' +
+        installStep +
+        stepHtml(2, "Install <strong>Scriptable</strong> from the App Store (free).") +
+        stepHtml(3, "Tap <strong>Copy Scriptable code</strong> below, open Scriptable → tap <strong>+</strong> → paste → rename the script to <strong>M2028</strong>.") +
+        stepHtml(4, signInHint) +
+        stepHtml(5, addWidgetHint) +
+        stepHtml(6, "Long-press the widget → <strong>Edit Widget</strong> → set <strong>Script</strong> to <strong>M2028</strong>.") +
+        '<div class="wg-btnrow">' +
+        '<button type="button" class="btn b-ai sm" id="wgCopyScript">Copy Scriptable code</button>' +
+        '<button type="button" class="btn b-gh sm" id="wgCopyAddUrl">Copy +Task link</button>' +
         '</div>' +
-        '<div class="wg-card">' +
-          '<b>Option 2 · Native WidgetKit (in-place toggles)</b>' +
-          '<div class="wg-note">For true iOS 17+ interactive buttons that tick habits and Daily Check without opening the app, drop <code>widgets/ios-widgetkit/</code> into a Capacitor iOS build in Xcode (macOS required). It uses the same App Group (<code>group.com.example.m2028</code>) as the existing Share Extension.</div>' +
+        '<details class="wg-more"><summary>Optional: silent toggles & native WidgetKit</summary>' +
+        '<div class="wg-note">• <strong>iOS Shortcuts:</strong> run Scriptable script <code>M2028</code> with input <code>toggle-daily:ex</code>, <code>toggle-habit:&lt;id&gt;</code>, or <code>toggle-task:&lt;id&gt;</code> to update Supabase without opening the app.<br>• <strong>Native WidgetKit:</strong> for true iOS 17+ in-place buttons, add <code>widgets/ios-widgetkit/</code> to a Capacitor iOS build in Xcode (App Group <code>group.com.example.m2028</code>).</div>' +
+        '</details>' +
         '</div>';
       $("wgCopyScript").onclick = copyScriptableCode;
       $("wgCopyAddUrl").onclick = function () { copyText(addUrl, "Copied +Task link"); };
-    } else {
+      return;
+    }
+
+    if (target === "android") {
+      var isHereAnd = d.platform === "android";
+      var andInstallTxt = "In <strong>Chrome</strong>, tap <strong>⋮ → Install app</strong> (or Add to Home screen).";
+      if (isHereAnd && d.browser === "Edge") andInstallTxt = "In <strong>Edge</strong>, tap <strong>≡ → Add to phone</strong>.";
+      else if (isHereAnd && d.browser === "Samsung Internet") andInstallTxt = "In <strong>Samsung Internet</strong>, tap <strong>≡ → Add page to → Home screen</strong>.";
+      else if (isHereAnd && d.browser === "Firefox") andInstallTxt = "In <strong>Firefox</strong>, tap <strong>⋮ → Install</strong>.";
+
+      var andStep1 = (isHereAnd && d.standalone)
+        ? stepHtml(1, "<strong>M2028 is already installed</strong> on your Android Home Screen.", true)
+        : stepHtml(1, andInstallTxt + (isHereAnd && d.canInstall ? ' <button type="button" class="btn b-ai sm" id="wgInstallNow" style="margin-left:4px;padding:3px 9px;font-size:10.5px">Install now</button>' : ""));
+
       body.innerHTML =
         '<div class="wg-card">' +
-          '<b>Option 1 · Works right now (PWA icon shortcuts)</b>' +
-          '<ol>' +
-            '<li>Install M2028 to your home screen from Chrome (<b>⋮ → Install app</b>).</li>' +
-            '<li>Long-press the M2028 icon for instant shortcuts: <b>Add task</b>, <b>Daily check</b>, <b>Start Focus</b>, and <b>Exercise ✓</b>.</li>' +
-          '</ol>' +
-          '<div class="wg-note" style="margin-top:6px">Want a live widget box today? Use <b>HTTP Shortcuts</b> or <b>KWGT</b> with these action links:</div>' +
-          '<input class="wg-url" readonly value="' + esc(addUrl) + '" aria-label="Add task URL">' +
-          '<div class="wg-btnrow">' +
-            '<button type="button" class="btn b-gh sm" id="wgCopyAddUrl">Copy +Task</button>' +
-            '<button type="button" class="btn b-gh sm" id="wgCopyExUrl">Copy Exercise ✓</button>' +
-            '<button type="button" class="btn b-gh sm" id="wgCopyPomoUrl">Copy Focus ▶</button>' +
-          '</div>' +
+        '<b>Step 2 · Steps for ' + (isHereAnd ? esc(d.deviceLabel) : "Android") + ' (works now)</b>' +
+        andStep1 +
+        stepHtml(2, "Long-press the <strong>M2028 icon</strong> on your Home Screen for 4 instant actions: <strong>Add task</strong>, <strong>Focus</strong>, <strong>Exercise</strong>, and <strong>Body</strong>.") +
+        stepHtml(3, "Want a <strong>widget box on your Home Screen</strong> today? Install <strong>HTTP Shortcuts</strong> (free) or <strong>KWGT</strong> from the Play Store and bind its buttons to these action links:") +
+        '<input class="wg-url" readonly value="' + esc(addUrl) + '" aria-label="Add task URL">' +
+        '<div class="wg-btnrow">' +
+        '<button type="button" class="btn b-gh sm" id="wgCopyAddUrl">+ Task</button>' +
+        '<button type="button" class="btn b-gh sm" id="wgCopyExUrl">Ex ✓</button>' +
+        '<button type="button" class="btn b-gh sm" id="wgCopyGymUrl">Gym ✓</button>' +
+        '<button type="button" class="btn b-gh sm" id="wgCopyFoodUrl">Food ✓</button>' +
+        '<button type="button" class="btn b-gh sm" id="wgCopyPomoUrl">Focus ▶</button>' +
         '</div>' +
-        '<div class="wg-card">' +
-          '<b>Option 2 · Native Android AppWidget (in-place toggles)</b>' +
-          '<div class="wg-note">Pure websites cannot install Android home-screen widgets directly. Drop <code>widgets/android/</code> into a Capacitor Android project to get a resizable home-screen widget with live Daily Check, Habit, Task, Pomodoro, and +Task buttons that work without opening the app.</div>' +
+        '<details class="wg-more"><summary>Optional: true native Android AppWidget</summary>' +
+        '<div class="wg-note">Drop <code>widgets/android/</code> into a Capacitor Android project to get a resizable home-screen widget with live Daily Check, habit, task, Pomodoro, and +Task buttons that work without opening the app.</div>' +
+        '</details>' +
         '</div>';
+      if ($("wgInstallNow")) {
+        $("wgInstallNow").onclick = function () {
+          try { window.__m2028Bip.prompt(); } catch (e) { }
+        };
+      }
       $("wgCopyAddUrl").onclick = function () { copyText(addUrl, "Copied +Task link"); };
       $("wgCopyExUrl").onclick = function () { copyText(exUrl, "Copied Exercise link"); };
+      $("wgCopyGymUrl").onclick = function () { copyText(gymUrl, "Copied Workout link"); };
+      $("wgCopyFoodUrl").onclick = function () { copyText(foodUrl, "Copied Food link"); };
       $("wgCopyPomoUrl").onclick = function () { copyText(pomoUrl, "Copied Focus link"); };
+      return;
     }
+
+    // Desktop / Laptop detected view
+    body.innerHTML =
+      '<div class="wg-card">' +
+      '<b>Step 2 · Home-screen widgets are for phones & tablets</b>' +
+      stepHtml(1, d.standalone
+        ? "<strong>M2028 is installed</strong> here — right-click the pinned app icon for <strong>Add task / Focus / Exercise / Body</strong> shortcuts."
+        : "Install M2028 on this " + esc(d.deviceLabel) + " for right-click taskbar/dock shortcuts (<strong>Add task, Focus, Exercise, Body</strong>)." + (d.canInstall ? ' <button type="button" class="btn b-ai sm" id="wgInstallNow" style="margin-left:4px;padding:3px 9px;font-size:10.5px">Install app</button>' : ""), d.standalone) +
+      stepHtml(2, "To put a widget on your phone, open M2028 on your phone (it auto-detects it!), or pick your phone below to preview its steps now:") +
+      '<div class="wg-btnrow">' +
+      '<button type="button" class="btn b-ai sm" id="wgPickIos">Show iPhone / iPad steps</button>' +
+      '<button type="button" class="btn b-gh sm" id="wgPickAnd">Show Android steps</button>' +
+      '</div>' +
+      '</div>';
+    if ($("wgInstallNow")) {
+      $("wgInstallNow").onclick = function () {
+        try { window.__m2028Bip.prompt(); } catch (e) { }
+      };
+    }
+    $("wgPickIos").onclick = function () { _widgetTab = "ios"; renderPanel(); };
+    $("wgPickAnd").onclick = function () { _widgetTab = "android"; renderPanel(); };
   }
 
   function ensureModal() {
@@ -589,21 +771,24 @@
     ov.onclick = function (e) { if (e.target === ov && typeof closeMo === "function") closeMo("widgetMo"); else if (e.target === ov) ov.classList.remove("op"); };
     ov.innerHTML =
       '<div class="mo">' +
-        '<div class="set-head"><div class="mot">Home Screen Widgets</div>' +
-        '<button type="button" class="set-x" id="wgCloseBtn" aria-label="Close">✕</button></div>' +
-        '<div class="wg-note" style="margin-bottom:8px">Live preview (tap any button to test it on your real data):</div>' +
-        '<div class="wg-prev" id="wgPreview"></div>' +
-        '<div class="wg-tabs">' +
-          '<button type="button" class="wg-tab" id="wgTabIos">iPhone / iPad</button>' +
-          '<button type="button" class="wg-tab" id="wgTabAnd">Android</button>' +
-        '</div>' +
-        '<div id="wgPanel"></div>' +
+      '<div class="set-head"><div class="mot">Home Screen Widgets</div>' +
+      '<button type="button" class="set-x" id="wgCloseBtn" aria-label="Close">✕</button></div>' +
+      '<div id="wgDetected"></div>' +
+      '<div class="wg-tabs">' +
+      '<button type="button" class="wg-tab" id="wgTabAuto">This device</button>' +
+      '<button type="button" class="wg-tab" id="wgTabIos">iPhone / iPad</button>' +
+      '<button type="button" class="wg-tab" id="wgTabAnd">Android</button>' +
+      '</div>' +
+      '<div id="wgPanel"></div>' +
+      '<div class="wg-note" style="margin:6px 0 5px">Live preview (tap any button to test it on your real data):</div>' +
+      '<div class="wg-prev" id="wgPreview"></div>' +
       '</div>';
     document.body.appendChild(ov);
     $("wgCloseBtn").onclick = function () {
       if (typeof closeMo === "function") closeMo("widgetMo");
       else ov.classList.remove("op");
     };
+    $("wgTabAuto").onclick = function () { _widgetTab = "auto"; renderPanel(); };
     $("wgTabIos").onclick = function () { _widgetTab = "ios"; renderPanel(); };
     $("wgTabAnd").onclick = function () { _widgetTab = "android"; renderPanel(); };
     $("wgPreview").addEventListener("click", function (e) {
@@ -621,6 +806,7 @@
   }
 
   function openSetup() {
+    _widgetTab = "auto";
     ensureModal();
     renderPreview();
     renderPanel();
@@ -647,6 +833,7 @@
   }
 
   window.M2028Widget = {
+    detectDevice: detectDevice,
     getSnapshot: getSnapshot,
     pushToNative: pushToNative,
     drainPendingActions: drainPendingActions,
@@ -662,6 +849,7 @@
     syncNativeAuth();
     pushToNative(true);
     drainPendingActions();
+    setTimeout(drainPendingActions, 900);
     handleUrlWithRetry(10);
   }
 

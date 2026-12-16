@@ -5,11 +5,11 @@
     android:label="M2028 Tracker">
     <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-        <action android:name="com.example.m2028.WIDGET_TOGGLE_DAILY" />
-        <action android:name="com.example.m2028.WIDGET_TOGGLE_HABIT" />
-        <action android:name="com.example.m2028.WIDGET_TOGGLE_TASK" />
-        <action android:name="com.example.m2028.WIDGET_TOGGLE_POMO" />
-        <action android:name="com.example.m2028.WIDGET_REFRESH" />
+        <action android:name="com.aviatcode.m2028.WIDGET_TOGGLE_DAILY" />
+        <action android:name="com.aviatcode.m2028.WIDGET_TOGGLE_HABIT" />
+        <action android:name="com.aviatcode.m2028.WIDGET_TOGGLE_TASK" />
+        <action android:name="com.aviatcode.m2028.WIDGET_TOGGLE_POMO" />
+        <action android:name="com.aviatcode.m2028.WIDGET_REFRESH" />
     </intent-filter>
     <meta-data
         android:name="android.appwidget.provider"

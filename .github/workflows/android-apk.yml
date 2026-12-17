@@ -6,7 +6,10 @@ on:
     branches: [main]
     paths:
       - 'index.html'
+      - 'push.js'
+      - 'solid-tabs.js'
       - 'widget-bridge.js'
+      - 'leaf-icons.css'
       - 'sw.js'
       - 'app.webmanifest'
       - 'widgets/android/**'
@@ -51,6 +54,7 @@ jobs:
       - name: Generate Android project and wire widget
         run: |
           npx cap add android
+          npx cap sync android
           npm run wire:android
 
       - name: Build Debug APK

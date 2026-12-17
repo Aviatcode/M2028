@@ -115,6 +115,9 @@
     /** shadcn/ui shared sliding tab pill indicator (GPU transform only, zero layout animation). */
     let indRaf = 0, indSettle = 0;
     function measureIndicator() {
+      // During the fast boot the shell is hidden until init + emoji conversion finish; measuring
+      // then forces a full layout of a display:none tree. Wait for the reveal instead.
+      if (root.classList.contains("m2028-fastapp") && !root.classList.contains("m2028-fastready")) return;
       const barIds = window.innerWidth <= 680 ? ["bniNav"] : ["tnbNav"];
       for (let i = 0; i < barIds.length; i++) {
         const bar = document.getElementById(barIds[i]);
@@ -158,7 +161,7 @@
       if (typeof target !== "string" || !document.getElementById("v-" + target)) return original.apply(this, args);
       const from = currentTab();
 
-      if (target === from || !motionOK() || document.visibilityState === "hidden" || (!settled && !navIntent)) {
+      if (target === from || target === "draw" || !motionOK() || document.visibilityState === "hidden" || (!settled && !navIntent)) {
         cancelAnim();
         const result = original.apply(this, args);
         syncTabState(target, undefined, false);
@@ -242,6 +245,7 @@
 
     const markSettled = () => { settled = true; syncIndicator(); };
     window.addEventListener("resize", syncIndicator, { passive: true });
+    window.addEventListener("m2028-revealed", syncIndicator, { passive: true });
     if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(markSettled, { timeout: 2500 });
     else setTimeout(markSettled, 900);
 

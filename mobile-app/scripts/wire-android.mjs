@@ -64,6 +64,27 @@ if (!manifest.includes('M2028WidgetProvider')) {
   if (closeIdx < 0) throw new Error('Could not find </application> in AndroidManifest.xml');
   manifest = manifest.slice(0, closeIdx) + '    ' + snippet.replace(/\r?\n/g, '\n    ') + '\n\n' + manifest.slice(closeIdx);
 }
+// 3b. Notification permissions for @capacitor/local-notifications (idempotent)
+// - POST_NOTIFICATIONS: Android 13+ runtime permission (requested in-app via the plugin)
+// - SCHEDULE_EXACT_ALARM / USE_EXACT_ALARM: exact reminder delivery without opening system settings
+// - RECEIVE_BOOT_COMPLETED / WAKE_LOCK: reschedule + deliver reminders after reboot / in Doze
+const NOTIF_PERMISSIONS = [
+  'POST_NOTIFICATIONS',
+  'SCHEDULE_EXACT_ALARM',
+  'USE_EXACT_ALARM',
+  'RECEIVE_BOOT_COMPLETED',
+  'WAKE_LOCK',
+  'VIBRATE'
+];
+{
+  const missing = NOTIF_PERMISSIONS.filter((p) => !manifest.includes(`android.permission.${p}`));
+  if (missing.length) {
+    const closeIdx = manifest.lastIndexOf('</manifest>');
+    if (closeIdx < 0) throw new Error('Could not find </manifest> in AndroidManifest.xml');
+    const block = missing.map((p) => `    <uses-permission android:name="android.permission.${p}" />`).join('\n') + '\n';
+    manifest = manifest.slice(0, closeIdx) + block + manifest.slice(closeIdx);
+  }
+}
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
 // 4. Patch MainActivity.java to register M2028WidgetBridgePlugin & unlock 90/120/144Hz display mode (idempotent)

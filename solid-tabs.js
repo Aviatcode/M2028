@@ -113,7 +113,21 @@
     }
 
     /** shadcn/ui shared sliding tab pill indicator (GPU transform only, zero layout animation). */
-    let indRaf = 0, indSettle = 0;
+    let indRaf = 0;
+    function indicatorFor(bar) {
+      let ind = bar.__m2028Ind;
+      if (ind && ind.isConnected && ind.parentNode === bar) return ind;
+      ind = bar.querySelector(".m2028-tab-ind");
+      if (!ind) {
+        ind = document.createElement("span");
+        ind.className = "m2028-tab-ind";
+        ind.setAttribute("aria-hidden", "true");
+        bar.insertBefore(ind, bar.firstChild);
+      }
+      bar.classList.add("has-tab-ind");
+      bar.__m2028Ind = ind;
+      return ind;
+    }
     function measureIndicator() {
       // During the fast boot the shell is hidden until init + emoji conversion finish; measuring
       // then forces a full layout of a display:none tree. Wait for the reveal instead.
@@ -121,20 +135,15 @@
       const barIds = window.innerWidth <= 680 ? ["bniNav"] : ["tnbNav"];
       for (let i = 0; i < barIds.length; i++) {
         const bar = document.getElementById(barIds[i]);
-        if (!bar || !bar.offsetParent) continue;
+        if (!bar) continue;
         const on = bar.querySelector(".on");
-        let ind = bar.querySelector(".m2028-tab-ind");
         if (!on) {
-          if (ind) ind.style.opacity = "0";
+          const old = bar.__m2028Ind;
+          if (old && old.isConnected) old.style.opacity = "0";
           continue;
         }
-        if (!ind) {
-          ind = document.createElement("span");
-          ind.className = "m2028-tab-ind";
-          ind.setAttribute("aria-hidden", "true");
-          bar.classList.add("has-tab-ind");
-          bar.insertBefore(ind, bar.firstChild);
-        }
+        const ind = indicatorFor(bar);
+        // Nav widths snap instantly now (no padding/label layout transitions), so one read is final.
         const x = on.offsetLeft;
         const w = on.offsetWidth;
         if (w > 0) {
@@ -145,12 +154,9 @@
     }
     function syncIndicator() {
       if (indRaf) cancelAnimationFrame(indRaf);
-      clearTimeout(indSettle);
       indRaf = requestAnimationFrame(() => {
         indRaf = 0;
         measureIndicator();
-        // Re-measure once after nav pill padding expansion settles
-        indSettle = setTimeout(measureIndicator, 280);
       });
     }
 

@@ -37,6 +37,9 @@ public final class M2028WidgetStore {
     private static final String KEY_AUTH = "auth_config_json";
     private static final int CONNECT_TIMEOUT_MS = 3500;
     private static final int READ_TIMEOUT_MS = 4500;
+    private static final Object AUTH_LOCK = new Object();
+    private static final Object SYNC_LOCK = new Object();
+    private static final Object STATE_LOCK = new Object();
 
     private static final Map<String, Integer> DOW_MAP = new HashMap<>();
     static {
@@ -64,15 +67,19 @@ public final class M2028WidgetStore {
     }
 
     public static JSONObject getSnapshot(Context ctx) {
-        try {
-            String raw = prefs(ctx).getString(KEY_SNAPSHOT, null);
-            if (raw != null && !raw.isEmpty()) return new JSONObject(raw);
-        } catch (Exception ignored) {}
-        return defaultSnapshot();
+        synchronized (STATE_LOCK) {
+            try {
+                String raw = prefs(ctx).getString(KEY_SNAPSHOT, null);
+                if (raw != null && !raw.isEmpty()) return new JSONObject(raw);
+            } catch (Exception ignored) {}
+            return defaultSnapshot();
+        }
     }
 
     public static void saveSnapshot(Context ctx, JSONObject snap) {
-        prefs(ctx).edit().putString(KEY_SNAPSHOT, snap.toString()).apply();
+        synchronized (STATE_LOCK) {
+            prefs(ctx).edit().putString(KEY_SNAPSHOT, snap.toString()).apply();
+        }
     }
 
     public static JSONObject defaultSnapshot() {
@@ -149,30 +156,30 @@ public final class M2028WidgetStore {
         }
     }
 
-    private static synchronized void removeSyncedActions(Context ctx, String action, String keyField, String keyVal) {
+    private static String actionSignature(JSONObject it) {
+        return it.optString("action") + "|" + it.optString("k") + "|" + it.optString("id")
+                + "|" + it.optLong("queuedAt", 0L);
+    }
+
+    /**
+     * Remove exactly the queue entries that were flushed, keeping any toggles queued by
+     * newer taps while the network request was in flight.
+     */
+    private static synchronized void removeProcessedActions(Context ctx, Map<String, Integer> processed) {
+        if (processed == null || processed.isEmpty()) return;
         try {
             JSONArray q = getPendingActions(ctx);
-            if (q.length() == 0) return;
             JSONArray keep = new JSONArray();
             for (int i = 0; i < q.length(); i++) {
                 JSONObject it = q.optJSONObject(i);
                 if (it == null) continue;
-                boolean match = action.equals(it.optString("action"))
-                        && (keyField == null || keyVal.equals(it.optString(keyField)));
-                if (!match) keep.put(it);
-            }
-            prefs(ctx).edit().putString(KEY_QUEUE, keep.toString()).apply();
-        } catch (Exception ignored) {}
-    }
-
-    private static synchronized void keepOnlyActions(Context ctx, Set<String> keepActions) {
-        try {
-            JSONArray q = getPendingActions(ctx);
-            if (q.length() == 0) return;
-            JSONArray keep = new JSONArray();
-            for (int i = 0; i < q.length(); i++) {
-                JSONObject it = q.optJSONObject(i);
-                if (it != null && keepActions.contains(it.optString("action"))) keep.put(it);
+                String sig = actionSignature(it);
+                Integer left = processed.get(sig);
+                if (left != null && left > 0) {
+                    processed.put(sig, left - 1);
+                    continue;
+                }
+                keep.put(it);
             }
             prefs(ctx).edit().putString(KEY_QUEUE, keep.toString()).apply();
         } catch (Exception ignored) {}
@@ -190,103 +197,111 @@ public final class M2028WidgetStore {
     }
 
     public static JSONObject toggleDaily(Context ctx, String key) {
-        JSONObject snap = getSnapshot(ctx);
-        try {
-            JSONObject dc = snap.optJSONObject("dailyCheck");
-            if (dc == null) dc = new JSONObject();
-            boolean next = !dc.optBoolean(key, false);
-            dc.put(key, next);
-            int done = (dc.optBoolean("ex") ? 1 : 0) + (dc.optBoolean("workout") ? 1 : 0) + (dc.optBoolean("food") ? 1 : 0);
-            dc.put("done", done);
-            dc.put("total", 3);
-            snap.put("dailyCheck", dc);
-            saveSnapshot(ctx, snap);
+        synchronized (STATE_LOCK) {
+            JSONObject snap = getSnapshot(ctx);
+            try {
+                JSONObject dc = snap.optJSONObject("dailyCheck");
+                if (dc == null) dc = new JSONObject();
+                boolean next = !dc.optBoolean(key, false);
+                dc.put(key, next);
+                int done = (dc.optBoolean("ex") ? 1 : 0) + (dc.optBoolean("workout") ? 1 : 0) + (dc.optBoolean("food") ? 1 : 0);
+                dc.put("done", done);
+                dc.put("total", 3);
+                snap.put("dailyCheck", dc);
 
-            JSONObject act = new JSONObject();
-            act.put("action", "toggle-daily");
-            act.put("k", key);
-            queueAction(ctx, act);
-        } catch (Exception ignored) {}
-        return snap;
+                JSONObject act = new JSONObject();
+                act.put("action", "toggle-daily");
+                act.put("k", key);
+                queueAction(ctx, act);
+                saveSnapshot(ctx, snap);
+            } catch (Exception ignored) {}
+            return snap;
+        }
     }
 
     public static JSONObject toggleHabit(Context ctx, String habitId) {
-        JSONObject snap = getSnapshot(ctx);
-        try {
-            JSONArray habs = snap.optJSONArray("habits");
-            int doneCount = 0;
-            if (habs != null) {
-                for (int i = 0; i < habs.length(); i++) {
-                    JSONObject h = habs.optJSONObject(i);
-                    if (h == null) continue;
-                    if (habitId.equals(h.optString("id"))) h.put("done", !h.optBoolean("done", false));
-                    if (h.optBoolean("done", false)) doneCount++;
+        synchronized (STATE_LOCK) {
+            JSONObject snap = getSnapshot(ctx);
+            try {
+                JSONArray habs = snap.optJSONArray("habits");
+                int doneCount = 0;
+                if (habs != null) {
+                    for (int i = 0; i < habs.length(); i++) {
+                        JSONObject h = habs.optJSONObject(i);
+                        if (h == null) continue;
+                        if (habitId.equals(h.optString("id"))) h.put("done", !h.optBoolean("done", false));
+                        if (h.optBoolean("done", false)) doneCount++;
+                    }
+                    snap.put("habitsDone", doneCount);
+                    snap.put("habits", habs);
                 }
-                snap.put("habitsDone", doneCount);
-                snap.put("habits", habs);
+                JSONObject act = new JSONObject();
+                act.put("action", "toggle-habit");
+                act.put("id", habitId);
+                queueAction(ctx, act);
                 saveSnapshot(ctx, snap);
-            }
-            JSONObject act = new JSONObject();
-            act.put("action", "toggle-habit");
-            act.put("id", habitId);
-            queueAction(ctx, act);
-        } catch (Exception ignored) {}
-        return snap;
+            } catch (Exception ignored) {}
+            return snap;
+        }
     }
 
     public static JSONObject toggleTask(Context ctx, String taskId) {
-        JSONObject snap = getSnapshot(ctx);
-        try {
-            JSONArray tasks = snap.optJSONArray("tasks");
-            if (tasks != null) {
-                for (int i = 0; i < tasks.length(); i++) {
-                    JSONObject t = tasks.optJSONObject(i);
-                    if (t != null && taskId.equals(t.optString("id"))) {
-                        boolean nextDone = !t.optBoolean("done", false);
-                        t.put("done", nextDone);
-                        int pending = snap.optInt("tasksPending", 0);
-                        snap.put("tasksPending", Math.max(0, pending + (nextDone ? -1 : 1)));
-                        break;
+        synchronized (STATE_LOCK) {
+            JSONObject snap = getSnapshot(ctx);
+            try {
+                JSONArray tasks = snap.optJSONArray("tasks");
+                if (tasks != null) {
+                    for (int i = 0; i < tasks.length(); i++) {
+                        JSONObject t = tasks.optJSONObject(i);
+                        if (t != null && taskId.equals(t.optString("id"))) {
+                            boolean nextDone = !t.optBoolean("done", false);
+                            t.put("done", nextDone);
+                            int pending = snap.optInt("tasksPending", 0);
+                            snap.put("tasksPending", Math.max(0, pending + (nextDone ? -1 : 1)));
+                            break;
+                        }
                     }
+                    snap.put("tasks", tasks);
                 }
-                snap.put("tasks", tasks);
+                JSONObject act = new JSONObject();
+                act.put("action", "toggle-task");
+                act.put("id", taskId);
+                queueAction(ctx, act);
                 saveSnapshot(ctx, snap);
-            }
-            JSONObject act = new JSONObject();
-            act.put("action", "toggle-task");
-            act.put("id", taskId);
-            queueAction(ctx, act);
-        } catch (Exception ignored) {}
-        return snap;
+            } catch (Exception ignored) {}
+            return snap;
+        }
     }
 
     public static JSONObject togglePomo(Context ctx) {
-        JSONObject snap = getSnapshot(ctx);
-        try {
-            JSONObject p = snap.optJSONObject("pomo");
-            if (p == null) p = new JSONObject();
-            boolean nextRun = !p.optBoolean("run", false);
-            long now = System.currentTimeMillis();
-            if (nextRun) {
-                int rem = Math.max(60, p.optInt("remainingSec", 1500));
-                p.put("run", true);
-                p.put("remainingSec", rem);
-                p.put("endTs", now + rem * 1000L);
-            } else {
-                long endTs = p.optLong("endTs", 0L);
-                int rem = endTs > now ? Math.max(1, (int) Math.round((endTs - now) / 1000.0)) : p.optInt("remainingSec", 1500);
-                p.put("run", false);
-                p.put("remainingSec", rem);
-                p.put("endTs", JSONObject.NULL);
-            }
-            snap.put("pomo", p);
-            saveSnapshot(ctx, snap);
+        synchronized (STATE_LOCK) {
+            JSONObject snap = getSnapshot(ctx);
+            try {
+                JSONObject p = snap.optJSONObject("pomo");
+                if (p == null) p = new JSONObject();
+                boolean nextRun = !p.optBoolean("run", false);
+                long now = System.currentTimeMillis();
+                if (nextRun) {
+                    int rem = Math.max(60, p.optInt("remainingSec", 1500));
+                    p.put("run", true);
+                    p.put("remainingSec", rem);
+                    p.put("endTs", now + rem * 1000L);
+                } else {
+                    long endTs = p.optLong("endTs", 0L);
+                    int rem = endTs > now ? Math.max(1, (int) Math.round((endTs - now) / 1000.0)) : p.optInt("remainingSec", 1500);
+                    p.put("run", false);
+                    p.put("remainingSec", rem);
+                    p.put("endTs", JSONObject.NULL);
+                }
+                snap.put("pomo", p);
 
-            JSONObject act = new JSONObject();
-            act.put("action", "pomo-toggle");
-            queueAction(ctx, act);
-        } catch (Exception ignored) {}
-        return snap;
+                JSONObject act = new JSONObject();
+                act.put("action", "pomo-toggle");
+                queueAction(ctx, act);
+                saveSnapshot(ctx, snap);
+            } catch (Exception ignored) {}
+            return snap;
+        }
     }
 
     /* ---------------- Supabase REST Sync with Refresh Token ---------------- */
@@ -302,104 +317,181 @@ public final class M2028WidgetStore {
         }
     }
 
-    private static JSONObject refreshAuthIfNeeded(Context ctx, JSONObject auth) {
-        if (auth == null) return null;
-        String url = auth.optString("url");
-        String anon = auth.optString("anonKey");
-        String refresh = auth.optString("refreshToken");
-        if (url.isEmpty() || anon.isEmpty()) return null;
-        if (refresh.isEmpty()) return auth;
-
-        try {
-            HttpURLConnection conn = (HttpURLConnection) new URL(url + "/auth/v1/token?grant_type=refresh_token").openConnection();
-            conn.setRequestMethod("POST");
-            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
-            conn.setDoOutput(true);
-            conn.setRequestProperty("apikey", anon);
-            conn.setRequestProperty("Content-Type", "application/json");
-            JSONObject body = new JSONObject().put("refresh_token", refresh);
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+    private static JSONObject refreshAuthIfNeeded(Context ctx, JSONObject failedAuth) {
+        if (failedAuth == null) return null;
+        synchronized (AUTH_LOCK) {
+            JSONObject current = getAuthConfig(ctx);
+            if (current == null) return null;
+            String failedAccess = failedAuth.optString("accessToken");
+            String failedRefresh = failedAuth.optString("refreshToken");
+            String curAccess = current.optString("accessToken");
+            String curRefresh = current.optString("refreshToken");
+            // Another thread may already have rotated the refresh token; reuse its result.
+            if ((!curAccess.isEmpty() && !curAccess.equals(failedAccess))
+                    || (!curRefresh.isEmpty() && !curRefresh.equals(failedRefresh))) {
+                return current;
             }
-            if (conn.getResponseCode() == 200) {
+            String url = current.optString("url");
+            String anon = current.optString("anonKey");
+            String refresh = current.optString("refreshToken");
+            if (url.isEmpty() || anon.isEmpty() || refresh.isEmpty()) return null;
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(url + "/auth/v1/token?grant_type=refresh_token").openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                conn.setReadTimeout(READ_TIMEOUT_MS);
+                conn.setDoOutput(true);
+                conn.setRequestProperty("apikey", anon);
+                conn.setRequestProperty("Content-Type", "application/json");
+                JSONObject body = new JSONObject().put("refresh_token", refresh);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                if (conn.getResponseCode() != 200) return null;
                 JSONObject res = new JSONObject(readBody(conn));
                 String newAccess = res.optString("access_token");
-                if (!newAccess.isEmpty()) {
-                    auth.put("accessToken", newAccess);
-                    String newRefresh = res.optString("refresh_token");
-                    if (!newRefresh.isEmpty()) auth.put("refreshToken", newRefresh);
-                    saveAuthConfig(ctx, auth);
-                }
+                if (newAccess.isEmpty()) return null;
+                current.put("accessToken", newAccess);
+                String newRefresh = res.optString("refresh_token");
+                if (!newRefresh.isEmpty()) current.put("refreshToken", newRefresh);
+                saveAuthConfig(ctx, current);
+                return current;
+            } catch (Exception ignored) {
+                return null;
+            } finally {
+                if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
             }
-        } catch (Exception ignored) {}
-        return auth;
+        }
     }
 
-    private static Object fetchKeyValue(Context ctx, JSONObject auth, String dataKey) throws Exception {
+    private static final class FetchResult {
+        final boolean ok;
+        final boolean found;
+        final Object value;
+        FetchResult(boolean ok, boolean found, Object value) {
+            this.ok = ok;
+            this.found = found;
+            this.value = value;
+        }
+        static FetchResult success(boolean found, Object value) {
+            return new FetchResult(true, found, value);
+        }
+        static FetchResult failure() {
+            return new FetchResult(false, false, null);
+        }
+    }
+
+    /** Fetch one cloud row. ok=false means the request/response failed (never treat as empty data). */
+    private static FetchResult fetchKeyValue(Context ctx, JSONObject auth, String dataKey) {
+        if (auth == null) return FetchResult.failure();
         String url = auth.optString("url");
         String anon = auth.optString("anonKey");
         String uid = auth.optString("userId");
-        String qUrl = url + "/rest/v1/user_data?select=data_value&user_id=eq."
-                + URLEncoder.encode(uid, "UTF-8") + "&data_key=eq." + URLEncoder.encode(dataKey, "UTF-8");
-        HttpURLConnection conn = (HttpURLConnection) new URL(qUrl).openConnection();
-        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        conn.setReadTimeout(READ_TIMEOUT_MS);
-        conn.setRequestProperty("apikey", anon);
-        conn.setRequestProperty("Authorization", "Bearer " + auth.optString("accessToken"));
-        if (conn.getResponseCode() == 401) {
-            auth = refreshAuthIfNeeded(ctx, auth);
-            if (auth == null) return null;
-            conn = (HttpURLConnection) new URL(qUrl).openConnection();
-            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
-            conn.setRequestProperty("apikey", anon);
-            conn.setRequestProperty("Authorization", "Bearer " + auth.optString("accessToken"));
+        if (url.isEmpty() || anon.isEmpty() || uid.isEmpty()) return FetchResult.failure();
+        JSONObject curAuth = auth;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            HttpURLConnection conn = null;
+            try {
+                String qUrl = url + "/rest/v1/user_data?select=data_value&user_id=eq."
+                        + URLEncoder.encode(uid, "UTF-8") + "&data_key=eq." + URLEncoder.encode(dataKey, "UTF-8");
+                conn = (HttpURLConnection) new URL(qUrl).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                conn.setReadTimeout(READ_TIMEOUT_MS);
+                conn.setRequestProperty("apikey", anon);
+                conn.setRequestProperty("Authorization", "Bearer " + curAuth.optString("accessToken"));
+                int code = conn.getResponseCode();
+                if (code == 401 && attempt == 0) {
+                    curAuth = refreshAuthIfNeeded(ctx, curAuth);
+                    if (curAuth == null) return FetchResult.failure();
+                    continue;
+                }
+                if (code != 200) return FetchResult.failure();
+                JSONArray rows = new JSONArray(readBody(conn));
+                if (rows.length() == 0) return FetchResult.success(false, null);
+                JSONObject row = rows.optJSONObject(0);
+                if (row == null || !row.has("data_value")) return FetchResult.failure();
+                Object val = row.opt("data_value");
+                if (val == JSONObject.NULL) val = null;
+                return FetchResult.success(true, val);
+            } catch (Exception ignored) {
+                return FetchResult.failure();
+            } finally {
+                if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
+            }
         }
-        if (conn.getResponseCode() != 200) return null;
-        JSONArray rows = new JSONArray(readBody(conn));
-        if (rows.length() == 0) return null;
-        return rows.getJSONObject(0).opt("data_value");
+        return FetchResult.failure();
     }
 
-    private static boolean upsertKeyValue(JSONObject auth, String dataKey, String jsonString) throws Exception {
+    /** Upsert a row with its native JSON type (object/array/number/bool), never a stringified JSON blob. */
+    private static boolean upsertKeyValue(Context ctx, JSONObject auth, String dataKey, Object dataValue) {
         if (auth == null) return false;
-        JSONObject payload = new JSONObject();
-        payload.put("user_id", auth.optString("userId"));
-        payload.put("data_key", dataKey);
-        payload.put("data_value", jsonString);
-        payload.put("updated_at", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date()));
-
-        HttpURLConnection post = (HttpURLConnection) new URL(auth.optString("url") + "/rest/v1/user_data?on_conflict=user_id,data_key").openConnection();
-        post.setRequestMethod("POST");
-        post.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        post.setReadTimeout(READ_TIMEOUT_MS);
-        post.setDoOutput(true);
-        post.setRequestProperty("apikey", auth.optString("anonKey"));
-        post.setRequestProperty("Authorization", "Bearer " + auth.optString("accessToken"));
-        post.setRequestProperty("Content-Type", "application/json");
-        post.setRequestProperty("Prefer", "resolution=merge-duplicates,return=minimal");
-        try (OutputStream os = post.getOutputStream()) {
-            os.write(new JSONArray().put(payload).toString().getBytes(StandardCharsets.UTF_8));
+        JSONObject curAuth = auth;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            HttpURLConnection post = null;
+            try {
+                post = (HttpURLConnection) new URL(curAuth.optString("url") + "/rest/v1/user_data?on_conflict=user_id,data_key").openConnection();
+                post.setRequestMethod("POST");
+                post.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                post.setReadTimeout(READ_TIMEOUT_MS);
+                post.setDoOutput(true);
+                post.setRequestProperty("apikey", curAuth.optString("anonKey"));
+                post.setRequestProperty("Authorization", "Bearer " + curAuth.optString("accessToken"));
+                post.setRequestProperty("Content-Type", "application/json");
+                post.setRequestProperty("Prefer", "resolution=merge-duplicates,return=minimal");
+                JSONObject payload = new JSONObject();
+                payload.put("user_id", curAuth.optString("userId"));
+                payload.put("data_key", dataKey);
+                payload.put("data_value", dataValue);
+                payload.put("updated_at", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date()));
+                try (OutputStream os = post.getOutputStream()) {
+                    os.write(new JSONArray().put(payload).toString().getBytes(StandardCharsets.UTF_8));
+                }
+                int code = post.getResponseCode();
+                if (code == 401 && attempt == 0) {
+                    curAuth = refreshAuthIfNeeded(ctx, curAuth);
+                    if (curAuth == null) return false;
+                    continue;
+                }
+                return code >= 200 && code < 300;
+            } catch (Exception ignored) {
+                return false;
+            } finally {
+                if (post != null) try { post.disconnect(); } catch (Exception ignored) {}
+            }
         }
-        int code = post.getResponseCode();
-        return code >= 200 && code < 300;
+        return false;
     }
 
+    /** Strict JSON object parser: null means malformed/unexpected cloud data (abort, never overwrite). */
     private static JSONObject parseObj(Object dv) {
+        if (dv == null || dv == JSONObject.NULL) return new JSONObject();
         try {
             if (dv instanceof JSONObject) return (JSONObject) dv;
-            if (dv instanceof String && !((String) dv).isEmpty()) return new JSONObject((String) dv);
+            if (dv instanceof String) {
+                String s = ((String) dv).trim();
+                if (s.isEmpty()) return new JSONObject();
+                if (s.charAt(0) != '{') return null;
+                return new JSONObject(s);
+            }
         } catch (Exception ignored) {}
-        return new JSONObject();
+        return null;
     }
 
+    /** Strict JSON array parser: null means malformed/unexpected cloud data (abort, never overwrite). */
     private static JSONArray parseArr(Object dv) {
+        if (dv == null || dv == JSONObject.NULL) return new JSONArray();
         try {
             if (dv instanceof JSONArray) return (JSONArray) dv;
-            if (dv instanceof String && !((String) dv).isEmpty()) return new JSONArray((String) dv);
+            if (dv instanceof String) {
+                String s = ((String) dv).trim();
+                if (s.isEmpty()) return new JSONArray();
+                if (s.charAt(0) != '[') return null;
+                return new JSONArray(s);
+            }
         } catch (Exception ignored) {}
-        return new JSONArray();
+        return null;
     }
 
     private static boolean habitScheduledToday(JSONObject h, int dow) {
@@ -439,6 +531,16 @@ public final class M2028WidgetStore {
         return false;
     }
 
+    private static boolean hdHasAnyTrue(JSONObject hdAll) {
+        if (hdAll == null) return false;
+        Iterator<String> days = hdAll.keys();
+        while (days.hasNext()) {
+            Object day = hdAll.opt(days.next());
+            if (day instanceof JSONObject && hasAnyTrue((JSONObject) day)) return true;
+        }
+        return false;
+    }
+
     private static JSONArray defaultHabits() {
         JSONArray a = new JSONArray();
         try {
@@ -462,52 +564,99 @@ public final class M2028WidgetStore {
         Set<String> dcKeys = new HashSet<>();
         Set<String> habIds = new HashSet<>();
         Set<String> taskIds = new HashSet<>();
+        Map<String, Integer> processed = new HashMap<>();
         for (int i = 0; i < q.length(); i++) {
             JSONObject it = q.optJSONObject(i);
             if (it == null) continue;
             String act = it.optString("action");
-            if ("toggle-daily".equals(act)) dcKeys.add(it.optString("k"));
-            else if ("toggle-habit".equals(act)) habIds.add(it.optString("id"));
-            else if ("toggle-task".equals(act)) taskIds.add(it.optString("id"));
+            boolean known = false;
+            if ("toggle-daily".equals(act)) {
+                dcKeys.add(it.optString("k"));
+                known = true;
+            } else if ("toggle-habit".equals(act)) {
+                habIds.add(it.optString("id"));
+                known = true;
+            } else if ("toggle-task".equals(act)) {
+                taskIds.add(it.optString("id"));
+                known = true;
+            }
+            if (known) {
+                String sig = actionSignature(it);
+                Integer n = processed.get(sig);
+                processed.put(sig, n == null ? 1 : n + 1);
+            }
         }
         if (dcKeys.isEmpty() && habIds.isEmpty() && taskIds.isEmpty()) return true;
 
+        JSONObject auth = getAuthConfig(ctx);
+        if (auth == null || auth.optString("userId").isEmpty()) return false;
+        String ds = todayKey();
         try {
-            JSONObject auth = getAuthConfig(ctx);
-            JSONObject snap = getSnapshot(ctx);
-            String ds = todayKey();
-            boolean ok = true;
-
             if (!dcKeys.isEmpty()) {
-                JSONObject map = parseObj(fetchKeyValue(ctx, auth, "dailyCheck"));
+                auth = getAuthConfig(ctx);
+                FetchResult fr = fetchKeyValue(ctx, auth, "dailyCheck");
+                if (!fr.ok) return false;
+                JSONObject map = parseObj(fr.found ? fr.value : null);
+                if (map == null) return false;
+                JSONObject snap = getSnapshot(ctx);
                 JSONObject snapDc = snap.optJSONObject("dailyCheck");
-                JSONObject row = map.optJSONObject(ds);
-                if (row == null) row = new JSONObject();
-                for (String k : dcKeys) row.put(k, snapDc != null && snapDc.optBoolean(k, false));
+                if (snapDc == null) snapDc = new JSONObject();
+                JSONObject row;
+                if (map.has(ds)) {
+                    row = map.optJSONObject(ds);
+                    if (row == null) return false;
+                } else {
+                    row = new JSONObject();
+                }
+                for (String k : dcKeys) {
+                    if (!"ex".equals(k) && !"workout".equals(k) && !"food".equals(k)) continue;
+                    row.put(k, snapDc.optBoolean(k, false));
+                }
                 if (!row.optBoolean("ex") && !row.optBoolean("workout") && !row.optBoolean("food")) map.remove(ds);
                 else map.put(ds, row);
-                ok = ok && upsertKeyValue(getAuthConfig(ctx), "dailyCheck", map.toString());
+                auth = getAuthConfig(ctx);
+                if (!upsertKeyValue(ctx, auth, "dailyCheck", map)) return false;
             }
 
             if (!habIds.isEmpty()) {
-                JSONObject map = parseObj(fetchKeyValue(ctx, auth, "hd"));
-                JSONObject row = map.optJSONObject(ds);
-                if (row == null) row = new JSONObject();
+                auth = getAuthConfig(ctx);
+                FetchResult fr = fetchKeyValue(ctx, auth, "hd");
+                if (!fr.ok) return false;
+                JSONObject snap = getSnapshot(ctx);
+                int cachedStreak = snap.optInt("streak", 0);
+                // If this widget has a known streak, never write a partial/missing hd map that would wipe cloud history.
+                if (!fr.found && cachedStreak > 0) return false;
+                JSONObject map = parseObj(fr.found ? fr.value : null);
+                if (map == null) return false;
+                if (cachedStreak > 0 && !hdHasAnyTrue(map)) return false;
+                JSONObject row;
+                if (map.has(ds)) {
+                    row = map.optJSONObject(ds);
+                    if (row == null) return false;
+                } else {
+                    row = new JSONObject();
+                }
                 JSONArray habs = snap.optJSONArray("habits");
                 if (habs != null) {
                     for (int i = 0; i < habs.length(); i++) {
                         JSONObject h = habs.optJSONObject(i);
-                        if (h != null && habIds.contains(h.optString("id"))) {
-                            row.put(h.optString("id"), h.optBoolean("done", false));
-                        }
+                        if (h == null) continue;
+                        String hid = h.optString("id");
+                        if (habIds.contains(hid)) row.put(hid, h.optBoolean("done", false));
                     }
                 }
                 map.put(ds, row);
-                ok = ok && upsertKeyValue(getAuthConfig(ctx), "hd", map.toString());
+                auth = getAuthConfig(ctx);
+                if (!upsertKeyValue(ctx, auth, "hd", map)) return false;
             }
 
             if (!taskIds.isEmpty()) {
-                JSONArray list = parseArr(fetchKeyValue(ctx, auth, "tasks"));
+                auth = getAuthConfig(ctx);
+                FetchResult fr = fetchKeyValue(ctx, auth, "tasks");
+                if (!fr.ok) return false;
+                JSONArray list = parseArr(fr.found ? fr.value : null);
+                if (list == null) return false;
+                JSONObject snap = getSnapshot(ctx);
                 JSONArray snapTasks = snap.optJSONArray("tasks");
                 Map<String, Boolean> want = new HashMap<>();
                 if (snapTasks != null) {
@@ -524,19 +673,52 @@ public final class M2028WidgetStore {
                         t.put("done", Boolean.TRUE.equals(want.get(t.optString("id"))));
                     }
                 }
-                ok = ok && upsertKeyValue(getAuthConfig(ctx), "tasks", list.toString());
+                auth = getAuthConfig(ctx);
+                if (!upsertKeyValue(ctx, auth, "tasks", list)) return false;
             }
 
-            if (ok) {
-                // Keep pomo-toggle for the app to reconcile; clear the synced data toggles
-                Set<String> keep = new HashSet<>();
-                keep.add("pomo-toggle");
-                keepOnlyActions(ctx, keep);
-            }
-            return ok;
+            // Remove only the queued toggles we actually flushed; newer taps stay queued.
+            removeProcessedActions(ctx, processed);
+            return true;
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    private static JSONArray fetchWidgetRows(Context ctx, JSONObject auth) {
+        if (auth == null) return null;
+        String url = auth.optString("url");
+        String anon = auth.optString("anonKey");
+        String uid = auth.optString("userId");
+        if (url.isEmpty() || anon.isEmpty() || uid.isEmpty()) return null;
+        JSONObject curAuth = auth;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            HttpURLConnection conn = null;
+            try {
+                String inExpr = "\"habs\",\"hd\",\"tasks\",\"dailyCheck\",\"pomLive\"";
+                String qUrl = url + "/rest/v1/user_data?select=data_key,data_value&user_id=eq."
+                        + URLEncoder.encode(uid, "UTF-8") + "&data_key=in.(" + URLEncoder.encode(inExpr, "UTF-8") + ")";
+                conn = (HttpURLConnection) new URL(qUrl).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                conn.setReadTimeout(READ_TIMEOUT_MS);
+                conn.setRequestProperty("apikey", anon);
+                conn.setRequestProperty("Authorization", "Bearer " + curAuth.optString("accessToken"));
+                int code = conn.getResponseCode();
+                if (code == 401 && attempt == 0) {
+                    curAuth = refreshAuthIfNeeded(ctx, curAuth);
+                    if (curAuth == null) return null;
+                    continue;
+                }
+                if (code != 200) return null;
+                return new JSONArray(readBody(conn));
+            } catch (Exception ignored) {
+                return null;
+            } finally {
+                if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
+            }
+        }
+        return null;
     }
 
     /** Pull fresh data directly from Supabase REST after silently flushing any offline toggles. */
@@ -548,108 +730,202 @@ public final class M2028WidgetStore {
         }
         new Thread(() -> {
             try {
-                // Push offline toggles first; if still unreachable, keep local cache intact
-                if (!flushPendingActionsToSupabase(ctx)) return;
+                synchronized (SYNC_LOCK) {
+                    // Push offline toggles first; if still unreachable, keep local cache intact
+                    if (!flushPendingActionsToSupabase(ctx)) return;
 
-                JSONObject auth = getAuthConfig(ctx);
-                String url = auth.optString("url");
-                String anon = auth.optString("anonKey");
-                String uid = auth.optString("userId");
-                String inExpr = "\"habs\",\"hd\",\"tasks\",\"dailyCheck\",\"pomLive\"";
-                String qUrl = url + "/rest/v1/user_data?select=data_key,data_value&user_id=eq."
-                        + URLEncoder.encode(uid, "UTF-8") + "&data_key=in.(" + URLEncoder.encode(inExpr, "UTF-8") + ")";
+                    JSONObject auth = getAuthConfig(ctx);
+                    JSONArray rows = fetchWidgetRows(ctx, auth);
+                    if (rows == null) return;
 
-                HttpURLConnection conn = (HttpURLConnection) new URL(qUrl).openConnection();
-                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                conn.setReadTimeout(READ_TIMEOUT_MS);
-                conn.setRequestProperty("apikey", anon);
-                conn.setRequestProperty("Authorization", "Bearer " + auth.optString("accessToken"));
-                if (conn.getResponseCode() == 401) {
-                    auth = refreshAuthIfNeeded(ctx, auth);
-                    conn = (HttpURLConnection) new URL(qUrl).openConnection();
-                    conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                    conn.setReadTimeout(READ_TIMEOUT_MS);
-                    conn.setRequestProperty("apikey", anon);
-                    conn.setRequestProperty("Authorization", "Bearer " + auth.optString("accessToken"));
-                }
-                if (conn.getResponseCode() != 200) return;
+                    JSONObject oldSnap = getSnapshot(ctx);
+                    boolean oldHasData = oldSnap.optInt("streak", 0) > 0
+                            || oldSnap.optInt("habitsTotal", 0) > 0
+                            || (oldSnap.optJSONArray("habits") != null && oldSnap.optJSONArray("habits").length() > 0)
+                            || (oldSnap.optJSONArray("tasks") != null && oldSnap.optJSONArray("tasks").length() > 0);
+                    if (rows.length() == 0 && oldHasData) return;
 
-                JSONArray rows = new JSONArray(readBody(conn));
-                Map<String, Object> map = new HashMap<>();
-                for (int i = 0; i < rows.length(); i++) {
-                    JSONObject r = rows.getJSONObject(i);
-                    map.put(r.optString("data_key"), r.opt("data_value"));
-                }
+                    Map<String, Object> map = new HashMap<>();
+                    for (int i = 0; i < rows.length(); i++) {
+                        JSONObject r = rows.optJSONObject(i);
+                        if (r == null) continue;
+                        String key = r.optString("data_key");
+                        if (key.isEmpty()) continue;
+                        Object v = r.opt("data_value");
+                        if (v == JSONObject.NULL) v = null;
+                        map.put(key, v);
+                    }
 
-                String ds = todayKey();
-                int dow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK);
-                JSONArray habs = map.containsKey("habs") ? parseArr(map.get("habs")) : defaultHabits();
-                if (habs.length() == 0) habs = defaultHabits();
-                JSONObject hdAll = parseObj(map.get("hd"));
-                JSONObject hdToday = hdAll.optJSONObject(ds);
-                if (hdToday == null) hdToday = new JSONObject();
+                    JSONArray habs;
+                    if (map.containsKey("habs")) {
+                        habs = parseArr(map.get("habs"));
+                        if (habs == null) return; // malformed row: keep cached snapshot
+                    } else habs = defaultHabits();
+                    if (habs.length() == 0) habs = defaultHabits();
 
-                JSONArray todayHabs = new JSONArray();
-                int hDone = 0;
-                for (int i = 0; i < habs.length(); i++) {
-                    JSONObject h = habs.optJSONObject(i);
-                    if (h == null || !habitScheduledToday(h, dow)) continue;
-                    boolean done = hdToday.optBoolean(h.optString("id"), false);
-                    if (done) hDone++;
-                    todayHabs.put(new JSONObject()
-                            .put("id", h.optString("id"))
-                            .put("label", h.optString("label", "Habit"))
-                            .put("done", done));
-                }
+                    JSONObject hdAll;
+                    if (map.containsKey("hd")) {
+                        hdAll = parseObj(map.get("hd"));
+                        if (hdAll == null) return;
+                    } else hdAll = new JSONObject();
 
-                JSONObject dcAll = parseObj(map.get("dailyCheck"));
-                JSONObject dcRow = dcAll.optJSONObject(ds);
-                boolean ex = dcRow != null && dcRow.optBoolean("ex", false);
-                boolean gym = dcRow != null && dcRow.optBoolean("workout", false);
-                boolean food = dcRow != null && dcRow.optBoolean("food", false);
+                    JSONObject dcAll;
+                    if (map.containsKey("dailyCheck")) {
+                        dcAll = parseObj(map.get("dailyCheck"));
+                        if (dcAll == null) return;
+                    } else dcAll = new JSONObject();
 
-                JSONArray rawTasks = parseArr(map.get("tasks"));
-                JSONArray pendingTasks = new JSONArray();
-                int totalPending = 0;
-                for (int i = 0; i < rawTasks.length(); i++) {
-                    JSONObject t = rawTasks.optJSONObject(i);
-                    if (t == null || t.optBoolean("done", false)) continue;
-                    totalPending++;
-                    if (pendingTasks.length() < 8) {
-                        pendingTasks.put(new JSONObject()
-                                .put("id", t.optString("id"))
-                                .put("text", t.optString("text"))
-                                .put("done", false));
+                    JSONArray rawTasks;
+                    if (map.containsKey("tasks")) {
+                        rawTasks = parseArr(map.get("tasks"));
+                        if (rawTasks == null) return;
+                    } else rawTasks = new JSONArray();
+
+                    JSONObject pom = new JSONObject();
+                    if (map.containsKey("pomLive")) {
+                        JSONObject parsedPom = parseObj(map.get("pomLive"));
+                        if (parsedPom != null) pom = parsedPom;
+                    }
+
+                    String ds = todayKey();
+                    JSONObject hdToday = hdAll.optJSONObject(ds);
+                    if (hdToday == null) hdToday = new JSONObject();
+                    JSONObject dcRow = dcAll.optJSONObject(ds);
+
+                    synchronized (STATE_LOCK) {
+                        JSONObject cached = getSnapshot(ctx);
+                        JSONArray cachedHabits = cached.optJSONArray("habits");
+                        JSONArray cachedTasks = cached.optJSONArray("tasks");
+                        JSONObject cachedDc = cached.optJSONObject("dailyCheck");
+                        JSONArray pending = getPendingActions(ctx);
+                        Set<String> pendingHabits = new HashSet<>();
+                        Set<String> pendingDc = new HashSet<>();
+                        Set<String> pendingTaskIds = new HashSet<>();
+                        boolean pendingPomo = false;
+                        for (int i = 0; i < pending.length(); i++) {
+                            JSONObject it = pending.optJSONObject(i);
+                            if (it == null) continue;
+                            String act = it.optString("action");
+                            if ("toggle-habit".equals(act)) pendingHabits.add(it.optString("id"));
+                            else if ("toggle-daily".equals(act)) pendingDc.add(it.optString("k"));
+                            else if ("toggle-task".equals(act)) pendingTaskIds.add(it.optString("id"));
+                            else if ("pomo-toggle".equals(act)) pendingPomo = true;
+                        }
+                        boolean hdTodayApplied = false;
+                        if (!pendingHabits.isEmpty() && cachedHabits != null) {
+                            for (int i = 0; i < cachedHabits.length(); i++) {
+                                JSONObject h = cachedHabits.optJSONObject(i);
+                                if (h != null && pendingHabits.contains(h.optString("id"))) {
+                                    hdToday.put(h.optString("id"), h.optBoolean("done", false));
+                                    hdTodayApplied = true;
+                                }
+                            }
+                        }
+                        if (hdTodayApplied) hdAll.put(ds, hdToday);
+                        if (!pendingDc.isEmpty()) {
+                            if (dcRow == null) dcRow = new JSONObject();
+                            for (String k : pendingDc) {
+                                if (!"ex".equals(k) && !"workout".equals(k) && !"food".equals(k)) continue;
+                                dcRow.put(k, cachedDc != null && cachedDc.optBoolean(k, false));
+                            }
+                        }
+                        if (!pendingTaskIds.isEmpty() && cachedTasks != null) {
+                            for (int i = 0; i < rawTasks.length(); i++) {
+                                JSONObject t = rawTasks.optJSONObject(i);
+                                if (t == null) continue;
+                                String tid = t.optString("id");
+                                if (!pendingTaskIds.contains(tid)) continue;
+                                for (int j = 0; j < cachedTasks.length(); j++) {
+                                    JSONObject ct = cachedTasks.optJSONObject(j);
+                                    if (ct != null && tid.equals(ct.optString("id"))) {
+                                        t.put("done", ct.optBoolean("done", false));
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
+                        int dow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK);
+                        JSONArray todayHabs = new JSONArray();
+                        int hDone = 0;
+                        for (int i = 0; i < habs.length(); i++) {
+                            JSONObject h = habs.optJSONObject(i);
+                            if (h == null || !habitScheduledToday(h, dow)) continue;
+                            boolean done = hdToday.optBoolean(h.optString("id"), false);
+                            if (done) hDone++;
+                            todayHabs.put(new JSONObject()
+                                    .put("id", h.optString("id"))
+                                    .put("label", h.optString("label", "Habit"))
+                                    .put("done", done));
+                        }
+
+                        boolean ex = dcRow != null && dcRow.optBoolean("ex", false);
+                        boolean gym = dcRow != null && dcRow.optBoolean("workout", false);
+                        boolean food = dcRow != null && dcRow.optBoolean("food", false);
+
+                        JSONArray pendingTasks = new JSONArray();
+                        int totalPending = 0;
+                        for (int i = 0; i < rawTasks.length(); i++) {
+                            JSONObject t = rawTasks.optJSONObject(i);
+                            if (t == null || t.optBoolean("done", false)) continue;
+                            totalPending++;
+                            if (pendingTasks.length() < 8) {
+                                pendingTasks.put(new JSONObject()
+                                        .put("id", t.optString("id"))
+                                        .put("text", t.optString("text"))
+                                        .put("done", false));
+                            }
+                        }
+
+                        long now = System.currentTimeMillis();
+                        long endTs = pom.optLong("endTs", 0L);
+                        boolean pomRun = pom.optBoolean("run", false) && endTs > now;
+                        int rem = pomRun ? Math.max(1, (int) Math.round((endTs - now) / 1000.0)) : pom.optInt("rem", 1500);
+
+                        int streak = calcStreak(hdAll);
+                        int cachedStreak = cached.optInt("streak", 0);
+                        boolean keepCachedHabits = false;
+                        // Only fall back to the cached streak when the hd row is missing/empty.
+                        // A populated hd map with a genuine 0 streak must show 0 (no masking resets).
+                        if (streak == 0 && cachedStreak > 0 && hdAll.length() == 0) {
+                            streak = cachedStreak;
+                            keepCachedHabits = ds.equals(cached.optString("date", "")) && cachedHabits != null;
+                        }
+
+                        JSONObject snap;
+                        try {
+                            snap = new JSONObject(cached.toString());
+                        } catch (Exception ignored) {
+                            snap = cached;
+                        }
+                        snap.put("version", 1);
+                        snap.put("date", ds);
+                        snap.put("streak", streak);
+                        if (keepCachedHabits) {
+                            snap.put("habitsDone", cached.optInt("habitsDone", 0));
+                            snap.put("habitsTotal", cached.optInt("habitsTotal", 0));
+                            snap.put("habits", cachedHabits);
+                        } else {
+                            snap.put("habitsDone", hDone);
+                            snap.put("habitsTotal", todayHabs.length());
+                            snap.put("habits", todayHabs);
+                        }
+                        snap.put("dailyCheck", new JSONObject()
+                                .put("ex", ex).put("workout", gym).put("food", food)
+                                .put("done", (ex ? 1 : 0) + (gym ? 1 : 0) + (food ? 1 : 0))
+                                .put("total", 3));
+                        snap.put("tasksPending", totalPending);
+                        snap.put("tasks", pendingTasks);
+                        if (!pendingPomo) {
+                            snap.put("pomo", new JSONObject()
+                                    .put("run", pomRun)
+                                    .put("mode", pom.optString("mode", "focus"))
+                                    .put("remainingSec", rem)
+                                    .put("endTs", pomRun ? endTs : JSONObject.NULL));
+                        }
+                        saveSnapshot(ctx, snap);
                     }
                 }
-
-                JSONObject pom = parseObj(map.get("pomLive"));
-                long now = System.currentTimeMillis();
-                long endTs = pom.optLong("endTs", 0L);
-                boolean pomRun = pom.optBoolean("run", false) && endTs > now;
-                int rem = pomRun ? Math.max(1, (int) Math.round((endTs - now) / 1000.0)) : pom.optInt("rem", 1500);
-
-                JSONObject snap = getSnapshot(ctx);
-                snap.put("version", 1);
-                snap.put("date", ds);
-                snap.put("streak", calcStreak(hdAll));
-                snap.put("habitsDone", hDone);
-                snap.put("habitsTotal", todayHabs.length());
-                snap.put("habits", todayHabs);
-                snap.put("dailyCheck", new JSONObject()
-                        .put("ex", ex).put("workout", gym).put("food", food)
-                        .put("done", (ex ? 1 : 0) + (gym ? 1 : 0) + (food ? 1 : 0))
-                        .put("total", 3));
-                snap.put("tasksPending", totalPending);
-                snap.put("tasks", pendingTasks);
-                if (!hasPendingAction(ctx, "pomo-toggle")) {
-                    snap.put("pomo", new JSONObject()
-                            .put("run", pomRun)
-                            .put("mode", pom.optString("mode", "focus"))
-                            .put("remainingSec", rem)
-                            .put("endTs", pomRun ? endTs : JSONObject.NULL));
-                }
-                saveSnapshot(ctx, snap);
             } catch (Exception ignored) {
             } finally {
                 if (onDone != null) onDone.run();
@@ -657,63 +933,31 @@ public final class M2028WidgetStore {
         }).start();
     }
 
-    public static void syncDailyCheckToSupabaseAsync(Context ctx, String key, boolean val) {
+    /**
+     * Immediate write path for widget taps. Serialized with pull/flush under SYNC_LOCK and
+     * driven from the pending-action queue + latest snapshot so rapid taps cannot apply stale values.
+     */
+    private static void flushQueuedActionsAsync(Context ctx) {
         JSONObject auth0 = getAuthConfig(ctx);
         if (auth0 == null || auth0.optString("userId").isEmpty() || !isOnline(ctx)) return;
         new Thread(() -> {
-            try {
-                JSONObject auth = getAuthConfig(ctx);
-                JSONObject map = parseObj(fetchKeyValue(ctx, auth, "dailyCheck"));
-                String ds = todayKey();
-                JSONObject row = map.optJSONObject(ds);
-                if (row == null) row = new JSONObject();
-                row.put(key, val);
-                if (!row.optBoolean("ex") && !row.optBoolean("workout") && !row.optBoolean("food")) map.remove(ds);
-                else map.put(ds, row);
-                if (upsertKeyValue(getAuthConfig(ctx), "dailyCheck", map.toString())) {
-                    removeSyncedActions(ctx, "toggle-daily", "k", key);
-                }
-            } catch (Exception ignored) {}
+            synchronized (SYNC_LOCK) {
+                try {
+                    flushPendingActionsToSupabase(ctx);
+                } catch (Exception ignored) {}
+            }
         }).start();
+    }
+
+    public static void syncDailyCheckToSupabaseAsync(Context ctx, String key, boolean val) {
+        flushQueuedActionsAsync(ctx);
     }
 
     public static void syncHabitToSupabaseAsync(Context ctx, String habitId, boolean val) {
-        JSONObject auth0 = getAuthConfig(ctx);
-        if (auth0 == null || auth0.optString("userId").isEmpty() || !isOnline(ctx)) return;
-        new Thread(() -> {
-            try {
-                JSONObject auth = getAuthConfig(ctx);
-                JSONObject map = parseObj(fetchKeyValue(ctx, auth, "hd"));
-                String ds = todayKey();
-                JSONObject row = map.optJSONObject(ds);
-                if (row == null) row = new JSONObject();
-                row.put(habitId, val);
-                map.put(ds, row);
-                if (upsertKeyValue(getAuthConfig(ctx), "hd", map.toString())) {
-                    removeSyncedActions(ctx, "toggle-habit", "id", habitId);
-                }
-            } catch (Exception ignored) {}
-        }).start();
+        flushQueuedActionsAsync(ctx);
     }
 
     public static void syncTaskToSupabaseAsync(Context ctx, String taskId, boolean done) {
-        JSONObject auth0 = getAuthConfig(ctx);
-        if (auth0 == null || auth0.optString("userId").isEmpty() || !isOnline(ctx)) return;
-        new Thread(() -> {
-            try {
-                JSONObject auth = getAuthConfig(ctx);
-                JSONArray list = parseArr(fetchKeyValue(ctx, auth, "tasks"));
-                for (int i = 0; i < list.length(); i++) {
-                    JSONObject t = list.optJSONObject(i);
-                    if (t != null && taskId.equals(t.optString("id"))) {
-                        t.put("done", done);
-                        if (upsertKeyValue(getAuthConfig(ctx), "tasks", list.toString())) {
-                            removeSyncedActions(ctx, "toggle-task", "id", taskId);
-                        }
-                        break;
-                    }
-                }
-            } catch (Exception ignored) {}
-        }).start();
+        flushQueuedActionsAsync(ctx);
     }
 }

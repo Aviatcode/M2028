@@ -98,7 +98,8 @@ jobs:
           APKSIGNER=$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)
           CERTS=$("$APKSIGNER" verify --print-certs "$APK")
           echo "$CERTS"
-          echo "$CERTS" | grep -q "Signer #1 certificate DN: CN=M2028"
+          echo "$CERTS" | grep -q "certificate DN: CN=M2028, OU=M2028 Mobile, O=Aviatcode, C=IN"
+          echo "$CERTS" | grep -q "certificate SHA-256 digest: 61989757b0f1d7b31e51f74325f4771f3a8c63e54282f829b548d76fcf8e5a68"
           if echo "$CERTS" | grep -qi "CN=Android Debug"; then echo "::error::APK was signed with a debug key"; exit 1; fi
           echo "R8 mapping + Baseline Profile + persistent release signing verified."
 

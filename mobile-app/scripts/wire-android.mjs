@@ -85,6 +85,56 @@ const NOTIF_PERMISSIONS = [
     manifest = manifest.slice(0, closeIdx) + block + manifest.slice(closeIdx);
   }
 }
+// 3c. Android Auto Backup / device transfer: WebView localStorage lives in
+// app_webview under the app's data root, so include it explicitly along with
+// shared prefs/databases/files. This gives Android a chance to restore streak
+// data even after a reinstall, in addition to cloud sync + file backups.
+if (!/android:fullBackupContent=/.test(manifest)) {
+  manifest = manifest.replace(
+    /(<application\b[^>]*)(>)/,
+    (m, open, close) => open + '\n        android:fullBackupContent="@xml/m2028_backup_rules"' + close
+  );
+}
+if (!/android:dataExtractionRules=/.test(manifest)) {
+  manifest = manifest.replace(
+    /(<application\b[^>]*)(>)/,
+    (m, open, close) => open + '\n        android:dataExtractionRules="@xml/m2028_data_extraction_rules"' + close
+  );
+}
+const XML_RES = path.join(RES_DST, 'xml');
+fs.mkdirSync(XML_RES, { recursive: true });
+fs.writeFileSync(
+  path.join(XML_RES, 'm2028_backup_rules.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="root" path="app_webview" />
+    <include domain="sharedpref" path="." />
+    <include domain="database" path="." />
+    <include domain="file" path="." />
+</full-backup-content>
+`,
+  'utf8'
+);
+fs.writeFileSync(
+  path.join(XML_RES, 'm2028_data_extraction_rules.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="root" path="app_webview" />
+        <include domain="sharedpref" path="." />
+        <include domain="database" path="." />
+        <include domain="file" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="root" path="app_webview" />
+        <include domain="sharedpref" path="." />
+        <include domain="database" path="." />
+        <include domain="file" path="." />
+    </device-transfer>
+</data-extraction-rules>
+`,
+  'utf8'
+);
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
 // 4. Patch MainActivity.java to register M2028WidgetBridgePlugin & unlock 90/120/144Hz display mode (idempotent)
@@ -244,18 +294,58 @@ if (!fs.existsSync(APP_GRADLE)) {
   throw new Error(`Missing app/build.gradle at ${APP_GRADLE}`);
 }
 let appGradle = fs.readFileSync(APP_GRADLE, 'utf8');
+
+// Persistent release signing. Without this, CI falls back to a fresh debug
+// keystore on every runner, which changes the APK signature and forces Android
+// to uninstall the old app (wiping WebView localStorage and the streak).
+const signingPath = process.env.M2028_KEYSTORE_PATH;
+const useReleaseSigning = !!(
+  signingPath &&
+  process.env.M2028_KEYSTORE_PASSWORD &&
+  process.env.M2028_KEY_ALIAS &&
+  process.env.M2028_KEY_PASSWORD
+);
+if (signingPath && !useReleaseSigning) {
+  throw new Error('M2028_KEYSTORE_PATH is set but one of M2028_KEYSTORE_PASSWORD / M2028_KEY_ALIAS / M2028_KEY_PASSWORD is missing.');
+}
+if (useReleaseSigning) {
+  const signingBlock = [
+    '    signingConfigs {',
+    '        release {',
+    '            storeFile file(System.getenv("M2028_KEYSTORE_PATH"))',
+    '            storePassword System.getenv("M2028_KEYSTORE_PASSWORD")',
+    '            keyAlias System.getenv("M2028_KEY_ALIAS")',
+    '            keyPassword System.getenv("M2028_KEY_PASSWORD")',
+    '            storeType "PKCS12"',
+    '        }',
+    '    }',
+    ''
+  ].join('\n');
+  if (/^    signingConfigs \{/m.test(appGradle)) {
+    appGradle = appGradle.replace(/^    signingConfigs \{[\s\S]*?^    \}\r?\n/m, signingBlock);
+  } else if (/^    buildTypes \{/m.test(appGradle)) {
+    appGradle = appGradle.replace(/^    buildTypes \{/m, signingBlock + '    buildTypes {');
+  } else {
+    throw new Error('Could not find buildTypes block in app/build.gradle');
+  }
+}
 const releaseBlock = [
   '        release {',
   '            minifyEnabled true',
   '            shrinkResources true',
-  '            signingConfig signingConfigs.debug',
+  `            signingConfig signingConfigs.${useReleaseSigning ? 'release' : 'debug'}`,
   '            proguardFiles getDefaultProguardFile(\'proguard-android-optimize.txt\'), \'proguard-rules.pro\'',
   '        }'
 ].join('\n');
-if (/        release \{[\s\S]*?\n        \}/.test(appGradle)) {
-  appGradle = appGradle.replace(/        release \{[\s\S]*?\n        \}/, releaseBlock);
+if (/    buildTypes \{[\s\S]*?\n    \}/.test(appGradle)) {
+  appGradle = appGradle.replace(/(    buildTypes \{[\s\S]*?\n    \})/, function (block) {
+    if (!/        release \{[\s\S]*?\n        \}/.test(block)) {
+      throw new Error('Could not find release buildType block in app/build.gradle');
+    }
+    return block.replace(/        release \{[\s\S]*?\n        \}/, releaseBlock);
+  });
 } else {
-  throw new Error('Could not find release buildType block in app/build.gradle');
+  throw new Error('Could not find buildTypes block in app/build.gradle');
 }
 if (!appGradle.includes('androidx.profileinstaller:profileinstaller')) {
   if (!/(dependencies\s*\{\r?\n)/.test(appGradle)) {

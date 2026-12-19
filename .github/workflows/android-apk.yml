@@ -46,6 +46,20 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
+      - name: Prepare persistent release signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.M2028_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.M2028_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.M2028_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.M2028_KEY_PASSWORD }}
+        run: |
+          for v in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "::error::Missing release signing secret: $v"; exit 1; fi
+          done
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/m2028-release.p12"
+          test -s "$RUNNER_TEMP/m2028-release.p12"
+          echo "Release keystore ready."
+
       - name: Install Capacitor dependencies
         run: npm install --no-audit --no-fund
 
@@ -53,23 +67,40 @@ jobs:
         run: npm run prepare:www
 
       - name: Generate Android project and wire widget
+        env:
+          M2028_KEYSTORE_PATH: ${{ runner.temp }}/m2028-release.p12
+          M2028_KEYSTORE_PASSWORD: ${{ secrets.M2028_KEYSTORE_PASSWORD }}
+          M2028_KEY_ALIAS: ${{ secrets.M2028_KEY_ALIAS }}
+          M2028_KEY_PASSWORD: ${{ secrets.M2028_KEY_PASSWORD }}
         run: |
           npx cap add android
           npx cap sync android
           npm run wire:android
 
-      - name: Build Release APK (R8 full mode + Baseline Profile)
+      - name: Build Release APK (R8 full mode + Baseline Profile + persistent signing)
         working-directory: mobile-app/android
+        env:
+          M2028_KEYSTORE_PATH: ${{ runner.temp }}/m2028-release.p12
+          M2028_KEYSTORE_PASSWORD: ${{ secrets.M2028_KEYSTORE_PASSWORD }}
+          M2028_KEY_ALIAS: ${{ secrets.M2028_KEY_ALIAS }}
+          M2028_KEY_PASSWORD: ${{ secrets.M2028_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
-      - name: Verify R8 and Baseline Profile outputs
+      - name: Verify R8, Baseline Profile and persistent signing
+        working-directory: mobile-app
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
           unzip -l "$APK" | grep 'assets/dexopt/baseline.prof' > /dev/null
           test -f android/app/build/outputs/mapping/release/mapping.txt
-          echo "R8 mapping + Baseline Profile packaged."
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          APKSIGNER=$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)
+          CERTS=$("$APKSIGNER" verify --print-certs "$APK")
+          echo "$CERTS"
+          echo "$CERTS" | grep -q "Signer #1 certificate DN: CN=M2028"
+          if echo "$CERTS" | grep -qi "CN=Android Debug"; then echo "::error::APK was signed with a debug key"; exit 1; fi
+          echo "R8 mapping + Baseline Profile + persistent release signing verified."
 
       - name: Stage APK artifact
         run: cp android/app/build/outputs/apk/release/app-release.apk ../M2028-release.apk

@@ -1,0 +1,1 @@
+(function(){var m=window.mergeCloudValue;if(typeof m!=='function')return;window.mergeCloudValue=function(k,v,ts){var r=m.apply(this,arguments);if(k==='navPos'){try{applyNavPos()}catch(e){}}return r}})();

@@ -232,7 +232,7 @@
       setTimeout(() => { navIntent = false; }, 0);
     }, true);
 
-    syncTabState(activeTab, direction);
+    activeTab = currentTab(); // initial indicator is measured on idle/reveal, off the load critical path
     wrapped.__m2028Solid = true;
     window.showV = wrapped;
     window.M2028SolidTabs = {

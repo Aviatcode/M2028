@@ -1,0 +1,3 @@
+(function(){var r=0;function fit(){var b=document.body;if(!b||!b.classList.contains("onwall"))return;var H=innerHeight,t=0,u=0;document.querySelectorAll(".tb,.tnb,.bnb").forEach(function(e){var q=e.getBoundingClientRect(),c=getComputedStyle(e);if(c.display==="none"||c.visibility==="hidden"||q.height<4)return;if(q.top<H/2)t=Math.max(t,q.bottom);else u=Math.max(u,H-q.top)});var d=document.documentElement.style;d.setProperty("--wt",Math.round(t)+"px");d.setProperty("--wb",Math.round(u)+"px")}
+function sch(){cancelAnimationFrame(r);r=requestAnimationFrame(fit)}
+document.addEventListener("DOMContentLoaded",function(){new MutationObserver(sch).observe(document.body,{attributes:true,attributeFilter:["class"]});addEventListener("resize",sch);sch()})})();

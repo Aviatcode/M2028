@@ -236,4 +236,95 @@ if (fs.existsSync(icon192) && fs.existsSync(icon512)) {
   }
 }
 
-console.log('Wired M2028 native Android AppWidget, WidgetBridgePlugin, AndroidManifest.xml, and MainActivity.java.');
+// 6. R8 full mode + Baseline Profile (Jetpack ProfileInstaller / App Startup):
+//    R8 shrinks/optimizes Java bytecode and resources in the release APK; the
+//    baseline profile AOT-compiles the startup + widget code paths on device.
+const APP_GRADLE = path.join(ANDROID_MAIN, '..', '..', 'build.gradle');
+if (!fs.existsSync(APP_GRADLE)) {
+  throw new Error(`Missing app/build.gradle at ${APP_GRADLE}`);
+}
+let appGradle = fs.readFileSync(APP_GRADLE, 'utf8');
+const releaseBlock = [
+  '        release {',
+  '            minifyEnabled true',
+  '            shrinkResources true',
+  '            signingConfig signingConfigs.debug',
+  '            proguardFiles getDefaultProguardFile(\'proguard-android-optimize.txt\'), \'proguard-rules.pro\'',
+  '        }'
+].join('\n');
+if (/        release \{[\s\S]*?\n        \}/.test(appGradle)) {
+  appGradle = appGradle.replace(/        release \{[\s\S]*?\n        \}/, releaseBlock);
+} else {
+  throw new Error('Could not find release buildType block in app/build.gradle');
+}
+if (!appGradle.includes('androidx.profileinstaller:profileinstaller')) {
+  if (!/(dependencies\s*\{\r?\n)/.test(appGradle)) {
+    throw new Error('Could not find dependencies block in app/build.gradle');
+  }
+  appGradle = appGradle.replace(
+    /(dependencies\s*\{\r?\n)/,
+    '$1    implementation "androidx.profileinstaller:profileinstaller:1.4.1"\n'
+  );
+}
+fs.writeFileSync(APP_GRADLE, appGradle, 'utf8');
+
+const GRADLE_PROPS = path.join(APP_DIR, 'android', 'gradle.properties');
+let gradleProps = fs.readFileSync(GRADLE_PROPS, 'utf8');
+if (!gradleProps.includes('android.enableR8.fullMode')) {
+  gradleProps = gradleProps.replace(/\s*$/, '\n') + 'android.enableR8.fullMode=true\n';
+}
+fs.writeFileSync(GRADLE_PROPS, gradleProps, 'utf8');
+
+const PROGUARD_RULES = path.join(ANDROID_MAIN, '..', '..', 'proguard-rules.pro');
+fs.writeFileSync(
+  PROGUARD_RULES,
+  `# M2028 R8 rules (R8 full mode is enabled in gradle.properties).
+# Keep the app's own classes: MainActivity, the native widget provider/store and
+# the Capacitor WidgetBridge plugin are instantiated via the manifest/reflection.
+-keep class com.aviatcode.m2028.** { *; }
+
+# Capacitor and Android WebView call @JavascriptInterface methods from JS.
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+`,
+  'utf8'
+);
+
+// Hand-authored Baseline + Startup Profile for cold start and widget updates.
+// AGP 8 picks up src/main/baselineProfiles/*.txt, R8 rewrites the rules to match
+// the obfuscated release code, and ProfileInstaller (which runs through Jetpack
+// App Startup) installs the profile on device.
+const BP_DIR = path.join(ANDROID_MAIN, 'baselineProfiles');
+fs.mkdirSync(BP_DIR, { recursive: true });
+fs.writeFileSync(
+  path.join(BP_DIR, 'baseline-prof.txt'),
+  `# M2028 cold start + home-screen widget hot path
+Lcom/aviatcode/m2028/MainActivity;
+Lcom/aviatcode/m2028/M2028WidgetProvider;
+Lcom/aviatcode/m2028/M2028WidgetStore;
+Lcom/aviatcode/m2028/M2028WidgetBridgePlugin;
+HSPLcom/aviatcode/m2028/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/aviatcode/m2028/MainActivity;->onResume()V
+HSPLcom/aviatcode/m2028/MainActivity;->requestHighRefreshRate()V
+HSPLcom/aviatcode/m2028/M2028WidgetProvider;->onUpdate(Landroid/content/Context;Landroid/appwidget/AppWidgetManager;[I)V
+HSPLcom/aviatcode/m2028/M2028WidgetProvider;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V
+HSPLcom/aviatcode/m2028/M2028WidgetProvider;->updateOne(Landroid/content/Context;Landroid/appwidget/AppWidgetManager;ILorg/json/JSONObject;Landroid/os/Bundle;)V
+HSPLcom/aviatcode/m2028/M2028WidgetProvider;->refreshAll(Landroid/content/Context;Lorg/json/JSONObject;)V
+HSPLcom/aviatcode/m2028/M2028WidgetStore;->getSnapshot(Landroid/content/Context;)Lorg/json/JSONObject;
+HSPLcom/aviatcode/m2028/M2028WidgetStore;->saveSnapshot(Landroid/content/Context;Lorg/json/JSONObject;)V
+HSPLcom/aviatcode/m2028/M2028WidgetBridgePlugin;->updateSnapshot(Lcom/getcapacitor/PluginCall;)V
+HSPLcom/aviatcode/m2028/M2028WidgetBridgePlugin;->drainPendingActions(Lcom/getcapacitor/PluginCall;)V
+HSPLcom/aviatcode/m2028/M2028WidgetBridgePlugin;->load()V
+Lcom/getcapacitor/BridgeActivity;
+Lcom/getcapacitor/Bridge;
+Lcom/getcapacitor/MessageHandler;
+Lcom/getcapacitor/WebViewLocalServer;
+HSPLcom/getcapacitor/BridgeActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/getcapacitor/BridgeActivity;->onResume()V
+HSPLcom/getcapacitor/BridgeActivity;->load()V
+`,
+  'utf8'
+);
+
+console.log('Wired M2028 native Android AppWidget, WidgetBridgePlugin, AndroidManifest.xml, MainActivity.java, R8 full mode and Baseline Profile.');

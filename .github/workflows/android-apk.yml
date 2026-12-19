@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'index.html'
+      - 'm2028-defer/**'
       - 'push.js'
       - 'solid-tabs.js'
       - 'widget-bridge.js'
@@ -57,25 +58,32 @@ jobs:
           npx cap sync android
           npm run wire:android
 
-      - name: Build Debug APK
+      - name: Build Release APK (R8 full mode + Baseline Profile)
         working-directory: mobile-app/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Verify R8 and Baseline Profile outputs
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          unzip -l "$APK" | grep 'assets/dexopt/baseline.prof' > /dev/null
+          test -f android/app/build/outputs/mapping/release/mapping.txt
+          echo "R8 mapping + Baseline Profile packaged."
 
       - name: Stage APK artifact
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk ../M2028-debug.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk ../M2028-release.apk
 
-      - name: Upload M2028-debug.apk
+      - name: Upload M2028-release.apk
         uses: actions/upload-artifact@v4
         with:
-          name: M2028-debug-apk
-          path: M2028-debug.apk
+          name: M2028-release-apk
+          path: M2028-release.apk
           retention-days: 30
 
       - name: Write install summary
         run: |
-          echo "### M2028 Android APK built!" >> "$GITHUB_STEP_SUMMARY"
-          echo "1. Download the **M2028-debug-apk** artifact above and unzip it on your Android phone." >> "$GITHUB_STEP_SUMMARY"
-          echo "2. Tap **M2028-debug.apk** to install (allow *Install unknown apps* if prompted)." >> "$GITHUB_STEP_SUMMARY"
+          echo "### M2028 Android APK built (R8 full mode + Baseline Profile)!" >> "$GITHUB_STEP_SUMMARY"
+          echo "1. Download the **M2028-release-apk** artifact above and unzip it on your Android phone." >> "$GITHUB_STEP_SUMMARY"
+          echo "2. Tap **M2028-release.apk** to install (allow *Install unknown apps* if prompted)." >> "$GITHUB_STEP_SUMMARY"
           echo "3. Open **M2028** once (so your widget gets live data), then long-press your Home Screen → **Widgets** → **M2028** → drag **M2028 Tracker** onto your Home Screen." >> "$GITHUB_STEP_SUMMARY"

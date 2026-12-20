@@ -32,6 +32,7 @@ public class M2028WidgetProvider extends AppWidgetProvider {
     public static final String ACTION_TOGGLE_POMO  = "com.aviatcode.m2028.WIDGET_TOGGLE_POMO";
     public static final String ACTION_REFRESH      = "com.aviatcode.m2028.WIDGET_REFRESH";
     public static final String EXTRA_LAUNCH_ACTION = "m2028_action";
+    public static final String EXTRA_LAUNCH_ID = "m2028_action_id";
 
     private static final String APP_BASE_URL = "https://aviatcode.github.io/M2028/index.html";
 
@@ -214,6 +215,12 @@ public class M2028WidgetProvider extends AppWidgetProvider {
         AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
         int[] ids = mgr.getAppWidgetIds(new ComponentName(ctx, M2028WidgetProvider.class));
         for (int id : ids) updateOne(ctx, mgr, id, snap, mgr.getAppWidgetOptions(id));
+        // The 5 dedicated native widgets share the same snapshot store & refresh lifecycle.
+        M2028PomodoroWidgetProvider.refreshAll(ctx, snap);
+        M2028TasksWidgetProvider.refreshAll(ctx, snap);
+        M2028HabitsWidgetProvider.refreshAll(ctx, snap);
+        M2028DailyCheckWidgetProvider.refreshAll(ctx, snap);
+        M2028NotesWidgetProvider.refreshAll(ctx, snap);
     }
 
     private static PendingIntent broadcastIntent(Context ctx, String action, int reqCode, String extraKey, String extraVal) {

@@ -57,14 +57,26 @@ Create an iOS Shortcut calling **Run Script → M2028** with **Texts** input:
 ## 4. True Native Interactive Widgets (Capacitor Shell)
 
 ### Android (`widgets/android/`)
-1. Copy `M2028WidgetStore.java`, `M2028WidgetProvider.java`, and `M2028WidgetBridgePlugin.java` into your Capacitor `android/app/src/main/java/<your-package>/` folder (update `package com.example.m2028;`).
-2. Copy `res/layout/m2028_widget.xml`, `res/xml/m2028_widget_info.xml`, and `res/drawable/*.xml` into `android/app/src/main/res/`.
-3. Merge `AndroidManifest-widget-snippet.xml` into `android/app/src/main/AndroidManifest.xml`.
+**Five native, theme-aware, interactive home-screen widgets** (2×2 unless noted) that follow the active M2028 app theme (**White / Girl / Black / Journal**) using generated bitmap art:
+
+| Widget | Provider class | Layout | What you can do in place |
+|---|---|---|---|
+| **M2028 Pomodoro Clock** | `M2028PomodoroWidgetProvider` | `m2028_widget_pomodoro.xml` | Live countdown ring + Start/Pause/Resume, End session; tap clock to open Focus |
+| **M2028 Daily Tasks** | `M2028TasksWidgetProvider` | `m2028_widget_tasks.xml` | Toggle the top task done, delete it, open the date/app, quick add via the app |
+| **M2028 Daily Habits** | `M2028HabitsWidgetProvider` | `m2028_widget_habits.xml` | Tap habits to check off today, streak badges, progress bar, “Show all” opens the app |
+| **M2028 Daily Check** | `M2028DailyCheckWidgetProvider` | `m2028_widget_dailycheck.xml` | Tap Exercise / Workout / Food clean to toggle, progress bar |
+| **M2028 Notes** (4×2, resizes to 2×2) | `M2028NotesWidgetProvider` | `m2028_widget_notes.xml` | Latest note preview, “+ Add note” and tap note to open it in the app |
+
+The legacy combined **M2028 Tracker** widget (`M2028WidgetProvider`) is still shipped alongside them.
+
+1. Copy **all** Java files in `widgets/android/` (store, base provider, renderer, art, legacy provider, the 5 widget providers, and `M2028WidgetBridgePlugin.java`) into your Capacitor `android/app/src/main/java/<your-package>/` folder (update `package com.example.m2028;`). `mobile-app/scripts/wire-android.mjs` does this automatically for the M2028 Capacitor shell.
+2. Copy `widgets/android/res/layout/*.xml`, `res/xml/*.xml`, `res/values/m2028_widget_strings.xml`, and `res/drawable/*.xml` into `android/app/src/main/res/`.
+3. Merge `AndroidManifest-widget-snippet.xml` into `android/app/src/main/AndroidManifest.xml` (all 6 `<receiver>` entries: legacy + 5 new widgets).
 4. Register the plugin in `MainActivity.java`:
    ```java
    registerPlugin(M2028WidgetBridgePlugin.class);
    ```
-5. `widget-bridge.js` automatically detects `Capacitor.Plugins.WidgetBridge`, pushes live snapshots, syncs auth config, and drains queued offline taps whenever the app opens or resumes.
+5. `widget-bridge.js` automatically detects `Capacitor.Plugins.WidgetBridge`, pushes live snapshots (theme, habits, tasks, notes, Pomodoro, Daily Check), syncs auth config, and drains queued offline taps whenever the app opens or resumes. Widget app launches carry `m2028_action` (and `m2028_action_id` when relevant) so the app opens the right tab/sheet; `pomo-toggle`, `pomo-end`, `toggle-*`, `delete-task`, `add-task`, `habits-toggle`, `open-*` are handled directly in place or queued offline and replayed once.
 
 ### iOS (`widgets/ios-widgetkit/`)
 1. In Xcode (macOS required), add a **Widget Extension** target (iOS 17+ for interactive `Button(intent:)` toggles).

@@ -18,6 +18,7 @@
   var _widgetTab = "auto";
   var _toastTimer = null;
   var _cachedScriptable = "";
+  var _wgShowAllHabits = false;
 
   function detectDevice() {
     var ua = navigator.userAgent || "";
@@ -128,6 +129,16 @@
     } catch (e) { return fallback; }
   }
 
+  function wgObj(v) {
+    if (typeof v === "string") {
+      var s = v.trim();
+      if (s && (s.charAt(0) === "{" || s.charAt(0) === "[")) {
+        try { v = JSON.parse(s); } catch (e) { return null; }
+      }
+    }
+    return (v && typeof v === "object" && !Array.isArray(v)) ? v : null;
+  }
+
   function getAccentHex() {
     return resolveColorHex("--ai-solid") || resolveColorHex("--ai") || "#4fd8a0";
   }
@@ -185,33 +196,124 @@
     return 0.2126 * vals[0] + 0.7152 * vals[1] + 0.0722 * vals[2];
   }
 
+  var THEME_STYLES = {
+    light: {
+      label: "White Mode", isLight: true,
+      bg: "#f2fbf8", surface: "#ffffff", rowBg: "#e8f5f0", rowDoneBg: "#cfefe4",
+      stroke: "#c4e4da", ink: "#122c25", muted: "#5b7b72", accent: "#0e9c84",
+      onAccent: "#ffffff", accentSoft: "#d6f2e8", inputBg: "#ffffff", inputStroke: "#b8dcd1",
+      previewBg: "#e3f3ff", previewInk: "#1d3a52", previewStroke: "#b5d8f0",
+      decor: "#0e9c84", decor2: "#7fd3c1", decor3: "#b8e6db"
+    },
+    pink: {
+      label: "Girl Mode", isLight: true,
+      bg: "#ffd6e6", surface: "#ffeaf2", rowBg: "#ffcde1", rowDoneBg: "#ffc0da",
+      stroke: "#ff9bc3", ink: "#4a1d37", muted: "#945274", accent: "#e8478f",
+      onAccent: "#ffffff", accentSoft: "#ffc4dd", inputBg: "#fff5fa", inputStroke: "#ffb0ce",
+      previewBg: "#fff2c6", previewInk: "#593927", previewStroke: "#f0d08a",
+      decor: "#ffffff", decor2: "#ff7fb2", decor3: "#ffe27a"
+    },
+    dark: {
+      label: "Black Mode", isLight: false,
+      bg: "#070a0e", surface: "#0b1218", rowBg: "#0e1a22", rowDoneBg: "#0c2930",
+      stroke: "#1c7e93", ink: "#eaf6fa", muted: "#7e9da9", accent: "#22d3e6",
+      onAccent: "#031a1f", accentSoft: "#0d3039", inputBg: "#091117", inputStroke: "#1d5362",
+      previewBg: "#10212b", previewInk: "#d8ecf2", previewStroke: "#2b7e94",
+      decor: "#22d3e6", decor2: "#175968", decor3: "#0e3a45"
+    },
+    journal: {
+      label: "Journal Mode", isLight: true,
+      bg: "#f6ecd6", surface: "#fcf4e2", rowBg: "#efe1c4", rowDoneBg: "#e8d4ad",
+      stroke: "#c8a56b", ink: "#3e2b1c", muted: "#896e54", accent: "#a45e2e",
+      onAccent: "#fff8e9", accentSoft: "#ebd6b0", inputBg: "#fff9ec", inputStroke: "#c9a97a",
+      previewBg: "#fbf0ce", previewInk: "#4b3724", previewStroke: "#d6ba86",
+      decor: "#b58a55", decor2: "#d7c096", decor3: "#c99a4e"
+    }
+  };
+
+  function detectThemeMode() {
+    var cls = "";
+    try { cls = String((document.body && document.body.className) || ""); } catch (e) { }
+    if (/\bjournal\b/.test(cls)) return "journal";
+    if (/\bpink\b/.test(cls)) return "pink";
+    if (/\blight\b/.test(cls)) return "light";
+    var raw = "";
+    try { if (typeof S === "object" && S && typeof S.go === "function") raw = String(S.go("theme", "") || ""); } catch (e) { }
+    if (!raw) try { raw = String(document.documentElement.getAttribute("data-theme") || ""); } catch (e) { }
+    raw = raw.toLowerCase();
+    if (raw.indexOf("journal") >= 0) return "journal";
+    if (raw.indexOf("pink") >= 0 || raw.indexOf("girl") >= 0) return "pink";
+    if (raw.indexOf("light") >= 0 || raw.indexOf("white") >= 0) return "light";
+    return "dark";
+  }
+
   function getThemePalette() {
-    var name = "dark";
+    var mode = detectThemeMode();
     var glass = "translucent";
-    try {
-      name = document.documentElement.getAttribute("data-theme") || document.body.className || "dark";
-      glass = document.documentElement.getAttribute("data-glass") || "translucent";
-    } catch (e) { }
-    var bg = resolveColorHex("--bg") || "#0c0c0f";
-    var surface = resolveColorHex("--s1") || bg;
-    var rowBg = resolveColorHex("--s2") || surface;
-    var ink = resolveColorHex("--tx") || "#f5f7fa";
-    var muted = resolveColorHex("--m2") || resolveColorHex("--mt") || "#96a0b4";
-    var accent = resolveColorHex("--ai-solid") || resolveColorHex("--ai") || "#4fd8a0";
-    var isLight = hexLuminance(surface) >= 0.42;
-    var onAccent = hexLuminance(accent) >= 0.42 ? "#0b1110" : "#ffffff";
+    try { glass = document.documentElement.getAttribute("data-glass") || "translucent"; } catch (e) { }
+    var t = THEME_STYLES[mode] || THEME_STYLES.dark;
     return {
-      name: String(name).split(" ")[0] || "dark",
+      name: mode,
+      mode: mode,
+      label: t.label,
       glass: glass,
-      bg: bg,
-      surface: surface,
-      rowBg: rowBg,
-      ink: ink,
-      muted: muted,
-      accent: accent,
-      onAccent: onAccent,
-      isLight: isLight
+      bg: t.bg,
+      surface: t.surface,
+      rowBg: t.rowBg,
+      rowDoneBg: t.rowDoneBg,
+      stroke: t.stroke,
+      ink: t.ink,
+      muted: t.muted,
+      accent: t.accent,
+      onAccent: t.onAccent,
+      accentSoft: t.accentSoft,
+      inputBg: t.inputBg,
+      inputStroke: t.inputStroke,
+      previewBg: t.previewBg,
+      previewInk: t.previewInk,
+      previewStroke: t.previewStroke,
+      decor: t.decor,
+      decor2: t.decor2,
+      decor3: t.decor3,
+      isLight: t.isLight
     };
+  }
+
+  function getNotesPreview() {
+    var live = [];
+    try {
+      var ns = window.M2028Notes && window.M2028Notes.state;
+      if (ns && Array.isArray(ns.notes)) {
+        live = ns.notes.filter(function (n) { return n && !n.trashed && !n.archived; });
+        live.sort(function (a, b) {
+          var pa = a && a.pinned ? 1 : 0, pb = b && b.pinned ? 1 : 0;
+          if (pa !== pb) return pb - pa;
+          return (Number(b && b.updated) || 0) - (Number(a && a.updated) || 0);
+        });
+      }
+    } catch (e) { }
+    var items = [];
+    for (var i = 0; i < live.length && items.length < 4; i++) {
+      var n = live[i] || {};
+      var title = String(n.title || "").trim();
+      var body = String(n.body || "").trim();
+      if (!title && !body && Array.isArray(n.items)) {
+        body = n.items.map(function (it) { return it && it.text ? String(it.text).trim() : ""; }).filter(Boolean).join(" · ");
+      }
+      if (!body && n.url) body = String(n.url);
+      var preview = (title && body) ? (title + " — " + body) : (title || body);
+      preview = preview.replace(/\s+/g, " ").trim().slice(0, 220);
+      if (!preview) preview = "Untitled note";
+      items.push({
+        id: String(n.id || ""),
+        title: title.slice(0, 100),
+        body: body.slice(0, 180),
+        preview: preview,
+        pinned: !!n.pinned,
+        updated: Number(n.updated) || 0
+      });
+    }
+    return { count: live.length, items: items };
   }
 
   function getSnapshot() {
@@ -220,8 +322,8 @@
     var todayHabits = [];
     try { if (typeof getHabs === "function") allHabits = getHabs() || []; } catch (e) { }
     try { if (typeof getTHabs === "function") todayHabits = getTHabs() || []; } catch (e) { todayHabits = allHabits; }
-    var hdAll = safeStoreGet("hd", {});
-    var hdToday = (hdAll && hdAll[ds] && typeof hdAll[ds] === "object") ? hdAll[ds] : {};
+    var hdAll = wgObj(safeStoreGet("hd", {})) || {};
+    var hdToday = wgObj(hdAll[ds]) || {};
 
     var habits = todayHabits.map(function (h) {
       var st = 0;
@@ -229,7 +331,7 @@
       return {
         id: String(h.id || ""),
         label: String(h.label || "Habit"),
-        done: !!hdToday[h.id],
+        done: hdToday[h.id] === true,
         streak: st
       };
     });
@@ -238,12 +340,12 @@
     var dc = { ex: false, workout: false, food: false };
     try {
       if (typeof window.getDailyCheck === "function") {
-        var r = window.getDailyCheck(ds) || {};
-        dc = { ex: !!r.ex, workout: !!r.workout, food: !!r.food };
+        var r = wgObj(window.getDailyCheck(ds)) || {};
+        dc = { ex: r.ex === true, workout: r.workout === true, food: r.food === true };
       } else {
-        var dcMap = safeStoreGet("dailyCheck", {});
-        var r2 = (dcMap && dcMap[ds]) || {};
-        dc = { ex: !!r2.ex, workout: !!r2.workout, food: !!r2.food };
+        var dcMap = wgObj(safeStoreGet("dailyCheck", {})) || {};
+        var r2 = wgObj(dcMap[ds]) || {};
+        dc = { ex: r2.ex === true, workout: r2.workout === true, food: r2.food === true };
       }
     } catch (e) { }
     var dcDone = (dc.ex ? 1 : 0) + (dc.workout ? 1 : 0) + (dc.food ? 1 : 0);
@@ -302,7 +404,7 @@
     try { if (typeof calcStreak === "function") streak = calcStreak() || 0; } catch (e) { }
 
     return {
-      version: 2,
+      version: 3,
       updatedAt: new Date().toISOString(),
       date: ds,
       streak: streak,
@@ -313,6 +415,7 @@
       tasksPending: tasksRaw.length,
       tasks: tasks,
       pomo: pomo,
+      notes: getNotesPreview(),
       theme: getThemePalette()
     };
   }
@@ -331,9 +434,9 @@
     var snap = getSnapshot();
     var h = JSON.stringify({
       d: snap.date, s: snap.streak, dc: snap.dailyCheck,
-      hb: snap.habits, tk: snap.tasks, tp: snap.tasksPending,
-      pr: snap.pomo.run, pm: snap.pomo.mode, pe: snap.pomo.endTs,
-      th: snap.theme
+      hd: [snap.habitsDone, snap.habitsTotal], hb: snap.habits, tk: snap.tasks, tp: snap.tasksPending,
+      pr: snap.pomo.run, pm: snap.pomo.mode, pe: snap.pomo.endTs, pp: snap.pomo.phaseLengthSec, pc: [snap.pomo.cur, snap.pomo.total], psub: snap.pomo.subject,
+      nt: snap.notes, th: snap.theme
     });
     if (!force && h === _lastSnapHash) return Promise.resolve(false);
     _lastSnapHash = h;
@@ -372,6 +475,61 @@
     } catch (e) { }
   }
 
+  function whenNotesReady(fn, tries) {
+    tries = (tries == null) ? 20 : tries;
+    var done = false;
+    try { done = !!fn(); } catch (e) { }
+    if (done || tries <= 0) return;
+    setTimeout(function () { whenNotesReady(fn, tries - 1); }, 160);
+  }
+
+  function openNotesTab() {
+    try {
+      if (window.M2028Notes && typeof window.M2028Notes.open === "function") {
+        window.M2028Notes.open();
+        return;
+      }
+    } catch (e) { }
+    try { if (typeof showV === "function") showV("notes"); } catch (e) { }
+  }
+
+  function openNotesQuickAdd() {
+    openNotesTab();
+    var attempts = 0;
+    whenNotesReady(function () {
+      attempts++;
+      var el = document.getElementById("nt-new");
+      if (!el) {
+        if (attempts === 4) openNotesTab();
+        return false;
+      }
+      try { el.focus(); } catch (e) { }
+      return true;
+    }, 28);
+  }
+
+  function openNoteById(noteId) {
+    if (!noteId) { openNotesQuickAdd(); return; }
+    openNotesTab();
+    var attempts = 0;
+    whenNotesReady(function () {
+      attempts++;
+      var cards = document.querySelectorAll(".nt-card[data-id]");
+      for (var i = 0; i < cards.length; i++) {
+        if (cards[i].getAttribute("data-id") === noteId) {
+          try { cards[i].click(); } catch (e) { }
+          return true;
+        }
+      }
+      if (attempts === 5) openNotesTab();
+      if (attempts > 18) {
+        var inp = document.getElementById("nt-new");
+        if (inp) { try { inp.focus(); } catch (e) { } return true; }
+      }
+      return false;
+    }, 30);
+  }
+
   function applyAction(action, params, opts) {
     opts = opts || {};
     var p = params || {};
@@ -381,20 +539,43 @@
 
     try {
       if (action === "add-task") {
-        if (typeof window.m2028QuickAdd === "function") {
-          window.m2028QuickAdd(get("text") || "");
-          return true;
-        }
-        return false;
+        var addText = String(get("text") || "");
+        var openQuickAdd = function () {
+          if (typeof window.m2028QuickAdd === "function") { window.m2028QuickAdd(addText); return true; }
+          return false;
+        };
+        if (openQuickAdd()) return true;
+        // Deferred PWA module may still be loading: retry briefly instead of dropping the tap.
+        var qaTries = 0;
+        var qaTimer = setInterval(function () {
+          if (openQuickAdd() || ++qaTries >= 40) clearInterval(qaTimer);
+        }, 100);
+        return true;
+      }
+      if (action === "delete-task") {
+        var did = String(get("id") || "");
+        if (!did || typeof getTasks !== "function" || typeof saveTasks !== "function") return false;
+        var allTasks = getTasks() || [];
+        var hit = allTasks.find(function (x) { return String(x.id) === did; });
+        if (!hit) return false;
+        saveTasks(allTasks.filter(function (x) { return String(x.id) !== did; }));
+        try { if (typeof renderTasks === "function") renderTasks(); } catch (e) { }
+        if (!opts.silent) showToast("Deleted: " + hit.text);
+        schedulePush();
+        return true;
       }
       if (action === "toggle-daily") {
         var k = String(get("k") || "").toLowerCase();
         if (["ex", "workout", "food"].indexOf(k) < 0) return false;
         if (typeof window.toggleDailyCheck !== "function") return false;
+        var curDc = window.getDailyCheck ? (wgObj(window.getDailyCheck(todayKey())) || {}) : {};
+        var wantDc = get("done");
+        // Queued widget taps carry the intended state: never flip a value the app already has.
+        if (typeof wantDc === "boolean" && (curDc[k] === true) === wantDc) return true;
         window.toggleDailyCheck(k);
         var labels = { ex: "Exercise", workout: "Workout", food: "Food clean" };
-        var st = window.getDailyCheck ? window.getDailyCheck() : {};
-        if (!opts.silent) showToast((st[k] ? "✓ " : "Unchecked ") + labels[k]);
+        var st = window.getDailyCheck ? (wgObj(window.getDailyCheck()) || {}) : {};
+        if (!opts.silent) showToast((st[k] === true ? "✓ " : "Unchecked ") + labels[k]);
         schedulePush();
         return true;
       }
@@ -404,9 +585,14 @@
         var list = (typeof getHabs === "function") ? getHabs() : [];
         var h = list.find(function (x) { return String(x.id) === hid; });
         if (!h) return false;
+        var hdMap = wgObj(safeStoreGet("hd", {})) || {};
+        var hd = wgObj(hdMap[todayKey()]) || {};
+        var wantH = get("done");
+        if (typeof wantH === "boolean" && (hd[hid] === true) === wantH) return true;
         togH(hid);
-        var hd = (safeStoreGet("hd", {})[todayKey()] || {});
-        if (!opts.silent) showToast((hd[hid] ? "✓ " : "Unchecked ") + h.label);
+        hdMap = wgObj(safeStoreGet("hd", {})) || {};
+        hd = wgObj(hdMap[todayKey()]) || {};
+        if (!opts.silent) showToast((hd[hid] === true ? "✓ " : "Unchecked ") + h.label);
         schedulePush();
         return true;
       }
@@ -416,12 +602,14 @@
         var tasks = (typeof getTasks === "function") ? getTasks() : [];
         var t = tasks.find(function (x) { return String(x.id) === tid; });
         if (!t) return false;
+        var wantT = get("done");
+        if (typeof wantT === "boolean" && (t.done === true) === wantT) return true;
         togTask(tid);
         if (!opts.silent) showToast((!t.done ? "✓ Done: " : "Reopened: ") + t.text);
         schedulePush();
         return true;
       }
-      if (action === "pomo-start" || action === "pomo-pause" || action === "pomo-resume" || action === "pomo-toggle" || action === "pomo-stop") {
+      if (action === "pomo-start" || action === "pomo-pause" || action === "pomo-resume" || action === "pomo-toggle" || action === "pomo-stop" || action === "pomo-end") {
         if (!window.M2028Pom) return false;
         var cur = window.M2028Pom.getState();
         if (action === "pomo-start") {
@@ -438,13 +626,48 @@
           window.M2028Pom.resume();
           if (!opts.silent) showToast("▶ Focus timer resumed");
         } else if (action === "pomo-toggle") {
-          if (cur && cur.run) { window.M2028Pom.pause(); if (!opts.silent) showToast("⏸ Focus timer paused"); }
+          var wantRun = get("run");
+          if (typeof wantRun === "boolean") {
+            if (wantRun && !(cur && cur.run)) { window.M2028Pom.start({ resumeExisting: true }); if (!opts.silent) showToast("▶ Focus timer started"); }
+            else if (!wantRun && cur && cur.run) { window.M2028Pom.pause(); if (!opts.silent) showToast("⏸ Focus timer paused"); }
+          } else if (cur && cur.run) { window.M2028Pom.pause(); if (!opts.silent) showToast("⏸ Focus timer paused"); }
           else { window.M2028Pom.start({ resumeExisting: true }); if (!opts.silent) showToast("▶ Focus timer started"); }
-        } else if (action === "pomo-stop") {
+        } else if (action === "pomo-stop" || action === "pomo-end") {
           window.M2028Pom.stop();
-          if (!opts.silent) showToast("■ Focus timer stopped");
+          if (!opts.silent) showToast("Focus timer ended");
         }
         schedulePush();
+        return true;
+      }
+      if (action === "new-note" || action === "open-notes") {
+        openNotesQuickAdd();
+        return true;
+      }
+      if (action === "open-note") {
+        openNoteById(String(get("id") || ""));
+        return true;
+      }
+      if (action === "open-pomo") {
+        if (typeof showV === "function") showV("pomo");
+        return true;
+      }
+      if (action === "open-tasks") {
+        if (typeof gotoTab === "function") gotoTab("tasks");
+        else if (typeof showV === "function") showV("dash");
+        return true;
+      }
+      if (action === "open-habits") {
+        if (typeof gotoTab === "function") gotoTab("habits");
+        else if (typeof showV === "function") showV("dash");
+        return true;
+      }
+      if (action === "open-sched") {
+        if (typeof showV === "function") showV("sched");
+        return true;
+      }
+      if (action === "habits-toggle") {
+        _wgShowAllHabits = !_wgShowAllHabits;
+        renderPreview();
         return true;
       }
       if (action === "open") {
@@ -492,26 +715,48 @@
     if (triesLeft > 0) setTimeout(function () { handleUrlWithRetry(triesLeft - 1); }, 180);
   }
 
-  function drainPendingActions() {
+  function drainPendingActions(attempt) {
     var plugin = nativePlugin();
     if (_draining || !plugin || typeof plugin.drainPendingActions !== "function") return;
     _draining = true;
     Promise.resolve(plugin.drainPendingActions()).then(function (res) {
       var items = (res && Array.isArray(res.actions)) ? res.actions : [];
       if (!items.length) return;
+      var applied = [], unhandled = [];
       items.forEach(function (it) {
-        if (it && it.action) applyAction(it.action, it, { silent: true, fromQueue: true });
+        var ok = false;
+        if (it && it.action) {
+          try { ok = applyAction(it.action, it, { silent: true, fromQueue: true }); } catch (e) { ok = false; }
+        }
+        if (ok) applied.push(it); else unhandled.push(it);
       });
-      if (typeof plugin.ackPendingActions === "function") {
-        plugin.ackPendingActions().catch(function () { });
+      // Ack only the actions actually applied (matched natively by signature), so taps
+      // queued meanwhile or still waiting on deferred modules are kept and retried.
+      if (applied.length && typeof plugin.ackPendingActions === "function") {
+        try { Promise.resolve(plugin.ackPendingActions({ actions: JSON.stringify(applied) })).catch(function () { }); } catch (e) { }
       }
       pushToNative(true);
+      var tries = (typeof attempt === "number") ? attempt : 0;
+      if (unhandled.length) {
+        if (tries < 25) setTimeout(function () { drainPendingActions(tries + 1); }, 400);
+        else if (typeof plugin.ackPendingActions === "function") {
+          // Never leave a permanently unapplicable action stuck in the native queue.
+          try { Promise.resolve(plugin.ackPendingActions({ actions: JSON.stringify(unhandled) })).catch(function () { }); } catch (e) { }
+        }
+      }
     }).catch(function () { }).finally(function () { _draining = false; });
   }
 
-  function wrapMutator(name) {
+  function wrapMutator(name, tries) {
     var orig = window[name];
-    if (typeof orig !== "function" || orig.__mwg) return;
+    if (typeof orig !== "function") {
+      // Deferred modules (e.g. 93-daily-check.js) can define their mutators after this
+      // script boots; retry briefly so their changes still refresh the native widgets.
+      if (tries == null) tries = 20;
+      if (tries > 0) setTimeout(function () { wrapMutator(name, tries - 1); }, 150);
+      return;
+    }
+    if (orig.__mwg) return;
     var w = function () {
       var r = orig.apply(this, arguments);
       try { schedulePush(); } catch (e) { }
@@ -522,7 +767,7 @@
   }
 
   function installHooks() {
-    ["togH", "markAll", "togTask", "saveTasks", "toggleDailyCheck", "applyTheme", "paintTheme", "ccPick", "ccReset", "ccOceanRed"].forEach(wrapMutator);
+    ["togH", "markAll", "togTask", "saveTasks", "toggleDailyCheck", "applyTheme", "paintTheme", "ccPick", "ccReset", "ccOceanRed"].forEach(function (n) { wrapMutator(n, 20); });
     try {
       if (typeof MutationObserver === "function" && nativePlugin()) {
         var _lastThSig = "";
@@ -613,7 +858,40 @@
       ".wg-card li{margin:2px 0}",
       ".wg-btnrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}",
       ".wg-note{font-size:11px;color:var(--m2,#9aa0b0);line-height:1.38;margin-top:3px}",
-      ".wg-url{width:100%;font:11px ui-monospace,monospace;padding:6px 8px;border-radius:8px;border:1px solid var(--b,#2c3242);background:var(--bg,#0d0f15);color:var(--tx,#fff);margin-top:5px}"
+      ".wg-url{width:100%;font:11px ui-monospace,monospace;padding:6px 8px;border-radius:8px;border:1px solid var(--b,#2c3242);background:var(--bg,#0d0f15);color:var(--tx,#fff);margin-top:5px}",
+      ".wg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}",
+      ".wg-mini{border-radius:14px;padding:8px 8px 7px;display:flex;flex-direction:column;gap:4px;min-width:0;box-shadow:0 4px 14px rgba(0,0,0,.16)}",
+      ".wg-mini-notes{grid-column:1/-1}",
+      ".wg-mini-head{display:flex;align-items:center;justify-content:space-between;gap:5px}",
+      ".wg-mini-title{font-size:11px;font-weight:800;letter-spacing:.01em}",
+      ".wg-mini-meta{font-size:9.5px;font-weight:700;white-space:nowrap}",
+      ".wg-mini-pill{align-self:center;font-size:8px;font-weight:800;letter-spacing:.07em;padding:2px 8px;border-radius:999px}",
+      ".wg-mini-clock{align-self:center;width:66px;height:66px;border-radius:50%;border:3px solid;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;margin:2px 0 1px;background:radial-gradient(circle at 50% 45%,rgba(255,180,90,.14),transparent 62%)}",
+      ".wg-mini-actions{display:flex;flex-direction:column;align-items:center;gap:3px}",
+      ".wg-mini-btn{border:0;border-radius:999px;padding:4px 14px;font-size:9.5px;font-weight:800;cursor:pointer}",
+      ".wg-mini-btn.alt{padding:2px 8px;font-size:8.5px;font-weight:600}",
+      ".wg-mini-inputrow{display:flex;gap:4px}",
+      ".wg-mini-input{flex:1;min-width:0;text-align:left;border-radius:9px;padding:5px 7px;font-size:9px;font-weight:600;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+      ".wg-mini-inputfull{width:100%}",
+      ".wg-mini-add{border:0;border-radius:9px;padding:5px 8px;font-size:9px;font-weight:800;cursor:pointer;flex:0 0 auto}",
+      ".wg-mini-row{display:flex;align-items:center;gap:5px;border:0;background:transparent;padding:2px 1px;border-radius:7px;text-align:left;cursor:pointer;font-size:9.5px;font-weight:600;color:inherit;width:100%}",
+      ".wg-mini-taskrow{padding:5px 6px;gap:5px;margin-top:1px;border-radius:9px}",
+      ".wg-mini-taskbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}",
+      ".wg-mini-lbl{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".wg-mini-taskbody .wg-mini-lbl{white-space:normal;line-height:1.2}",
+      ".wg-mini-sub{font-size:8px;font-weight:700;white-space:nowrap}",
+      ".wg-mini-subblock{display:block;font-weight:500;white-space:normal;line-height:1.15}",
+      ".wg-mini-ck{flex:0 0 12px;width:12px;height:12px;border-radius:4px;border:1.5px solid;display:inline-flex;align-items:center;justify-content:center;font-size:8px;line-height:1}",
+      ".wg-mini-dcrow{align-items:flex-start}",
+      ".wg-mini-dcrow .wg-mini-ck{margin-top:2px;border-radius:50%}",
+      ".wg-mini-dcbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}",
+      ".wg-mini-x{flex:0 0 auto;font-size:13px;line-height:1;opacity:.65;padding:0 2px}",
+      ".wg-mini-list{display:flex;flex-direction:column;gap:2px}",
+      ".wg-mini-prog{height:4px;border-radius:999px;background:rgba(127,127,127,.22);overflow:hidden}",
+      ".wg-mini-prog>span{display:block;height:100%;border-radius:999px}",
+      ".wg-mini-more{border:0;background:transparent;font-size:9px;font-weight:700;cursor:pointer;padding:2px 0;text-align:center}",
+      ".wg-mini-note{border-radius:9px;padding:7px 8px;font-size:9.5px;font-weight:600;line-height:1.3;text-align:left;cursor:pointer;min-height:38px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}",
+      ".wg-mini-empty{font-size:9px;opacity:.65;padding:4px 1px;text-align:center}"
     ].join("\n");
     document.head.appendChild(st);
   }
@@ -662,40 +940,99 @@
     });
   }
 
+  function cssHex(v, fallback) {
+    var s = String(v || "").trim();
+    return /^#[0-9a-fA-F]{3,8}$/.test(s) ? s : fallback;
+  }
+
   function renderPreview() {
     var box = $("wgPreview");
     if (!box) return;
     var s = getSnapshot();
+    var th = s.theme || getThemePalette();
     var dc = s.dailyCheck;
-    var topHabits = s.habits.slice(0, 2);
-    var topTask = s.tasks[0] || null;
-    var pLabel = s.pomo.run ? ("⏸ " + fmtSec(s.pomo.remainingSec)) : ("▶ Focus " + Math.round((s.pomo.remainingSec || 1500) / 60) + "m");
-    var rows = "";
-    topHabits.forEach(function (h) {
-      rows += '<button type="button" class="wg-row' + (h.done ? " on" : "") + '" data-wg-act="toggle-habit" data-wg-id="' + esc(h.id) + '">' +
-        '<span class="wg-ck">' + (h.done ? "✓" : "") + '</span><span class="wg-lbl">' + esc(h.label) + '</span></button>';
-    });
-    if (topTask) {
-      rows += '<button type="button" class="wg-row' + (topTask.done ? " on" : "") + '" data-wg-act="toggle-task" data-wg-id="' + esc(topTask.id) + '">' +
-        '<span class="wg-ck">' + (topTask.done ? "✓" : "") + '</span><span class="wg-lbl">☐ ' + esc(topTask.text) + '</span></button>';
-    }
-    if (!rows) rows = '<div class="wg-note" style="padding:4px 2px">No habits or pending tasks yet.</div>';
+    var C = {
+      surface: cssHex(th.surface, "#181c26"), stroke: cssHex(th.stroke, "#2a3040"),
+      row: cssHex(th.rowBg, "#1f2433"), ink: cssHex(th.ink, "#f5f7fa"),
+      muted: cssHex(th.muted, "#96a0b4"), accent: cssHex(th.accent, "#4fd8a0"),
+      onAccent: cssHex(th.onAccent, "#07150f"), input: cssHex(th.inputBg, th.surface || "#181c26"),
+      inputStroke: cssHex(th.inputStroke, th.stroke || "#2a3040"),
+      prev: cssHex(th.previewBg, "#f7efc7"), prevInk: cssHex(th.previewInk, "#3c3328"),
+      prevStroke: cssHex(th.previewStroke, "#d8c58f")
+    };
+    var cardStyle = "background:" + C.surface + ";border:1px solid " + C.stroke + ";color:" + C.ink;
+    var accentBtn = "background:" + C.accent + ";color:" + C.onAccent;
+    var inputStyle = "background:" + C.input + ";border:1px solid " + C.inputStroke + ";color:" + C.muted;
 
-    box.innerHTML =
-      '<div class="wg-top">' +
-      '<span class="wg-brand">M2028 · ' + s.habitsDone + '/' + s.habitsTotal + ' habits</span>' +
-      '<span class="wg-streak">🔥 ' + s.streak + 'd</span>' +
-      '</div>' +
-      '<div class="wg-pills">' +
-      '<button type="button" class="wg-pill' + (dc.ex ? " on" : "") + '" data-wg-act="toggle-daily" data-wg-k="ex">' + (dc.ex ? "✓ " : "") + 'Ex</button>' +
-      '<button type="button" class="wg-pill' + (dc.workout ? " on" : "") + '" data-wg-act="toggle-daily" data-wg-k="workout">' + (dc.workout ? "✓ " : "") + 'Gym</button>' +
-      '<button type="button" class="wg-pill' + (dc.food ? " on" : "") + '" data-wg-act="toggle-daily" data-wg-k="food">' + (dc.food ? "✓ " : "") + 'Food</button>' +
-      '</div>' +
-      '<div class="wg-list">' + rows + '</div>' +
-      '<div class="wg-foot">' +
-      '<button type="button" class="wg-act" data-wg-act="add-task">+ Task</button>' +
-      '<button type="button" class="wg-act alt" data-wg-act="pomo-toggle">' + esc(pLabel) + '</button>' +
+    var pomo = s.pomo || {};
+    var running = !!pomo.run;
+    var totalSessions = Math.max(1, Number(pomo.total) || 4);
+    var sessionNo = Math.min((Number(pomo.cur) || 0) + 1, totalSessions);
+    var pomoHtml = '<div class="wg-mini" style="' + cardStyle + '">' +
+      '<div class="wg-mini-title">Pomodoro Clock</div>' +
+      '<div class="wg-mini-pill" style="background:' + C.row + ';color:' + C.accent + '">● FOCUS SESSION</div>' +
+      '<div class="wg-mini-clock" style="border-color:' + C.accent + ';color:' + C.ink + '">' + esc(fmtSec(pomo.remainingSec || 1500)) + '</div>' +
+      '<div class="wg-mini-meta" style="color:' + C.muted + ';text-align:center">Session ' + sessionNo + '/' + totalSessions + '</div>' +
+      '<div class="wg-mini-actions">' +
+      '<button type="button" class="wg-mini-btn" style="' + accentBtn + '" data-wg-act="pomo-toggle">' + (running ? "Pause" : "Resume") + '</button>' +
+      '<button type="button" class="wg-mini-btn alt" style="background:transparent;color:' + C.muted + '" data-wg-act="pomo-end">End session</button>' +
+      '</div></div>';
+
+    var task = s.tasks && s.tasks[0] ? s.tasks[0] : null;
+    var taskRows = task
+      ? '<button type="button" class="wg-mini-row wg-mini-taskrow" style="background:' + C.row + '" data-wg-act="toggle-task" data-wg-id="' + esc(task.id) + '">' +
+          '<span class="wg-mini-ck" style="border-color:' + C.muted + '"></span>' +
+          '<span class="wg-mini-taskbody"><span class="wg-mini-lbl">' + esc(task.text) + '</span>' +
+          '<span class="wg-mini-sub" style="color:' + C.accent + '">+ Add date</span></span>' +
+          '<span class="wg-mini-x" role="button" data-wg-act="delete-task" data-wg-id="' + esc(task.id) + '">×</span></button>'
+      : '<div class="wg-mini-empty" style="color:' + C.muted + '">No pending tasks</div>';
+    var tasksHtml = '<div class="wg-mini" style="' + cardStyle + '">' +
+      '<div class="wg-mini-head"><span class="wg-mini-title">Daily Tasks</span><span class="wg-mini-meta" style="color:' + C.muted + '">' + (s.tasksPending || 0) + ' to do</span></div>' +
+      '<div class="wg-mini-inputrow"><button type="button" class="wg-mini-input" style="' + inputStyle + '" data-wg-act="add-task">Add a task...</button>' +
+      '<button type="button" class="wg-mini-add" style="' + accentBtn + '" data-wg-act="add-task">Add</button></div>' +
+      taskRows + '</div>';
+
+    var habits = s.habits || [];
+    var shownHabits = _wgShowAllHabits ? habits : habits.slice(0, 3);
+    var hRows = shownHabits.map(function (h) {
+      return '<button type="button" class="wg-mini-row" data-wg-act="toggle-habit" data-wg-id="' + esc(h.id) + '">' +
+        '<span class="wg-mini-ck" style="border-color:' + (h.done ? C.accent : C.muted) + ';background:' + (h.done ? C.accent : "transparent") + ';color:' + C.onAccent + '">' + (h.done ? "✓" : "") + '</span>' +
+        '<span class="wg-mini-lbl" style="' + (h.done ? "text-decoration:line-through;opacity:.7;" : "") + '">' + esc(h.label) + '</span>' +
+        '<span class="wg-mini-sub" style="color:' + C.muted + '">[' + (Number(h.streak) || 0) + ']</span></button>';
+    }).join("") || '<div class="wg-mini-empty" style="color:' + C.muted + '">No habits scheduled today</div>';
+    var hPct = s.habitsTotal ? Math.round(s.habitsDone * 100 / s.habitsTotal) : 0;
+    var habitsHtml = '<div class="wg-mini" style="' + cardStyle + '">' +
+      '<div class="wg-mini-head"><span class="wg-mini-title">Daily Habits</span><span class="wg-mini-meta" style="color:' + C.muted + '">' + s.habitsDone + '/' + s.habitsTotal + ' done</span></div>' +
+      '<div class="wg-mini-prog"><span style="width:' + hPct + '%;background:' + C.accent + '"></span></div>' +
+      '<div class="wg-mini-list">' + hRows + '</div>' +
+      '<button type="button" class="wg-mini-more" style="color:' + C.accent + '" data-wg-act="habits-toggle">' + (_wgShowAllHabits ? "Show less" : "Show all") + ' ⌄</button>' +
       '</div>';
+
+    var dcRows = [
+      ["ex", "Exercise done", "Walk, cardio or any movement"],
+      ["workout", "Workout done", "Gym or strength session"],
+      ["food", "Food clean", "Home-cooked · no packaged or outside food"]
+    ].map(function (x) {
+      var isDone = !!dc[x[0]];
+      return '<button type="button" class="wg-mini-row wg-mini-dcrow" data-wg-act="toggle-daily" data-wg-k="' + x[0] + '">' +
+        '<span class="wg-mini-ck" style="border-color:' + (isDone ? C.accent : C.muted) + ';background:' + (isDone ? C.accent : "transparent") + ';color:' + C.onAccent + '">' + (isDone ? "✓" : "") + '</span>' +
+        '<span class="wg-mini-dcbody"><span class="wg-mini-lbl">' + x[1] + '</span><span class="wg-mini-sub" style="color:' + C.muted + '">' + esc(x[2]) + '</span></span></button>';
+    }).join("");
+    var checkHtml = '<div class="wg-mini" style="' + cardStyle + '">' +
+      '<div class="wg-mini-head"><span class="wg-mini-title">Daily Check</span><span class="wg-mini-meta" style="color:' + C.muted + '">' + dc.done + '/3</span></div>' +
+      '<div class="wg-mini-list">' + dcRows + '</div></div>';
+
+    var notes = s.notes || { count: 0, items: [] };
+    var n0 = notes.items && notes.items[0] ? notes.items[0] : null;
+    var notesHtml = '<div class="wg-mini wg-mini-notes" style="' + cardStyle + '">' +
+      '<div class="wg-mini-head"><span class="wg-mini-title">Notes</span><span class="wg-mini-meta" style="color:' + C.muted + '">' + (notes.count || 0) + '</span></div>' +
+      '<button type="button" class="wg-mini-input wg-mini-inputfull" style="' + inputStyle + '" data-wg-act="new-note">Take a note...</button>' +
+      '<button type="button" class="wg-mini-note" style="background:' + C.prev + ';color:' + C.prevInk + ';border:1px solid ' + C.prevStroke + '" data-wg-act="' + (n0 && n0.id ? "open-note" : "new-note") + '"' + (n0 && n0.id ? ' data-wg-id="' + esc(n0.id) + '"' : '') + '>' + esc(n0 ? n0.preview : "No notes yet — take one above") + '</button>' +
+      '<button type="button" class="wg-mini-more" style="color:' + C.accent + '" data-wg-act="new-note">+ Add note</button>' +
+      '</div>';
+
+    box.innerHTML = '<div class="wg-grid">' + pomoHtml + tasksHtml + habitsHtml + checkHtml + notesHtml + '</div>' +
+      '<div class="wg-note" style="margin-top:5px">Theme: ' + esc(th.label || th.name || "Black Mode") + ' · 5 native widgets update live from your real data.</div>';
   }
 
   function stepHtml(num, body, isDone) {

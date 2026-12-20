@@ -85,7 +85,7 @@ public final class M2028WidgetStore {
     public static JSONObject defaultSnapshot() {
         JSONObject o = new JSONObject();
         try {
-            o.put("version", 1);
+            o.put("version", 3);
             o.put("date", todayKey());
             o.put("streak", 0);
             o.put("habitsDone", 0);
@@ -99,7 +99,12 @@ public final class M2028WidgetStore {
             o.put("tasks", new JSONArray());
             JSONObject p = new JSONObject();
             p.put("run", false); p.put("mode", "focus"); p.put("remainingSec", 1500);
+            p.put("phaseLengthSec", 1500); p.put("endTs", JSONObject.NULL);
+            p.put("cur", 0); p.put("total", 4); p.put("subject", JSONObject.NULL);
             o.put("pomo", p);
+            JSONObject notes = new JSONObject();
+            notes.put("count", 0); notes.put("items", new JSONArray());
+            o.put("notes", notes);
         } catch (Exception ignored) {}
         return o;
     }
@@ -135,6 +140,20 @@ public final class M2028WidgetStore {
 
     public static synchronized void clearPendingActions(Context ctx) {
         prefs(ctx).edit().putString(KEY_QUEUE, "[]").apply();
+    }
+
+    /** Remove exactly the queued actions the web app reports as applied (matched by signature). */
+    public static synchronized void ackActions(Context ctx, JSONArray applied) {
+        if (applied == null || applied.length() == 0) return;
+        Map<String, Integer> processed = new HashMap<>();
+        for (int i = 0; i < applied.length(); i++) {
+            JSONObject it = applied.optJSONObject(i);
+            if (it == null) continue;
+            String sig = actionSignature(it);
+            Integer n = processed.get(sig);
+            processed.put(sig, n == null ? 1 : n + 1);
+        }
+        removeProcessedActions(ctx, processed);
     }
 
     /** Fast offline guard so widget threads exit immediately with cached data instead of blocking. */
@@ -212,6 +231,7 @@ public final class M2028WidgetStore {
                 JSONObject act = new JSONObject();
                 act.put("action", "toggle-daily");
                 act.put("k", key);
+                act.put("done", next);
                 queueAction(ctx, act);
                 saveSnapshot(ctx, snap);
             } catch (Exception ignored) {}
@@ -225,12 +245,16 @@ public final class M2028WidgetStore {
             try {
                 JSONArray habs = snap.optJSONArray("habits");
                 int doneCount = 0;
+                boolean next = false;
                 if (habs != null) {
                     for (int i = 0; i < habs.length(); i++) {
                         JSONObject h = habs.optJSONObject(i);
                         if (h == null) continue;
-                        if (habitId.equals(h.optString("id"))) h.put("done", !h.optBoolean("done", false));
-                        if (h.optBoolean("done", false)) doneCount++;
+                        if (habitId.equals(h.optString("id"))) {
+                            next = !Boolean.TRUE.equals(h.opt("done"));
+                            h.put("done", next);
+                        }
+                        if (Boolean.TRUE.equals(h.opt("done"))) doneCount++;
                     }
                     snap.put("habitsDone", doneCount);
                     snap.put("habits", habs);
@@ -238,6 +262,7 @@ public final class M2028WidgetStore {
                 JSONObject act = new JSONObject();
                 act.put("action", "toggle-habit");
                 act.put("id", habitId);
+                act.put("done", next);
                 queueAction(ctx, act);
                 saveSnapshot(ctx, snap);
             } catch (Exception ignored) {}
@@ -250,11 +275,12 @@ public final class M2028WidgetStore {
             JSONObject snap = getSnapshot(ctx);
             try {
                 JSONArray tasks = snap.optJSONArray("tasks");
+                boolean nextDone = false;
                 if (tasks != null) {
                     for (int i = 0; i < tasks.length(); i++) {
                         JSONObject t = tasks.optJSONObject(i);
                         if (t != null && taskId.equals(t.optString("id"))) {
-                            boolean nextDone = !t.optBoolean("done", false);
+                            nextDone = !Boolean.TRUE.equals(t.opt("done"));
                             t.put("done", nextDone);
                             int pending = snap.optInt("tasksPending", 0);
                             snap.put("tasksPending", Math.max(0, pending + (nextDone ? -1 : 1)));
@@ -266,6 +292,7 @@ public final class M2028WidgetStore {
                 JSONObject act = new JSONObject();
                 act.put("action", "toggle-task");
                 act.put("id", taskId);
+                act.put("done", nextDone);
                 queueAction(ctx, act);
                 saveSnapshot(ctx, snap);
             } catch (Exception ignored) {}
@@ -297,6 +324,65 @@ public final class M2028WidgetStore {
 
                 JSONObject act = new JSONObject();
                 act.put("action", "pomo-toggle");
+                act.put("run", nextRun);
+                queueAction(ctx, act);
+                saveSnapshot(ctx, snap);
+            } catch (Exception ignored) {}
+            return snap;
+        }
+    }
+
+    /** Remove the top pending task from the widget snapshot and queue a cloud delete. */
+    public static JSONObject deleteTask(Context ctx, String taskId) {
+        synchronized (STATE_LOCK) {
+            JSONObject snap = getSnapshot(ctx);
+            try {
+                JSONArray tasks = snap.optJSONArray("tasks");
+                JSONArray keep = new JSONArray();
+                boolean removed = false;
+                if (tasks != null) {
+                    for (int i = 0; i < tasks.length(); i++) {
+                        JSONObject t = tasks.optJSONObject(i);
+                        if (t != null && taskId.equals(t.optString("id"))) {
+                            removed = true;
+                            continue;
+                        }
+                        if (t != null) keep.put(t);
+                    }
+                }
+                if (removed) {
+                    snap.put("tasks", keep);
+                    snap.put("tasksPending", Math.max(0, snap.optInt("tasksPending", keep.length()) - 1));
+                    JSONObject act = new JSONObject();
+                    act.put("action", "delete-task");
+                    act.put("id", taskId);
+                    queueAction(ctx, act);
+                    saveSnapshot(ctx, snap);
+                }
+            } catch (Exception ignored) {}
+            return snap;
+        }
+    }
+
+    /** Stop & reset the Pomodoro widget timer locally, queueing pomo-end for the app. */
+    public static JSONObject endPomo(Context ctx) {
+        synchronized (STATE_LOCK) {
+            JSONObject snap = getSnapshot(ctx);
+            try {
+                JSONObject p = snap.optJSONObject("pomo");
+                if (p == null) p = new JSONObject();
+                String mode = p.optString("mode", "focus");
+                int phase = p.optInt("phaseLengthSec", 0);
+                if (phase <= 0 || !"focus".equals(mode)) phase = 1500;
+                p.put("run", false);
+                p.put("mode", "focus");
+                p.put("remainingSec", phase);
+                p.put("phaseLengthSec", phase);
+                p.put("endTs", JSONObject.NULL);
+                snap.put("pomo", p);
+
+                JSONObject act = new JSONObject();
+                act.put("action", "pomo-end");
                 queueAction(ctx, act);
                 saveSnapshot(ctx, snap);
             } catch (Exception ignored) {}
@@ -506,14 +592,25 @@ public final class M2028WidgetStore {
         return false;
     }
 
+    /** Day row inside a map (object or stringified object); null if missing OR malformed. */
+    private static JSONObject dayObj(JSONObject map, String ds) {
+        if (map == null || ds == null || !map.has(ds)) return null;
+        Object v = map.opt(ds);
+        if (v == null || v == JSONObject.NULL) return new JSONObject();
+        JSONObject parsed = parseObj(v);
+        return parsed;
+    }
+
     private static int calcStreak(JSONObject hdAll) {
+        if (hdAll == null) return 0;
         int streak = 0;
         Calendar c = Calendar.getInstance();
         SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
-        JSONObject td = hdAll.optJSONObject(fmt.format(c.getTime()));
+        String today = fmt.format(c.getTime());
+        JSONObject td = dayObj(hdAll, today);
         if (!hasAnyTrue(td)) c.add(Calendar.DAY_OF_MONTH, -1);
         for (int i = 0; i < 366; i++) {
-            JSONObject day = hdAll.optJSONObject(fmt.format(c.getTime()));
+            JSONObject day = dayObj(hdAll, fmt.format(c.getTime()));
             if (hasAnyTrue(day)) {
                 streak++;
                 c.add(Calendar.DAY_OF_MONTH, -1);
@@ -527,7 +624,7 @@ public final class M2028WidgetStore {
     private static boolean hasAnyTrue(JSONObject obj) {
         if (obj == null) return false;
         Iterator<String> keys = obj.keys();
-        while (keys.hasNext()) if (obj.optBoolean(keys.next(), false)) return true;
+        while (keys.hasNext()) if (Boolean.TRUE.equals(obj.opt(keys.next()))) return true;
         return false;
     }
 
@@ -535,8 +632,8 @@ public final class M2028WidgetStore {
         if (hdAll == null) return false;
         Iterator<String> days = hdAll.keys();
         while (days.hasNext()) {
-            Object day = hdAll.opt(days.next());
-            if (day instanceof JSONObject && hasAnyTrue((JSONObject) day)) return true;
+            JSONObject day = dayObj(hdAll, days.next());
+            if (day != null && hasAnyTrue(day)) return true;
         }
         return false;
     }
@@ -564,6 +661,7 @@ public final class M2028WidgetStore {
         Set<String> dcKeys = new HashSet<>();
         Set<String> habIds = new HashSet<>();
         Set<String> taskIds = new HashSet<>();
+        Set<String> taskDeleteIds = new HashSet<>();
         Map<String, Integer> processed = new HashMap<>();
         for (int i = 0; i < q.length(); i++) {
             JSONObject it = q.optJSONObject(i);
@@ -579,6 +677,9 @@ public final class M2028WidgetStore {
             } else if ("toggle-task".equals(act)) {
                 taskIds.add(it.optString("id"));
                 known = true;
+            } else if ("delete-task".equals(act)) {
+                taskDeleteIds.add(it.optString("id"));
+                known = true;
             }
             if (known) {
                 String sig = actionSignature(it);
@@ -586,7 +687,7 @@ public final class M2028WidgetStore {
                 processed.put(sig, n == null ? 1 : n + 1);
             }
         }
-        if (dcKeys.isEmpty() && habIds.isEmpty() && taskIds.isEmpty()) return true;
+        if (dcKeys.isEmpty() && habIds.isEmpty() && taskIds.isEmpty() && taskDeleteIds.isEmpty()) return true;
 
         JSONObject auth = getAuthConfig(ctx);
         if (auth == null || auth.optString("userId").isEmpty()) return false;
@@ -597,22 +698,24 @@ public final class M2028WidgetStore {
                 FetchResult fr = fetchKeyValue(ctx, auth, "dailyCheck");
                 if (!fr.ok) return false;
                 JSONObject map = parseObj(fr.found ? fr.value : null);
-                if (map == null) return false;
+                if (map == null || !fr.found) return false;
                 JSONObject snap = getSnapshot(ctx);
                 JSONObject snapDc = snap.optJSONObject("dailyCheck");
                 if (snapDc == null) snapDc = new JSONObject();
                 JSONObject row;
                 if (map.has(ds)) {
-                    row = map.optJSONObject(ds);
+                    row = dayObj(map, ds);
                     if (row == null) return false;
                 } else {
                     row = new JSONObject();
                 }
                 for (String k : dcKeys) {
                     if (!"ex".equals(k) && !"workout".equals(k) && !"food".equals(k)) continue;
-                    row.put(k, snapDc.optBoolean(k, false));
+                    row.put(k, Boolean.TRUE.equals(snapDc.opt(k)));
                 }
-                if (!row.optBoolean("ex") && !row.optBoolean("workout") && !row.optBoolean("food")) map.remove(ds);
+                if (!Boolean.TRUE.equals(row.opt("ex"))
+                        && !Boolean.TRUE.equals(row.opt("workout"))
+                        && !Boolean.TRUE.equals(row.opt("food"))) map.remove(ds);
                 else map.put(ds, row);
                 auth = getAuthConfig(ctx);
                 if (!upsertKeyValue(ctx, auth, "dailyCheck", map)) return false;
@@ -621,17 +724,15 @@ public final class M2028WidgetStore {
             if (!habIds.isEmpty()) {
                 auth = getAuthConfig(ctx);
                 FetchResult fr = fetchKeyValue(ctx, auth, "hd");
-                if (!fr.ok) return false;
+                if (!fr.ok || !fr.found) return false;
+                JSONObject map = parseObj(fr.value);
+                // Never create/upsert a partial hd map from a widget tap: only merge into a
+                // valid cloud history that actually contains habit ticks.
+                if (map == null || !hdHasAnyTrue(map)) return false;
                 JSONObject snap = getSnapshot(ctx);
-                int cachedStreak = snap.optInt("streak", 0);
-                // If this widget has a known streak, never write a partial/missing hd map that would wipe cloud history.
-                if (!fr.found && cachedStreak > 0) return false;
-                JSONObject map = parseObj(fr.found ? fr.value : null);
-                if (map == null) return false;
-                if (cachedStreak > 0 && !hdHasAnyTrue(map)) return false;
                 JSONObject row;
                 if (map.has(ds)) {
-                    row = map.optJSONObject(ds);
+                    row = dayObj(map, ds);
                     if (row == null) return false;
                 } else {
                     row = new JSONObject();
@@ -642,7 +743,7 @@ public final class M2028WidgetStore {
                         JSONObject h = habs.optJSONObject(i);
                         if (h == null) continue;
                         String hid = h.optString("id");
-                        if (habIds.contains(hid)) row.put(hid, h.optBoolean("done", false));
+                        if (habIds.contains(hid)) row.put(hid, Boolean.TRUE.equals(h.opt("done")));
                     }
                 }
                 map.put(ds, row);
@@ -650,31 +751,40 @@ public final class M2028WidgetStore {
                 if (!upsertKeyValue(ctx, auth, "hd", map)) return false;
             }
 
-            if (!taskIds.isEmpty()) {
+            if (!taskIds.isEmpty() || !taskDeleteIds.isEmpty()) {
                 auth = getAuthConfig(ctx);
                 FetchResult fr = fetchKeyValue(ctx, auth, "tasks");
                 if (!fr.ok) return false;
                 JSONArray list = parseArr(fr.found ? fr.value : null);
                 if (list == null) return false;
-                JSONObject snap = getSnapshot(ctx);
-                JSONArray snapTasks = snap.optJSONArray("tasks");
-                Map<String, Boolean> want = new HashMap<>();
-                if (snapTasks != null) {
-                    for (int i = 0; i < snapTasks.length(); i++) {
-                        JSONObject t = snapTasks.optJSONObject(i);
-                        if (t != null && taskIds.contains(t.optString("id"))) {
-                            want.put(t.optString("id"), t.optBoolean("done", false));
+                if (fr.found || !taskIds.isEmpty()) {
+                    JSONObject snap = getSnapshot(ctx);
+                    JSONArray snapTasks = snap.optJSONArray("tasks");
+                    Map<String, Boolean> want = new HashMap<>();
+                    if (snapTasks != null) {
+                        for (int i = 0; i < snapTasks.length(); i++) {
+                            JSONObject t = snapTasks.optJSONObject(i);
+                            if (t != null && taskIds.contains(t.optString("id"))) {
+                                want.put(t.optString("id"), Boolean.TRUE.equals(t.opt("done")));
+                            }
                         }
                     }
-                }
-                for (int i = 0; i < list.length(); i++) {
-                    JSONObject t = list.optJSONObject(i);
-                    if (t != null && want.containsKey(t.optString("id"))) {
-                        t.put("done", Boolean.TRUE.equals(want.get(t.optString("id"))));
+                    JSONArray out = new JSONArray();
+                    for (int i = 0; i < list.length(); i++) {
+                        JSONObject t = list.optJSONObject(i);
+                        if (t == null) continue;
+                        String tid = t.optString("id");
+                        if (taskDeleteIds.contains(tid)) continue;
+                        if (want.containsKey(tid)) {
+                            t.put("done", Boolean.TRUE.equals(want.get(tid)));
+                        }
+                        out.put(t);
+                    }
+                    if (!out.toString().equals(list.toString()) || !taskIds.isEmpty()) {
+                        auth = getAuthConfig(ctx);
+                        if (!upsertKeyValue(ctx, auth, "tasks", out)) return false;
                     }
                 }
-                auth = getAuthConfig(ctx);
-                if (!upsertKeyValue(ctx, auth, "tasks", list)) return false;
             }
 
             // Remove only the queued toggles we actually flushed; newer taps stay queued.
@@ -788,9 +898,11 @@ public final class M2028WidgetStore {
                     }
 
                     String ds = todayKey();
-                    JSONObject hdToday = hdAll.optJSONObject(ds);
+                    if (hdAll.has(ds) && dayObj(hdAll, ds) == null) return;
+                    if (dcAll.has(ds) && dayObj(dcAll, ds) == null) return;
+                    JSONObject hdToday = dayObj(hdAll, ds);
                     if (hdToday == null) hdToday = new JSONObject();
-                    JSONObject dcRow = dcAll.optJSONObject(ds);
+                    JSONObject dcRow = dayObj(dcAll, ds);
 
                     synchronized (STATE_LOCK) {
                         JSONObject cached = getSnapshot(ctx);
@@ -801,6 +913,7 @@ public final class M2028WidgetStore {
                         Set<String> pendingHabits = new HashSet<>();
                         Set<String> pendingDc = new HashSet<>();
                         Set<String> pendingTaskIds = new HashSet<>();
+                        Set<String> pendingTaskDeletes = new HashSet<>();
                         boolean pendingPomo = false;
                         for (int i = 0; i < pending.length(); i++) {
                             JSONObject it = pending.optJSONObject(i);
@@ -809,14 +922,15 @@ public final class M2028WidgetStore {
                             if ("toggle-habit".equals(act)) pendingHabits.add(it.optString("id"));
                             else if ("toggle-daily".equals(act)) pendingDc.add(it.optString("k"));
                             else if ("toggle-task".equals(act)) pendingTaskIds.add(it.optString("id"));
-                            else if ("pomo-toggle".equals(act)) pendingPomo = true;
+                            else if ("delete-task".equals(act)) pendingTaskDeletes.add(it.optString("id"));
+                            else if (act.startsWith("pomo-")) pendingPomo = true;
                         }
                         boolean hdTodayApplied = false;
                         if (!pendingHabits.isEmpty() && cachedHabits != null) {
                             for (int i = 0; i < cachedHabits.length(); i++) {
                                 JSONObject h = cachedHabits.optJSONObject(i);
                                 if (h != null && pendingHabits.contains(h.optString("id"))) {
-                                    hdToday.put(h.optString("id"), h.optBoolean("done", false));
+                                    hdToday.put(h.optString("id"), Boolean.TRUE.equals(h.opt("done")));
                                     hdTodayApplied = true;
                                 }
                             }
@@ -826,7 +940,7 @@ public final class M2028WidgetStore {
                             if (dcRow == null) dcRow = new JSONObject();
                             for (String k : pendingDc) {
                                 if (!"ex".equals(k) && !"workout".equals(k) && !"food".equals(k)) continue;
-                                dcRow.put(k, cachedDc != null && cachedDc.optBoolean(k, false));
+                                dcRow.put(k, cachedDc != null && Boolean.TRUE.equals(cachedDc.opt(k)));
                             }
                         }
                         if (!pendingTaskIds.isEmpty() && cachedTasks != null) {
@@ -838,7 +952,7 @@ public final class M2028WidgetStore {
                                 for (int j = 0; j < cachedTasks.length(); j++) {
                                     JSONObject ct = cachedTasks.optJSONObject(j);
                                     if (ct != null && tid.equals(ct.optString("id"))) {
-                                        t.put("done", ct.optBoolean("done", false));
+                                        t.put("done", Boolean.TRUE.equals(ct.opt("done")));
                                         break;
                                     }
                                 }
@@ -851,7 +965,7 @@ public final class M2028WidgetStore {
                         for (int i = 0; i < habs.length(); i++) {
                             JSONObject h = habs.optJSONObject(i);
                             if (h == null || !habitScheduledToday(h, dow)) continue;
-                            boolean done = hdToday.optBoolean(h.optString("id"), false);
+                            boolean done = Boolean.TRUE.equals(hdToday.opt(h.optString("id")));
                             if (done) hDone++;
                             todayHabs.put(new JSONObject()
                                     .put("id", h.optString("id"))
@@ -859,15 +973,17 @@ public final class M2028WidgetStore {
                                     .put("done", done));
                         }
 
-                        boolean ex = dcRow != null && dcRow.optBoolean("ex", false);
-                        boolean gym = dcRow != null && dcRow.optBoolean("workout", false);
-                        boolean food = dcRow != null && dcRow.optBoolean("food", false);
+                        boolean ex = dcRow != null && Boolean.TRUE.equals(dcRow.opt("ex"));
+                        boolean gym = dcRow != null && Boolean.TRUE.equals(dcRow.opt("workout"));
+                        boolean food = dcRow != null && Boolean.TRUE.equals(dcRow.opt("food"));
 
                         JSONArray pendingTasks = new JSONArray();
                         int totalPending = 0;
                         for (int i = 0; i < rawTasks.length(); i++) {
                             JSONObject t = rawTasks.optJSONObject(i);
-                            if (t == null || t.optBoolean("done", false)) continue;
+                            if (t == null || Boolean.TRUE.equals(t.opt("done"))) continue;
+                            String tid = t.optString("id");
+                            if (pendingTaskDeletes.contains(tid) || pendingTaskIds.contains(tid)) continue;
                             totalPending++;
                             if (pendingTasks.length() < 8) {
                                 pendingTasks.put(new JSONObject()
@@ -885,11 +1001,16 @@ public final class M2028WidgetStore {
                         int streak = calcStreak(hdAll);
                         int cachedStreak = cached.optInt("streak", 0);
                         boolean keepCachedHabits = false;
-                        // Only fall back to the cached streak when the hd row is missing/empty.
-                        // A populated hd map with a genuine 0 streak must show 0 (no masking resets).
-                        if (streak == 0 && cachedStreak > 0 && hdAll.length() == 0) {
+                        boolean cachedSameDay = ds.equals(cached.optString("date", ""));
+                        // Never let a partial/empty cloud hd map overwrite a positive cached streak
+                        // that was still current on this device (same day or the day before).
+                        Calendar yc = Calendar.getInstance();
+                        yc.add(Calendar.DAY_OF_MONTH, -1);
+                        String yds = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(yc.getTime());
+                        boolean cachedRecent = cachedSameDay || yds.equals(cached.optString("date", ""));
+                        if (streak == 0 && cachedStreak > 0 && (hdAll.length() == 0 || cachedRecent)) {
                             streak = cachedStreak;
-                            keepCachedHabits = ds.equals(cached.optString("date", "")) && cachedHabits != null;
+                            keepCachedHabits = cachedSameDay && cachedHabits != null;
                         }
 
                         JSONObject snap;
@@ -898,7 +1019,7 @@ public final class M2028WidgetStore {
                         } catch (Exception ignored) {
                             snap = cached;
                         }
-                        snap.put("version", 1);
+                        snap.put("version", 3);
                         snap.put("date", ds);
                         snap.put("streak", streak);
                         if (keepCachedHabits) {
@@ -917,11 +1038,20 @@ public final class M2028WidgetStore {
                         snap.put("tasksPending", totalPending);
                         snap.put("tasks", pendingTasks);
                         if (!pendingPomo) {
-                            snap.put("pomo", new JSONObject()
+                            JSONObject cachedPomo = cached.optJSONObject("pomo");
+                            JSONObject freshPomo = new JSONObject()
                                     .put("run", pomRun)
                                     .put("mode", pom.optString("mode", "focus"))
                                     .put("remainingSec", rem)
-                                    .put("endTs", pomRun ? endTs : JSONObject.NULL));
+                                    .put("endTs", pomRun ? endTs : JSONObject.NULL)
+                                    .put("phaseLengthSec", pom.optInt("phaseLengthSec",
+                                            cachedPomo != null ? cachedPomo.optInt("phaseLengthSec", 1500) : 1500))
+                                    .put("cur", cachedPomo != null ? cachedPomo.optInt("cur", 0) : 0)
+                                    .put("total", cachedPomo != null ? cachedPomo.optInt("total", 4) : 4);
+                            if (cachedPomo != null && cachedPomo.has("subject")) {
+                                freshPomo.put("subject", cachedPomo.opt("subject"));
+                            }
+                            snap.put("pomo", freshPomo);
                         }
                         saveSnapshot(ctx, snap);
                     }

@@ -26,7 +26,19 @@ function copyDir(src, dst) {
 
 // 1. Copy widget Java classes
 fs.mkdirSync(JAVA_DST, { recursive: true });
-for (const file of ['M2028WidgetStore.java', 'M2028WidgetProvider.java', 'M2028WidgetBridgePlugin.java']) {
+for (const file of [
+  'M2028WidgetStore.java',
+  'M2028WidgetProvider.java',
+  'M2028WidgetBridgePlugin.java',
+  'M2028WidgetArt.java',
+  'M2028WidgetRenderer.java',
+  'M2028WidgetBaseProvider.java',
+  'M2028PomodoroWidgetProvider.java',
+  'M2028TasksWidgetProvider.java',
+  'M2028HabitsWidgetProvider.java',
+  'M2028DailyCheckWidgetProvider.java',
+  'M2028NotesWidgetProvider.java'
+]) {
   const src = path.join(WIDGET_SRC, file);
   if (!fs.existsSync(src)) throw new Error(`Missing widget source: ${src}`);
   fs.copyFileSync(src, path.join(JAVA_DST, file));
@@ -56,13 +68,23 @@ if (!/<activity\b[^>]*MainActivity[^>]*android:resizeableActivity=/.test(manifes
   );
 }
 manifest = manifest.replace(/\s*android:screenOrientation="(portrait|reversePortrait|sensorPortrait)"/g, '');
-if (!manifest.includes('M2028WidgetProvider')) {
+{
+  // Insert every widget receiver (legacy + the 5 themed widgets) that is not
+  // already declared, so partially-wired manifests pick up new receivers too.
   const snippet = fs.readFileSync(path.join(WIDGET_SRC, 'AndroidManifest-widget-snippet.xml'), 'utf8')
     .replace(/<!--[\s\S]*?-->\s*/g, '')
     .trim();
-  const closeIdx = manifest.lastIndexOf('</application>');
-  if (closeIdx < 0) throw new Error('Could not find </application> in AndroidManifest.xml');
-  manifest = manifest.slice(0, closeIdx) + '    ' + snippet.replace(/\r?\n/g, '\n    ') + '\n\n' + manifest.slice(closeIdx);
+  const receivers = snippet.split(/(?=<receiver\b)/).map((s) => s.trim()).filter((s) => s.startsWith('<receiver'));
+  for (const receiver of receivers) {
+    const nameMatch = receiver.match(/android:name="([^"]+)"/);
+    if (!nameMatch) continue;
+    const shortName = nameMatch[1].startsWith('.') ? nameMatch[1] : '.' + nameMatch[1].replace(/^com\.aviatcode\.m2028\./, '');
+    const fullName = 'com.aviatcode.m2028.' + shortName.slice(1);
+    if (manifest.includes(`android:name="${shortName}"`) || manifest.includes(`android:name="${fullName}"`)) continue;
+    const closeIdx = manifest.lastIndexOf('</application>');
+    if (closeIdx < 0) throw new Error('Could not find </application> in AndroidManifest.xml');
+    manifest = manifest.slice(0, closeIdx) + '    ' + receiver.replace(/\r?\n/g, '\n    ') + '\n' + manifest.slice(closeIdx);
+  }
 }
 // 3b. Notification permissions for @capacitor/local-notifications (idempotent)
 // - POST_NOTIFICATIONS: Android 13+ runtime permission (requested in-app via the plugin)
@@ -392,6 +414,14 @@ fs.writeFileSync(
   `# M2028 cold start + home-screen widget hot path
 Lcom/aviatcode/m2028/MainActivity;
 Lcom/aviatcode/m2028/M2028WidgetProvider;
+Lcom/aviatcode/m2028/M2028WidgetBaseProvider;
+Lcom/aviatcode/m2028/M2028PomodoroWidgetProvider;
+Lcom/aviatcode/m2028/M2028TasksWidgetProvider;
+Lcom/aviatcode/m2028/M2028HabitsWidgetProvider;
+Lcom/aviatcode/m2028/M2028DailyCheckWidgetProvider;
+Lcom/aviatcode/m2028/M2028NotesWidgetProvider;
+Lcom/aviatcode/m2028/M2028WidgetRenderer;
+Lcom/aviatcode/m2028/M2028WidgetArt;
 Lcom/aviatcode/m2028/M2028WidgetStore;
 Lcom/aviatcode/m2028/M2028WidgetBridgePlugin;
 HSPLcom/aviatcode/m2028/MainActivity;->onCreate(Landroid/os/Bundle;)V
@@ -401,8 +431,16 @@ HSPLcom/aviatcode/m2028/M2028WidgetProvider;->onUpdate(Landroid/content/Context;
 HSPLcom/aviatcode/m2028/M2028WidgetProvider;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V
 HSPLcom/aviatcode/m2028/M2028WidgetProvider;->updateOne(Landroid/content/Context;Landroid/appwidget/AppWidgetManager;ILorg/json/JSONObject;Landroid/os/Bundle;)V
 HSPLcom/aviatcode/m2028/M2028WidgetProvider;->refreshAll(Landroid/content/Context;Lorg/json/JSONObject;)V
+HSPLcom/aviatcode/m2028/M2028WidgetBaseProvider;->onUpdate(Landroid/content/Context;Landroid/appwidget/AppWidgetManager;[I)V
+HSPLcom/aviatcode/m2028/M2028WidgetBaseProvider;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V
+HSPLcom/aviatcode/m2028/M2028WidgetRenderer;->update(Landroid/content/Context;Landroid/appwidget/AppWidgetManager;ILjava/lang/String;ILorg/json/JSONObject;Landroid/os/Bundle;)V
+HSPLcom/aviatcode/m2028/M2028WidgetArt;->palette(Lorg/json/JSONObject;)Lcom/aviatcode/m2028/M2028WidgetArt$Palette;
+HSPLcom/aviatcode/m2028/M2028WidgetArt;->renderBackground(Ljava/lang/String;Lcom/aviatcode/m2028/M2028WidgetArt$Palette;II)Landroid/graphics/Bitmap;
+HSPLcom/aviatcode/m2028/M2028PomodoroWidgetProvider;->refreshAll(Landroid/content/Context;Lorg/json/JSONObject;)V
 HSPLcom/aviatcode/m2028/M2028WidgetStore;->getSnapshot(Landroid/content/Context;)Lorg/json/JSONObject;
 HSPLcom/aviatcode/m2028/M2028WidgetStore;->saveSnapshot(Landroid/content/Context;Lorg/json/JSONObject;)V
+HSPLcom/aviatcode/m2028/M2028WidgetStore;->pullSnapshotFromSupabaseAsync(Landroid/content/Context;Ljava/lang/Runnable;)V
+HSPLcom/aviatcode/m2028/M2028WidgetStore;->dayObj(Lorg/json/JSONObject;Ljava/lang/String;)Lorg/json/JSONObject;
 HSPLcom/aviatcode/m2028/M2028WidgetBridgePlugin;->updateSnapshot(Lcom/getcapacitor/PluginCall;)V
 HSPLcom/aviatcode/m2028/M2028WidgetBridgePlugin;->drainPendingActions(Lcom/getcapacitor/PluginCall;)V
 HSPLcom/aviatcode/m2028/M2028WidgetBridgePlugin;->load()V

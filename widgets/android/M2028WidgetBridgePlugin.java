@@ -7,6 +7,7 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -32,10 +33,13 @@ public class M2028WidgetBridgePlugin extends Plugin {
         if (intent == null) return;
         String action = intent.getStringExtra(M2028WidgetProvider.EXTRA_LAUNCH_ACTION);
         if (action == null || action.isEmpty()) return;
+        String actionId = intent.getStringExtra(M2028WidgetProvider.EXTRA_LAUNCH_ID);
         intent.removeExtra(M2028WidgetProvider.EXTRA_LAUNCH_ACTION);
+        intent.removeExtra(M2028WidgetProvider.EXTRA_LAUNCH_ID);
         try {
             JSONObject act = new JSONObject();
             act.put("action", action);
+            if (actionId != null && !actionId.isEmpty()) act.put("id", actionId);
             M2028WidgetStore.queueAction(getContext(), act);
         } catch (Exception ignored) {}
     }
@@ -84,6 +88,14 @@ public class M2028WidgetBridgePlugin extends Plugin {
 
     @PluginMethod
     public void ackPendingActions(PluginCall call) {
+        String raw = call.getString("actions");
+        if (raw != null && !raw.isEmpty()) {
+            try {
+                M2028WidgetStore.ackActions(getContext(), new JSONArray(raw));
+                call.resolve();
+                return;
+            } catch (Exception ignored) {}
+        }
         M2028WidgetStore.clearPendingActions(getContext());
         call.resolve();
     }

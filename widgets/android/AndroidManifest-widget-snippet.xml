@@ -15,3 +15,63 @@
         android:name="android.appwidget.provider"
         android:resource="@xml/m2028_widget_info" />
 </receiver>
+<receiver
+    android:name=".M2028PomodoroWidgetProvider"
+    android:exported="true"
+    android:label="@string/m2028_widget_pomodoro_label">
+    <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="com.aviatcode.m2028.WIDGET_ACTION" />
+    </intent-filter>
+    <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/m2028_widget_pomodoro_info" />
+</receiver>
+<receiver
+    android:name=".M2028TasksWidgetProvider"
+    android:exported="true"
+    android:label="@string/m2028_widget_tasks_label">
+    <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="com.aviatcode.m2028.WIDGET_ACTION" />
+    </intent-filter>
+    <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/m2028_widget_tasks_info" />
+</receiver>
+<receiver
+    android:name=".M2028HabitsWidgetProvider"
+    android:exported="true"
+    android:label="@string/m2028_widget_habits_label">
+    <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="com.aviatcode.m2028.WIDGET_ACTION" />
+    </intent-filter>
+    <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/m2028_widget_habits_info" />
+</receiver>
+<receiver
+    android:name=".M2028DailyCheckWidgetProvider"
+    android:exported="true"
+    android:label="@string/m2028_widget_dailycheck_label">
+    <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="com.aviatcode.m2028.WIDGET_ACTION" />
+    </intent-filter>
+    <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/m2028_widget_dailycheck_info" />
+</receiver>
+<receiver
+    android:name=".M2028NotesWidgetProvider"
+    android:exported="true"
+    android:label="@string/m2028_widget_notes_label">
+    <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="com.aviatcode.m2028.WIDGET_ACTION" />
+    </intent-filter>
+    <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/m2028_widget_notes_info" />
+</receiver>

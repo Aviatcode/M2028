@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/wg_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:src="@drawable/m2028_card_light"
+        android:contentDescription="" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:gravity="center_horizontal"
+        android:paddingLeft="9dp"
+        android:paddingRight="9dp"
+        android:paddingTop="5dp"
+        android:paddingBottom="4dp">
+
+        <FrameLayout
+            android:id="@+id/wg_pomo_pill"
+            android:layout_width="wrap_content"
+            android:layout_height="17dp">
+
+            <ImageView
+                android:id="@+id/wg_pomo_pill_bg"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitXY"
+                android:src="@drawable/m2028_shape_pill"
+                android:tint="#FFD6F2E8"
+                android:contentDescription="" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingLeft="9dp"
+                android:paddingRight="9dp">
+
+                <TextView
+                    android:id="@+id/wg_pomo_pill_dot"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="●"
+                    android:textColor="#FF0E9C84"
+                    android:textSize="5.5sp" />
+
+                <TextView
+                    android:id="@+id/wg_pomo_pill_tx"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="3dp"
+                    android:text="FOCUS SESSION"
+                    android:textColor="#FF0E9C84"
+                    android:textSize="7.5sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.08"
+                    android:maxLines="1" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/wg_clock_wrap"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="1dp">
+
+            <ImageView
+                android:id="@+id/wg_clock_img"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitCenter"
+                android:src="@drawable/m2028_clock_preview"
+                android:contentDescription="" />
+
+            <Chronometer
+                android:id="@+id/wg_clock_time"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:text="25:00"
+                android:textColor="#FFF7ECDD"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/wg_pomo_session"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="0dp"
+            android:text="Session 1/4"
+            android:textColor="#FF5B7B72"
+            android:textSize="9sp"
+            android:maxLines="1" />
+
+        <FrameLayout
+            android:id="@+id/wg_pomo_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="24dp"
+            android:layout_marginTop="3dp">
+
+            <ImageView
+                android:id="@+id/wg_pomo_btn_bg"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitXY"
+                android:src="@drawable/m2028_shape_pill"
+                android:tint="#FF0E9C84"
+                android:contentDescription="" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingLeft="15dp"
+                android:paddingRight="17dp">
+
+                <ImageView
+                    android:id="@+id/wg_pomo_btn_ic"
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:src="@drawable/m2028_ic_play"
+                    android:tint="#FFFFFFFF"
+                    android:contentDescription="" />
+
+                <TextView
+                    android:id="@+id/wg_pomo_btn_tx"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="5dp"
+                    android:text="Resume"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:maxLines="1" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/wg_pomo_end"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="1dp"
+            android:text="End session"
+            android:textColor="#FF5B7B72"
+            android:textSize="9sp"
+            android:maxLines="1" />
+    </LinearLayout>
+</FrameLayout>

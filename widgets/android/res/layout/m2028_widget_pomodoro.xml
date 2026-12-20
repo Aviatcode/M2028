@@ -92,15 +92,36 @@
                 android:textStyle="bold" />
         </FrameLayout>
 
-        <TextView
-            android:id="@+id/wg_pomo_session"
+        <FrameLayout
+            android:id="@+id/wg_pomo_subj"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="0dp"
-            android:text="Session 1/4"
-            android:textColor="#FF5B7B72"
-            android:textSize="9sp"
-            android:maxLines="1" />
+            android:layout_height="19dp"
+            android:layout_marginTop="1dp">
+
+            <ImageView
+                android:id="@+id/wg_pomo_subj_bg"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitXY"
+                android:src="@drawable/m2028_shape_pill"
+                android:tint="#FFD6F2E8"
+                android:contentDescription="" />
+
+            <TextView
+                android:id="@+id/wg_pomo_subj_tx"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:paddingLeft="9dp"
+                android:paddingRight="9dp"
+                android:maxWidth="130dp"
+                android:text="Pick subject ⌄"
+                android:textColor="#FF5B7B72"
+                android:textSize="8.5sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
+        </FrameLayout>
 
         <FrameLayout
             android:id="@+id/wg_pomo_btn"

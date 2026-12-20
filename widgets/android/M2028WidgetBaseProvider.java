@@ -103,8 +103,35 @@ abstract class M2028WidgetBaseProvider extends AppWidgetProvider {
             snap = M2028WidgetStore.togglePomo(ctx);
         } else if ("pomo-end".equals(act)) {
             snap = M2028WidgetStore.endPomo(ctx);
+        } else if ("pomo-subject".equals(act)) {
+            if (arg != null && !arg.isEmpty()) snap = M2028WidgetStore.setPomoSubject(ctx, arg);
+        } else if (isLaunchAction(act)) {
+            launchFromWidget(ctx, act, arg);
+            return;
         }
         if (snap != null) M2028WidgetProvider.refreshAll(ctx, snap);
+    }
+
+    private static boolean isLaunchAction(String act) {
+        return "open-note".equals(act) || "new-note".equals(act) || "open-notes".equals(act)
+                || "open-tasks".equals(act) || "open-habits".equals(act)
+                || "open-pomo".equals(act) || "add-task".equals(act);
+    }
+
+    /** Open the M2028 app with a launch action (used by ListView row clicks). */
+    private static void launchFromWidget(Context ctx, String action, String id) {
+        try {
+            Intent i = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+            if (i == null) {
+                i = new Intent(Intent.ACTION_MAIN);
+                i.addCategory(Intent.CATEGORY_LAUNCHER);
+                i.setPackage(ctx.getPackageName());
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            i.putExtra(M2028WidgetProvider.EXTRA_LAUNCH_ACTION, action);
+            if (id != null && !id.isEmpty()) i.putExtra(M2028WidgetProvider.EXTRA_LAUNCH_ID, id);
+            ctx.startActivity(i);
+        } catch (Exception ignored) {}
     }
 
     private static boolean findHabitDone(JSONObject snap, String id) {

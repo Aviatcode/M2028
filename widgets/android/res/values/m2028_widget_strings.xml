@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="m2028_widget_pomodoro_label">M2028 Pomodoro Clock</string>
-    <string name="m2028_widget_pomodoro_desc">Focus timer with live countdown plus Resume and End session controls.</string>
+    <string name="m2028_widget_pomodoro_desc">Focus timer with live countdown, subject chooser, Resume and End session controls.</string>
     <string name="m2028_widget_tasks_label">M2028 Daily Tasks</string>
-    <string name="m2028_widget_tasks_desc">Today\'s top task with done toggle, delete, add date and quick add.</string>
+    <string name="m2028_widget_tasks_desc">Scrollable pending tasks with done toggle, delete, due date and quick add.</string>
     <string name="m2028_widget_habits_label">M2028 Daily Habits</string>
-    <string name="m2028_widget_habits_desc">Today\'s habits with streaks, progress and one-tap check-offs.</string>
+    <string name="m2028_widget_habits_desc">Scrollable daily habits with streaks, progress and one-tap check-offs.</string>
     <string name="m2028_widget_dailycheck_label">M2028 Daily Check</string>
     <string name="m2028_widget_dailycheck_desc">Exercise, workout and clean food check-off with progress.</string>
     <string name="m2028_widget_notes_label">M2028 Notes</string>
-    <string name="m2028_widget_notes_desc">Recent note preview with quick add and open in M2028 Notes.</string>
+    <string name="m2028_widget_notes_desc">Google Keep-style scrollable notes list with quick capture and open in M2028 Notes.</string>
 </resources>

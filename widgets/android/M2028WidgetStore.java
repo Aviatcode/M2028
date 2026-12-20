@@ -102,11 +102,23 @@ public final class M2028WidgetStore {
             p.put("phaseLengthSec", 1500); p.put("endTs", JSONObject.NULL);
             p.put("cur", 0); p.put("total", 4); p.put("subject", JSONObject.NULL);
             o.put("pomo", p);
+            o.put("subjects", defaultSubjects());
             JSONObject notes = new JSONObject();
             notes.put("count", 0); notes.put("items", new JSONArray());
             o.put("notes", notes);
         } catch (Exception ignored) {}
         return o;
+    }
+
+    private static JSONArray defaultSubjects() {
+        JSONArray a = new JSONArray();
+        a.put("AI/Python");
+        a.put("Polity");
+        a.put("History");
+        a.put("Economics");
+        a.put("Geography");
+        a.put("Other");
+        return a;
     }
 
     public static void saveAuthConfig(Context ctx, JSONObject cfg) {
@@ -325,6 +337,28 @@ public final class M2028WidgetStore {
                 JSONObject act = new JSONObject();
                 act.put("action", "pomo-toggle");
                 act.put("run", nextRun);
+                queueAction(ctx, act);
+                saveSnapshot(ctx, snap);
+            } catch (Exception ignored) {}
+            return snap;
+        }
+    }
+
+    /** Set the Pomodoro subject from the widget, queueing pomo-subject for the app. */
+    public static JSONObject setPomoSubject(Context ctx, String subject) {
+        synchronized (STATE_LOCK) {
+            JSONObject snap = getSnapshot(ctx);
+            try {
+                String name = subject == null ? "" : subject.trim();
+                JSONObject p = snap.optJSONObject("pomo");
+                if (p == null) p = new JSONObject();
+                if (name.isEmpty()) p.put("subject", JSONObject.NULL);
+                else p.put("subject", name);
+                snap.put("pomo", p);
+
+                JSONObject act = new JSONObject();
+                act.put("action", "pomo-subject");
+                act.put("subject", name);
                 queueAction(ctx, act);
                 saveSnapshot(ctx, snap);
             } catch (Exception ignored) {}
@@ -617,6 +651,30 @@ public final class M2028WidgetStore {
             } else {
                 break;
             }
+        }
+        return streak;
+    }
+
+    /** Consecutive scheduled days completed for one habit, mirroring the web app's calcHabitStreak. */
+    private static int calcHabitStreak(JSONObject hdAll, JSONObject h) {
+        if (hdAll == null || h == null) return 0;
+        String id = h.optString("id");
+        if (id.isEmpty()) return 0;
+        int streak = 0;
+        Calendar c = Calendar.getInstance();
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        JSONObject today = dayObj(hdAll, fmt.format(c.getTime()));
+        boolean scheduledToday = habitScheduledToday(h, c.get(Calendar.DAY_OF_WEEK));
+        if (!scheduledToday || today == null || !Boolean.TRUE.equals(today.opt(id))) {
+            c.add(Calendar.DAY_OF_MONTH, -1);
+        }
+        for (int i = 0; i < 366; i++) {
+            if (habitScheduledToday(h, c.get(Calendar.DAY_OF_WEEK))) {
+                JSONObject day = dayObj(hdAll, fmt.format(c.getTime()));
+                if (day == null || !Boolean.TRUE.equals(day.opt(id))) break;
+                streak++;
+            }
+            c.add(Calendar.DAY_OF_MONTH, -1);
         }
         return streak;
     }
@@ -970,7 +1028,8 @@ public final class M2028WidgetStore {
                             todayHabs.put(new JSONObject()
                                     .put("id", h.optString("id"))
                                     .put("label", h.optString("label", "Habit"))
-                                    .put("done", done));
+                                    .put("done", done)
+                                    .put("streak", calcHabitStreak(hdAll, h)));
                         }
 
                         boolean ex = dcRow != null && Boolean.TRUE.equals(dcRow.opt("ex"));
@@ -985,10 +1044,11 @@ public final class M2028WidgetStore {
                             String tid = t.optString("id");
                             if (pendingTaskDeletes.contains(tid) || pendingTaskIds.contains(tid)) continue;
                             totalPending++;
-                            if (pendingTasks.length() < 8) {
+                            if (pendingTasks.length() < 50) {
                                 pendingTasks.put(new JSONObject()
                                         .put("id", t.optString("id"))
                                         .put("text", t.optString("text"))
+                                        .put("date", t.isNull("date") ? "" : t.optString("date", ""))
                                         .put("done", false));
                             }
                         }
@@ -1022,6 +1082,9 @@ public final class M2028WidgetStore {
                         snap.put("version", 3);
                         snap.put("date", ds);
                         snap.put("streak", streak);
+                        if (!snap.has("subjects") || snap.optJSONArray("subjects") == null) {
+                            snap.put("subjects", defaultSubjects());
+                        }
                         if (keepCachedHabits) {
                             snap.put("habitsDone", cached.optInt("habitsDone", 0));
                             snap.put("habitsTotal", cached.optInt("habitsTotal", 0));

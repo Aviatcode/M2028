@@ -17,8 +17,8 @@
         android:orientation="vertical"
         android:paddingLeft="10dp"
         android:paddingRight="10dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="5dp">
+        android:paddingTop="7dp"
+        android:paddingBottom="4dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -67,341 +67,41 @@
             android:tint="#FF0E9C84"
             android:contentDescription="" />
 
-        <FrameLayout
-            android:id="@+id/wg_habit1"
+        <ListView
+            android:id="@+id/wg_list"
             android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:layout_marginTop="4dp">
-            <ImageView
-                android:id="@+id/wg_habit1_bg"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="fitXY"
-                android:src="@drawable/m2028_shape_row"
-                android:tint="#FFE8F5F0"
-                android:contentDescription="" />
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingLeft="7dp"
-                android:paddingRight="7dp">
-                <FrameLayout
-                    android:layout_width="16dp"
-                    android:layout_height="16dp">
-                    <ImageView
-                        android:id="@+id/wg_habit1_dot"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:src="@drawable/m2028_shape_badge"
-                        android:visibility="gone"
-                        android:contentDescription="" />
-                    <ImageView
-                        android:id="@+id/wg_habit1_ic"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:src="@drawable/m2028_ic_square"
-                        android:tint="#FF5B7B72"
-                        android:contentDescription="" />
-                </FrameLayout>
-                <TextView
-                    android:id="@+id/wg_habit1_tx"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginLeft="6dp"
-                    android:text="Study"
-                    android:textColor="#FF122C25"
-                    android:textSize="10.5sp"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-                <TextView
-                    android:id="@+id/wg_habit1_st"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="4dp"
-                    android:text="[0]"
-                    android:textColor="#FF5B7B72"
-                    android:textSize="8.5sp"
-                    android:textStyle="bold"
-                    android:maxLines="1" />
-            </LinearLayout>
-        </FrameLayout>
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="4dp"
+            android:divider="@android:color/transparent"
+            android:dividerHeight="3dp"
+            android:listSelector="@android:color/transparent"
+            android:scrollbars="none"
+            android:overScrollMode="never" />
 
-        <FrameLayout
-            android:id="@+id/wg_habit2"
+        <TextView
+            android:id="@+id/wg_empty"
             android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:layout_marginTop="3dp">
-            <ImageView
-                android:id="@+id/wg_habit2_bg"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="fitXY"
-                android:src="@drawable/m2028_shape_row"
-                android:tint="#FFE8F5F0"
-                android:contentDescription="" />
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingLeft="7dp"
-                android:paddingRight="7dp">
-                <FrameLayout
-                    android:layout_width="16dp"
-                    android:layout_height="16dp">
-                    <ImageView
-                        android:id="@+id/wg_habit2_dot"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:src="@drawable/m2028_shape_badge"
-                        android:visibility="gone"
-                        android:contentDescription="" />
-                    <ImageView
-                        android:id="@+id/wg_habit2_ic"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:src="@drawable/m2028_ic_square"
-                        android:tint="#FF5B7B72"
-                        android:contentDescription="" />
-                </FrameLayout>
-                <TextView
-                    android:id="@+id/wg_habit2_tx"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginLeft="6dp"
-                    android:text="Dal in mandir (1x/wk)"
-                    android:textColor="#FF122C25"
-                    android:textSize="10.5sp"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-                <TextView
-                    android:id="@+id/wg_habit2_st"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="4dp"
-                    android:text="[0]"
-                    android:textColor="#FF5B7B72"
-                    android:textSize="8.5sp"
-                    android:textStyle="bold"
-                    android:maxLines="1" />
-            </LinearLayout>
-        </FrameLayout>
-
-        <FrameLayout
-            android:id="@+id/wg_habit3"
-            android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:layout_marginTop="3dp">
-            <ImageView
-                android:id="@+id/wg_habit3_bg"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="fitXY"
-                android:src="@drawable/m2028_shape_row"
-                android:tint="#FFE8F5F0"
-                android:contentDescription="" />
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingLeft="7dp"
-                android:paddingRight="7dp">
-                <FrameLayout
-                    android:layout_width="16dp"
-                    android:layout_height="16dp">
-                    <ImageView
-                        android:id="@+id/wg_habit3_dot"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:src="@drawable/m2028_shape_badge"
-                        android:visibility="gone"
-                        android:contentDescription="" />
-                    <ImageView
-                        android:id="@+id/wg_habit3_ic"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:src="@drawable/m2028_ic_square"
-                        android:tint="#FF5B7B72"
-                        android:contentDescription="" />
-                </FrameLayout>
-                <TextView
-                    android:id="@+id/wg_habit3_tx"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginLeft="6dp"
-                    android:text="Work"
-                    android:textColor="#FF122C25"
-                    android:textSize="10.5sp"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-                <TextView
-                    android:id="@+id/wg_habit3_st"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="4dp"
-                    android:text="[0]"
-                    android:textColor="#FF5B7B72"
-                    android:textSize="8.5sp"
-                    android:textStyle="bold"
-                    android:maxLines="1" />
-            </LinearLayout>
-        </FrameLayout>
-
-        <FrameLayout
-            android:id="@+id/wg_habit4"
-            android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:layout_marginTop="3dp"
-            android:visibility="gone">
-            <ImageView
-                android:id="@+id/wg_habit4_bg"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="fitXY"
-                android:src="@drawable/m2028_shape_row"
-                android:tint="#FFE8F5F0"
-                android:contentDescription="" />
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingLeft="7dp"
-                android:paddingRight="7dp">
-                <FrameLayout
-                    android:layout_width="16dp"
-                    android:layout_height="16dp">
-                    <ImageView
-                        android:id="@+id/wg_habit4_dot"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:src="@drawable/m2028_shape_badge"
-                        android:visibility="gone"
-                        android:contentDescription="" />
-                    <ImageView
-                        android:id="@+id/wg_habit4_ic"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:src="@drawable/m2028_ic_square"
-                        android:tint="#FF5B7B72"
-                        android:contentDescription="" />
-                </FrameLayout>
-                <TextView
-                    android:id="@+id/wg_habit4_tx"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginLeft="6dp"
-                    android:text="Habit"
-                    android:textColor="#FF122C25"
-                    android:textSize="10.5sp"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-                <TextView
-                    android:id="@+id/wg_habit4_st"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="4dp"
-                    android:text="[0]"
-                    android:textColor="#FF5B7B72"
-                    android:textSize="8.5sp"
-                    android:textStyle="bold"
-                    android:maxLines="1" />
-            </LinearLayout>
-        </FrameLayout>
-
-        <FrameLayout
-            android:id="@+id/wg_habit5"
-            android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:layout_marginTop="3dp"
-            android:visibility="gone">
-            <ImageView
-                android:id="@+id/wg_habit5_bg"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="fitXY"
-                android:src="@drawable/m2028_shape_row"
-                android:tint="#FFE8F5F0"
-                android:contentDescription="" />
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingLeft="7dp"
-                android:paddingRight="7dp">
-                <FrameLayout
-                    android:layout_width="16dp"
-                    android:layout_height="16dp">
-                    <ImageView
-                        android:id="@+id/wg_habit5_dot"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:src="@drawable/m2028_shape_badge"
-                        android:visibility="gone"
-                        android:contentDescription="" />
-                    <ImageView
-                        android:id="@+id/wg_habit5_ic"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:src="@drawable/m2028_ic_square"
-                        android:tint="#FF5B7B72"
-                        android:contentDescription="" />
-                </FrameLayout>
-                <TextView
-                    android:id="@+id/wg_habit5_tx"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginLeft="6dp"
-                    android:text="Habit"
-                    android:textColor="#FF122C25"
-                    android:textSize="10.5sp"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-                <TextView
-                    android:id="@+id/wg_habit5_st"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="4dp"
-                    android:text="[0]"
-                    android:textColor="#FF5B7B72"
-                    android:textSize="8.5sp"
-                    android:textStyle="bold"
-                    android:maxLines="1" />
-            </LinearLayout>
-        </FrameLayout>
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="4dp"
+            android:gravity="center"
+            android:text="No habits scheduled today"
+            android:textColor="#FF5B7B72"
+            android:textSize="9.5sp" />
 
         <TextView
             android:id="@+id/wg_habits_more"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="1dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="1dp"
             android:gravity="center"
-            android:paddingTop="4dp"
-            android:paddingBottom="3dp"
             android:text="Show all ⌄"
             android:textColor="#FF0E9C84"
-            android:textSize="9.5sp"
+            android:textSize="9sp"
             android:textStyle="bold"
             android:maxLines="1" />
-
-        <TextView
-            android:id="@+id/wg_habits_empty"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center"
-            android:text="No habits scheduled today"
-            android:textColor="#FF5B7B72"
-            android:textSize="9.5sp"
-            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

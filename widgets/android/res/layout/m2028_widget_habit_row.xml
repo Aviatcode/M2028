@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wg_row_root"
+    android:layout_width="match_parent"
+    android:layout_height="26dp">
+
+    <ImageView
+        android:id="@+id/wg_row_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:src="@drawable/m2028_shape_row"
+        android:tint="#FFE8F5F0"
+        android:contentDescription="" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="7dp"
+        android:paddingRight="7dp">
+
+        <FrameLayout
+            android:layout_width="16dp"
+            android:layout_height="16dp">
+
+            <ImageView
+                android:id="@+id/wg_row_dot"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:src="@drawable/m2028_shape_badge"
+                android:visibility="gone"
+                android:contentDescription="" />
+
+            <ImageView
+                android:id="@+id/wg_row_ck"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:src="@drawable/m2028_ic_square"
+                android:tint="#FF5B7B72"
+                android:contentDescription="" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/wg_row_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginLeft="6dp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textColor="#FF122C25"
+            android:textSize="10.5sp" />
+
+        <TextView
+            android:id="@+id/wg_row_streak"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="4dp"
+            android:maxLines="1"
+            android:text="[0]"
+            android:textColor="#FF5B7B72"
+            android:textSize="8.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</FrameLayout>

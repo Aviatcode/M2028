@@ -61,22 +61,22 @@ Create an iOS Shortcut calling **Run Script → M2028** with **Texts** input:
 
 | Widget | Provider class | Layout | What you can do in place |
 |---|---|---|---|
-| **M2028 Pomodoro Clock** | `M2028PomodoroWidgetProvider` | `m2028_widget_pomodoro.xml` | Live countdown ring + Start/Pause/Resume, End session; tap clock to open Focus |
-| **M2028 Daily Tasks** | `M2028TasksWidgetProvider` | `m2028_widget_tasks.xml` | Toggle the top task done, delete it, open the date/app, quick add via the app |
-| **M2028 Daily Habits** | `M2028HabitsWidgetProvider` | `m2028_widget_habits.xml` | Tap habits to check off today, streak badges, progress bar, “Show all” opens the app |
+| **M2028 Pomodoro Clock** | `M2028PomodoroWidgetProvider` | `m2028_widget_pomodoro.xml` | Live countdown ring, clickable subject pill (cycles subjects), Start/Pause/Resume, End session; tap clock to open Focus |
+| **M2028 Daily Tasks** | `M2028TasksWidgetProvider` | `m2028_widget_tasks.xml` | Scrollable pending tasks (`ListView`, up to 50) with done toggle, delete `×`, due-date link and quick add |
+| **M2028 Daily Habits** | `M2028HabitsWidgetProvider` | `m2028_widget_habits.xml` | Scrollable daily habits (`ListView`, up to 40) with streak badges, progress bar and one-tap check-offs; “Show all” opens the app |
 | **M2028 Daily Check** | `M2028DailyCheckWidgetProvider` | `m2028_widget_dailycheck.xml` | Tap Exercise / Workout / Food clean to toggle, progress bar |
-| **M2028 Notes** (4×2, resizes to 2×2) | `M2028NotesWidgetProvider` | `m2028_widget_notes.xml` | Latest note preview, “+ Add note” and tap note to open it in the app |
+| **M2028 Notes** (4×2, resizes to 2×2) | `M2028NotesWidgetProvider` | `m2028_widget_notes.xml` | Google Keep-style layout: `Take a note...` bar, scrollable rounded note cards (`ListView`, up to 60), `+ Add note` footer |
 
-The legacy combined **M2028 Tracker** widget (`M2028WidgetProvider`) is still shipped alongside them.
+All 5 widgets ship dedicated static picker previews (`m2028_widget_<kind>_preview.xml` for Android 12+ and `res/drawable-xhdpi/m2028_widget_<kind>_preview_img.png` for older launchers). The scrollable widgets share `M2028WidgetService` + `M2028WidgetFactory` (`m2028_widget_{note,task,habit}_row.xml`). The legacy combined **M2028 Tracker** widget (`M2028WidgetProvider`) is still shipped alongside them.
 
-1. Copy **all** Java files in `widgets/android/` (store, base provider, renderer, art, legacy provider, the 5 widget providers, and `M2028WidgetBridgePlugin.java`) into your Capacitor `android/app/src/main/java/<your-package>/` folder (update `package com.example.m2028;`). `mobile-app/scripts/wire-android.mjs` does this automatically for the M2028 Capacitor shell.
-2. Copy `widgets/android/res/layout/*.xml`, `res/xml/*.xml`, `res/values/m2028_widget_strings.xml`, and `res/drawable/*.xml` into `android/app/src/main/res/`.
-3. Merge `AndroidManifest-widget-snippet.xml` into `android/app/src/main/AndroidManifest.xml` (all 6 `<receiver>` entries: legacy + 5 new widgets).
+1. Copy **all** Java files in `widgets/android/` (store, base provider, renderer, service, factory, art, legacy provider, the 5 widget providers, and `M2028WidgetBridgePlugin.java`) into your Capacitor `android/app/src/main/java/<your-package>/` folder (update `package com.example.m2028;`). `mobile-app/scripts/wire-android.mjs` does this automatically for the M2028 Capacitor shell.
+2. Copy `widgets/android/res/layout/*.xml`, `res/xml/*.xml`, `res/values/m2028_widget_strings.xml`, `res/drawable/*.xml`, and `res/drawable-xhdpi/m2028_widget_*_preview_img.png` into `android/app/src/main/res/`.
+3. Merge `AndroidManifest-widget-snippet.xml` into `android/app/src/main/AndroidManifest.xml` (all 6 `<receiver>` entries + the `.M2028WidgetService` `<service>` bound with `BIND_REMOTEVIEWS`).
 4. Register the plugin in `MainActivity.java`:
    ```java
    registerPlugin(M2028WidgetBridgePlugin.class);
    ```
-5. `widget-bridge.js` automatically detects `Capacitor.Plugins.WidgetBridge`, pushes live snapshots (theme, habits, tasks, notes, Pomodoro, Daily Check), syncs auth config, and drains queued offline taps whenever the app opens or resumes. Widget app launches carry `m2028_action` (and `m2028_action_id` when relevant) so the app opens the right tab/sheet; `pomo-toggle`, `pomo-end`, `toggle-*`, `delete-task`, `add-task`, `habits-toggle`, `open-*` are handled directly in place or queued offline and replayed once.
+5. `widget-bridge.js` automatically detects `Capacitor.Plugins.WidgetBridge`, pushes live snapshots (theme, habits, tasks, notes, Pomodoro + subject list, Daily Check), syncs auth config, and drains queued offline taps whenever the app opens or resumes. Widget app launches carry `m2028_action` (and `m2028_action_id` when relevant) so the app opens the right tab/sheet; `pomo-toggle`, `pomo-end`, `pomo-subject`, `toggle-*`, `delete-task`, `add-task`, `habits-toggle`, `open-*` are handled directly in place or queued offline and replayed once. To remove a placed widget from the Android home screen, long-press it and drag to **Remove**.
 
 #### App icon and notification icon
 - `widgets/android/res/mipmap-anydpi-v26/ic_launcher*.xml` defines the adaptive icon as a black background plus the white **AM** glyph foreground, scaled down so the launcher's 72dp mask never clips it (the legacy square icon uses the literal 5% reduction; the round/adaptive layers use 0.92× so every glyph pixel stays inside a circular mask). The foreground is also declared as `<monochrome>` for Android 13+ themed icons.

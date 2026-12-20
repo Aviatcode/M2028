@@ -32,6 +32,8 @@ for (const file of [
   'M2028WidgetBridgePlugin.java',
   'M2028WidgetArt.java',
   'M2028WidgetRenderer.java',
+  'M2028WidgetService.java',
+  'M2028WidgetFactory.java',
   'M2028WidgetBaseProvider.java',
   'M2028PomodoroWidgetProvider.java',
   'M2028TasksWidgetProvider.java',
@@ -69,21 +71,27 @@ if (!/<activity\b[^>]*MainActivity[^>]*android:resizeableActivity=/.test(manifes
 }
 manifest = manifest.replace(/\s*android:screenOrientation="(portrait|reversePortrait|sensorPortrait)"/g, '');
 {
-  // Insert every widget receiver (legacy + the 5 themed widgets) that is not
-  // already declared, so partially-wired manifests pick up new receivers too.
+  // Insert every widget receiver and RemoteViewsService (legacy + 5 themed widgets)
+  // that is not already declared, so partially-wired manifests pick up new entries too.
   const snippet = fs.readFileSync(path.join(WIDGET_SRC, 'AndroidManifest-widget-snippet.xml'), 'utf8')
     .replace(/<!--[\s\S]*?-->\s*/g, '')
     .trim();
-  const receivers = snippet.split(/(?=<receiver\b)/).map((s) => s.trim()).filter((s) => s.startsWith('<receiver'));
-  for (const receiver of receivers) {
-    const nameMatch = receiver.match(/android:name="([^"]+)"/);
+  if (!snippet.includes('android:name=".M2028WidgetService"')) {
+    throw new Error('AndroidManifest-widget-snippet.xml must declare .M2028WidgetService');
+  }
+  const entries = snippet
+    .split(/(?=<(?:receiver|service)\b)/)
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith('<receiver') || s.startsWith('<service'));
+  for (const entry of entries) {
+    const nameMatch = entry.match(/android:name="([^"]+)"/);
     if (!nameMatch) continue;
     const shortName = nameMatch[1].startsWith('.') ? nameMatch[1] : '.' + nameMatch[1].replace(/^com\.aviatcode\.m2028\./, '');
     const fullName = 'com.aviatcode.m2028.' + shortName.slice(1);
     if (manifest.includes(`android:name="${shortName}"`) || manifest.includes(`android:name="${fullName}"`)) continue;
     const closeIdx = manifest.lastIndexOf('</application>');
     if (closeIdx < 0) throw new Error('Could not find </application> in AndroidManifest.xml');
-    manifest = manifest.slice(0, closeIdx) + '    ' + receiver.replace(/\r?\n/g, '\n    ') + '\n' + manifest.slice(closeIdx);
+    manifest = manifest.slice(0, closeIdx) + '    ' + entry.replace(/\r?\n/g, '\n    ') + '\n' + manifest.slice(closeIdx);
   }
 }
 // 3b. Notification permissions for @capacitor/local-notifications (idempotent)
@@ -360,6 +368,27 @@ public class MainActivity extends BridgeActivity {
       throw new Error('android/app/src/main/assets/capacitor.config.json is stale (missing LocalNotifications.smallIcon). Run "npx cap sync android" before wire:android.');
     }
   }
+  // Verify widget row layouts and per-widget picker previews (XML + xhdpi PNG) landed.
+  for (const row of ['m2028_widget_note_row.xml', 'm2028_widget_task_row.xml', 'm2028_widget_habit_row.xml']) {
+    const rowPath = path.join(RES_DST, 'layout', row);
+    if (!fs.existsSync(rowPath)) throw new Error(`Missing widget row layout: ${rowPath}`);
+  }
+  for (const kind of ['pomodoro', 'tasks', 'habits', 'dailycheck', 'notes']) {
+    const previewLayout = path.join(RES_DST, 'layout', `m2028_widget_${kind}_preview.xml`);
+    if (!fs.existsSync(previewLayout)) throw new Error(`Missing widget preview layout: ${previewLayout}`);
+    const previewImg = path.join(RES_DST, 'drawable-xhdpi', `m2028_widget_${kind}_preview_img.png`);
+    if (!fs.existsSync(previewImg)) throw new Error(`Missing widget preview PNG: ${previewImg}`);
+    const [pw, ph] = pngDims(previewImg);
+    if (pw < 100 || ph < 100) throw new Error(`Unexpected preview PNG size for ${kind}: ${pw}x${ph}`);
+    const infoPath = path.join(RES_DST, 'xml', `m2028_widget_${kind}_info.xml`);
+    const infoXml = fs.readFileSync(infoPath, 'utf8');
+    if (!infoXml.includes(`android:previewLayout="@layout/m2028_widget_${kind}_preview"`)) {
+      throw new Error(`${infoPath} must reference android:previewLayout="@layout/m2028_widget_${kind}_preview"`);
+    }
+    if (!infoXml.includes(`android:previewImage="@drawable/m2028_widget_${kind}_preview_img"`)) {
+      throw new Error(`${infoPath} must reference android:previewImage="@drawable/m2028_widget_${kind}_preview_img"`);
+    }
+  }
 }
 
 // 6. R8 full mode + Baseline Profile (Jetpack ProfileInstaller / App Startup):
@@ -475,6 +504,8 @@ Lcom/aviatcode/m2028/M2028HabitsWidgetProvider;
 Lcom/aviatcode/m2028/M2028DailyCheckWidgetProvider;
 Lcom/aviatcode/m2028/M2028NotesWidgetProvider;
 Lcom/aviatcode/m2028/M2028WidgetRenderer;
+Lcom/aviatcode/m2028/M2028WidgetService;
+Lcom/aviatcode/m2028/M2028WidgetFactory;
 Lcom/aviatcode/m2028/M2028WidgetArt;
 Lcom/aviatcode/m2028/M2028WidgetStore;
 Lcom/aviatcode/m2028/M2028WidgetBridgePlugin;
@@ -488,6 +519,9 @@ HSPLcom/aviatcode/m2028/M2028WidgetProvider;->refreshAll(Landroid/content/Contex
 HSPLcom/aviatcode/m2028/M2028WidgetBaseProvider;->onUpdate(Landroid/content/Context;Landroid/appwidget/AppWidgetManager;[I)V
 HSPLcom/aviatcode/m2028/M2028WidgetBaseProvider;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V
 HSPLcom/aviatcode/m2028/M2028WidgetRenderer;->update(Landroid/content/Context;Landroid/appwidget/AppWidgetManager;ILjava/lang/String;ILorg/json/JSONObject;Landroid/os/Bundle;)V
+HSPLcom/aviatcode/m2028/M2028WidgetService;->onGetViewFactory(Landroid/content/Intent;)Landroid/widget/RemoteViewsService$RemoteViewsFactory;
+HSPLcom/aviatcode/m2028/M2028WidgetFactory;->onDataSetChanged()V
+HSPLcom/aviatcode/m2028/M2028WidgetFactory;->getViewAt(I)Landroid/widget/RemoteViews;
 HSPLcom/aviatcode/m2028/M2028WidgetArt;->palette(Lorg/json/JSONObject;)Lcom/aviatcode/m2028/M2028WidgetArt$Palette;
 HSPLcom/aviatcode/m2028/M2028WidgetArt;->renderBackground(Ljava/lang/String;Lcom/aviatcode/m2028/M2028WidgetArt$Palette;II)Landroid/graphics/Bitmap;
 HSPLcom/aviatcode/m2028/M2028PomodoroWidgetProvider;->refreshAll(Landroid/content/Context;Lorg/json/JSONObject;)V

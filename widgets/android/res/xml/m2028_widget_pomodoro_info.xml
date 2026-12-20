@@ -8,7 +8,8 @@
     android:minResizeHeight="110dp"
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/m2028_widget_pomodoro"
-    android:previewLayout="@layout/m2028_widget_pomodoro"
+    android:previewLayout="@layout/m2028_widget_pomodoro_preview"
+    android:previewImage="@drawable/m2028_widget_pomodoro_preview_img"
     android:description="@string/m2028_widget_pomodoro_desc"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen" />

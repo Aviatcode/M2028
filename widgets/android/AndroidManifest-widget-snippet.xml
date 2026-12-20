@@ -75,3 +75,7 @@
         android:name="android.appwidget.provider"
         android:resource="@xml/m2028_widget_notes_info" />
 </receiver>
+<service
+    android:name=".M2028WidgetService"
+    android:permission="android.permission.BIND_REMOTEVIEWS"
+    android:exported="false" />

@@ -8,7 +8,8 @@
     android:minResizeHeight="110dp"
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/m2028_widget_dailycheck"
-    android:previewLayout="@layout/m2028_widget_dailycheck"
+    android:previewLayout="@layout/m2028_widget_dailycheck_preview"
+    android:previewImage="@drawable/m2028_widget_dailycheck_preview_img"
     android:description="@string/m2028_widget_dailycheck_desc"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen" />

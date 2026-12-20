@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Paint;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
@@ -16,31 +18,16 @@ import org.json.JSONObject;
 /**
  * Binds the 5 M2028 home-screen widgets (Pomodoro, Tasks, Habits, Daily Check, Notes)
  * to their native RemoteViews layouts using the active M2028 theme palette.
+ * Notes, Tasks and Habits use a RemoteViewsService-backed ListView so long lists
+ * scroll in place while the header / footer stay pinned.
  */
 final class M2028WidgetRenderer {
 
     private M2028WidgetRenderer() {}
 
     static final int REQ_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-
-    private static final int[] HABIT_WRAP = {
-            R.id.wg_habit1, R.id.wg_habit2, R.id.wg_habit3, R.id.wg_habit4, R.id.wg_habit5
-    };
-    private static final int[] HABIT_BG = {
-            R.id.wg_habit1_bg, R.id.wg_habit2_bg, R.id.wg_habit3_bg, R.id.wg_habit4_bg, R.id.wg_habit5_bg
-    };
-    private static final int[] HABIT_DOT = {
-            R.id.wg_habit1_dot, R.id.wg_habit2_dot, R.id.wg_habit3_dot, R.id.wg_habit4_dot, R.id.wg_habit5_dot
-    };
-    private static final int[] HABIT_IC = {
-            R.id.wg_habit1_ic, R.id.wg_habit2_ic, R.id.wg_habit3_ic, R.id.wg_habit4_ic, R.id.wg_habit5_ic
-    };
-    private static final int[] HABIT_TX = {
-            R.id.wg_habit1_tx, R.id.wg_habit2_tx, R.id.wg_habit3_tx, R.id.wg_habit4_tx, R.id.wg_habit5_tx
-    };
-    private static final int[] HABIT_ST = {
-            R.id.wg_habit1_st, R.id.wg_habit2_st, R.id.wg_habit3_st, R.id.wg_habit4_st, R.id.wg_habit5_st
-    };
+    static final int TEMPLATE_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT
+            | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
 
     private static final int[] DC_WRAP = { R.id.wg_dc1, R.id.wg_dc2, R.id.wg_dc3 };
     private static final int[] DC_BG = { R.id.wg_dc1_bg, R.id.wg_dc2_bg, R.id.wg_dc3_bg };
@@ -51,20 +38,21 @@ final class M2028WidgetRenderer {
     private static final String[] DC_KEYS = { "ex", "workout", "food" };
     private static final String[] DC_TITLES = { "Exercise done", "Workout done", "Food clean" };
     private static final String[] DC_SUBS = { "Walk/cardio", "Gym or strength", "Home-cooked" };
+    private static final String[] DEFAULT_SUBJECTS = { "AI/Python", "Polity", "History", "Economics", "Geography", "Other" };
 
     /* ---------------- RemoteViews helpers ---------------- */
 
-    private static void tintShape(RemoteViews rv, int imgId, int rgb, int alpha) {
+    static void tintShape(RemoteViews rv, int imgId, int rgb, int alpha) {
         rv.setInt(imgId, "setColorFilter", rgb | 0xFF000000);
         rv.setInt(imgId, "setImageAlpha", Math.max(0, Math.min(255, alpha)));
     }
 
-    private static void tintIcon(RemoteViews rv, int imgId, int color) {
+    static void tintIcon(RemoteViews rv, int imgId, int color) {
         rv.setInt(imgId, "setColorFilter", color | 0xFF000000);
         rv.setInt(imgId, "setImageAlpha", 255);
     }
 
-    private static void applyStrike(RemoteViews rv, int txId, boolean strike) {
+    static void applyStrike(RemoteViews rv, int txId, boolean strike) {
         rv.setInt(txId, "setPaintFlags", strike
                 ? (Paint.STRIKE_THRU_TEXT_FLAG | Paint.ANTI_ALIAS_FLAG)
                 : Paint.ANTI_ALIAS_FLAG);
@@ -76,6 +64,13 @@ final class M2028WidgetRenderer {
         i.putExtra(M2028WidgetBaseProvider.EXTRA_WIDGET_ACTION, action);
         if (arg != null) i.putExtra(M2028WidgetBaseProvider.EXTRA_WIDGET_ARG, arg);
         return PendingIntent.getBroadcast(ctx, reqCode, i, REQ_FLAGS);
+    }
+
+    /** Mutable template PendingIntent for ListView rows; row fill-in extras override its action/arg. */
+    private static PendingIntent templateIntent(Context ctx, Class<?> receiver, int reqCode) {
+        Intent i = new Intent(ctx, receiver);
+        i.setAction(M2028WidgetBaseProvider.ACTION_WIDGET);
+        return PendingIntent.getBroadcast(ctx, reqCode, i, TEMPLATE_FLAGS);
     }
 
     private static PendingIntent launchIntent(Context ctx, String launchAction, String launchId, int reqCode) {
@@ -103,6 +98,18 @@ final class M2028WidgetRenderer {
         if (o == null) return fallback;
         String v = o.optString(key, "");
         return v.isEmpty() || "null".equals(v) ? fallback : v;
+    }
+
+    private static void bindList(Context ctx, RemoteViews rv, M2028WidgetArt.Palette p,
+                                 Class<?> receiver, int widgetId, String kind) {
+        Intent svc = new Intent(ctx, M2028WidgetService.class);
+        svc.setData(Uri.parse("m2028://widget/" + widgetId + "/" + kind + "/list"));
+        svc.putExtra(M2028WidgetService.EXTRA_WIDGET_ID, widgetId);
+        svc.putExtra(M2028WidgetService.EXTRA_KIND, kind);
+        rv.setRemoteAdapter(R.id.wg_list, svc);
+        rv.setEmptyView(R.id.wg_list, R.id.wg_empty);
+        rv.setTextColor(R.id.wg_empty, p.muted);
+        rv.setPendingIntentTemplate(R.id.wg_list, templateIntent(ctx, receiver, req(widgetId, 55)));
     }
 
     /* ---------------- entry point ---------------- */
@@ -135,18 +142,27 @@ final class M2028WidgetRenderer {
 
         rv.setImageViewBitmap(R.id.wg_bg, M2028WidgetArt.renderBackground(kind, p, widthDp, heightDp));
 
+        boolean listWidget = false;
         if (M2028WidgetBaseProvider.KIND_POMODORO.equals(kind)) {
             bindPomodoro(ctx, rv, p, snap, widgetId, widthDp, heightDp);
         } else if (M2028WidgetBaseProvider.KIND_TASKS.equals(kind)) {
             bindTasks(ctx, rv, p, snap, widgetId, widthDp, heightDp);
+            listWidget = true;
         } else if (M2028WidgetBaseProvider.KIND_HABITS.equals(kind)) {
             bindHabits(ctx, rv, p, snap, widgetId, widthDp, heightDp);
+            listWidget = true;
         } else if (M2028WidgetBaseProvider.KIND_DAILYCHECK.equals(kind)) {
             bindDailyCheck(ctx, rv, p, snap, widgetId, widthDp, heightDp);
         } else {
             bindNotes(ctx, rv, p, snap, widgetId, widthDp, heightDp);
+            listWidget = true;
         }
         mgr.updateAppWidget(widgetId, rv);
+        if (listWidget) {
+            try {
+                mgr.notifyAppWidgetViewDataChanged(widgetId, R.id.wg_list);
+            } catch (Exception ignored) {}
+        }
     }
 
     /* ---------------- Pomodoro Clock ---------------- */
@@ -182,16 +198,14 @@ final class M2028WidgetRenderer {
         rv.setChronometer(R.id.wg_clock_time, SystemClock.elapsedRealtime() + rem * 1000L, null, active);
 
         String subject = str(pomo, "subject", "");
-        int total = pomo != null ? Math.max(1, pomo.optInt("total", 4)) : 4;
-        int cur = pomo != null ? Math.max(0, pomo.optInt("cur", 0)) : 0;
-        int sessionNo = Math.min(total, cur + 1);
-        boolean isBreak = mode.startsWith("break") || mode.startsWith("short") || mode.startsWith("long");
-        String session;
-        if (!subject.isEmpty()) session = subject;
-        else if (isBreak) session = "Break " + sessionNo + "/" + total;
-        else session = "Session " + sessionNo + "/" + total;
-        rv.setTextViewText(R.id.wg_pomo_session, session);
-        rv.setTextColor(R.id.wg_pomo_session, p.muted);
+        boolean hasSubject = !subject.isEmpty();
+        rv.setTextViewText(R.id.wg_pomo_subj_tx,
+                hasSubject ? ("Subject \u00b7 " + subject + " \u2304") : "Pick subject \u2304");
+        rv.setTextColor(R.id.wg_pomo_subj_tx, hasSubject ? p.accent : p.muted);
+        tintShape(rv, R.id.wg_pomo_subj_bg, hasSubject ? p.accentSoft : p.rowBg, 255);
+        rv.setOnClickPendingIntent(R.id.wg_pomo_subj,
+                actionIntent(ctx, M2028PomodoroWidgetProvider.class, "pomo-subject",
+                        nextSubject(snap, subject), req(widgetId, 4)));
 
         tintShape(rv, R.id.wg_pomo_btn_bg, p.accent, 255);
         rv.setImageViewResource(R.id.wg_pomo_btn_ic, active ? R.drawable.m2028_ic_pause : R.drawable.m2028_ic_play);
@@ -210,6 +224,25 @@ final class M2028WidgetRenderer {
         PendingIntent open = launchIntent(ctx, "open-pomo", null, req(widgetId, 1));
         rv.setOnClickPendingIntent(R.id.wg_clock_wrap, open);
         rv.setOnClickPendingIntent(R.id.wg_pomo_pill, open);
+    }
+
+    /** Next Pomodoro subject after the current one (wraps; unknown/none -> first). */
+    private static String nextSubject(JSONObject snap, String current) {
+        JSONArray arr = snap != null ? snap.optJSONArray("subjects") : null;
+        String[] names = new String[arr != null ? arr.length() : 0];
+        int n = 0;
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                String s = arr.optString(i, "").trim();
+                if (!s.isEmpty()) names[n++] = s;
+            }
+        }
+        if (n == 0) return DEFAULT_SUBJECTS[0];
+        int idx = -1;
+        for (int i = 0; i < n; i++) {
+            if (names[i].equalsIgnoreCase(current)) { idx = i; break; }
+        }
+        return names[(idx + 1) % n];
     }
 
     /* ---------------- Daily Tasks ---------------- */
@@ -240,46 +273,7 @@ final class M2028WidgetRenderer {
         rv.setOnClickPendingIntent(R.id.wg_task_input_btn, add);
         rv.setOnClickPendingIntent(R.id.wg_task_add_btn, add);
 
-        JSONObject task = (tasks != null && tasks.length() > 0) ? tasks.optJSONObject(0) : null;
-        boolean has = task != null && !task.optString("text", "").isEmpty();
-        rv.setViewVisibility(R.id.wg_task_row, has ? View.VISIBLE : View.GONE);
-        rv.setViewVisibility(R.id.wg_task_empty, has ? View.GONE : View.VISIBLE);
-        rv.setTextColor(R.id.wg_task_empty, p.muted);
-
-        if (has) {
-            boolean done = task.optBoolean("done", false);
-            String id = task.optString("id", "");
-            tintShape(rv, R.id.wg_task_row_bg, done ? p.rowDoneBg : p.rowBg, 255);
-            if (done) {
-                rv.setViewVisibility(R.id.wg_task_dot, View.VISIBLE);
-                tintShape(rv, R.id.wg_task_dot, p.accent, 255);
-                rv.setImageViewResource(R.id.wg_task_ck, R.drawable.m2028_ic_check);
-                tintIcon(rv, R.id.wg_task_ck, p.onAccent);
-            } else {
-                rv.setViewVisibility(R.id.wg_task_dot, View.GONE);
-                rv.setImageViewResource(R.id.wg_task_ck, R.drawable.m2028_ic_square);
-                tintIcon(rv, R.id.wg_task_ck, p.muted);
-            }
-            rv.setTextViewText(R.id.wg_task_text, task.optString("text", ""));
-            rv.setTextColor(R.id.wg_task_text, done ? p.muted : p.ink);
-            applyStrike(rv, R.id.wg_task_text, done);
-
-            tintShape(rv, R.id.wg_task_date_bg, p.accentSoft, 255);
-            String due = str(task, "date", "");
-            if (due.isEmpty()) due = "+ Add date";
-            else if (due.length() >= 10) due = "Due " + due.substring(5);
-            rv.setTextViewText(R.id.wg_task_date_tx, due);
-            rv.setTextColor(R.id.wg_task_date_tx, p.accent);
-
-            rv.setTextColor(R.id.wg_task_del, p.muted);
-
-            rv.setOnClickPendingIntent(R.id.wg_task_main,
-                    actionIntent(ctx, M2028TasksWidgetProvider.class, "toggle-task", id, req(widgetId, 14)));
-            rv.setOnClickPendingIntent(R.id.wg_task_del,
-                    actionIntent(ctx, M2028TasksWidgetProvider.class, "delete-task", id, req(widgetId, 16)));
-            rv.setOnClickPendingIntent(R.id.wg_task_date_btn,
-                    launchIntent(ctx, "open-tasks", null, req(widgetId, 15)));
-        }
+        bindList(ctx, rv, p, M2028TasksWidgetProvider.class, widgetId, M2028WidgetBaseProvider.KIND_TASKS);
     }
 
     /* ---------------- Daily Habits ---------------- */
@@ -304,46 +298,13 @@ final class M2028WidgetRenderer {
         rv.setImageViewBitmap(R.id.wg_habits_prog,
                 M2028WidgetArt.renderProgress(pct, M2028WidgetArt.withAlpha(p.ink, p.isLight ? 26 : 34), p.accent));
 
-        int fit = Math.max(1, Math.min(5, (heightDp - 40) / 27));
-        for (int i = 0; i < HABIT_WRAP.length; i++) {
-            JSONObject h = (i < fit && i < len) ? habits.optJSONObject(i) : null;
-            if (h == null) {
-                rv.setViewVisibility(HABIT_WRAP[i], View.GONE);
-                continue;
-            }
-            String id = h.optString("id", "");
-            boolean hDone = h.optBoolean("done", false);
-            int streak = h.optInt("streak", 0);
-            rv.setViewVisibility(HABIT_WRAP[i], View.VISIBLE);
-            tintShape(rv, HABIT_BG[i], hDone ? p.rowDoneBg : p.rowBg, 255);
-            if (hDone) {
-                rv.setViewVisibility(HABIT_DOT[i], View.VISIBLE);
-                tintShape(rv, HABIT_DOT[i], p.accent, 255);
-                rv.setImageViewResource(HABIT_IC[i], R.drawable.m2028_ic_check);
-                tintIcon(rv, HABIT_IC[i], p.onAccent);
-            } else {
-                rv.setViewVisibility(HABIT_DOT[i], View.GONE);
-                rv.setImageViewResource(HABIT_IC[i], R.drawable.m2028_ic_square);
-                tintIcon(rv, HABIT_IC[i], p.muted);
-            }
-            rv.setTextViewText(HABIT_TX[i], h.optString("label", "Habit"));
-            rv.setTextColor(HABIT_TX[i], hDone ? p.muted : p.ink);
-            applyStrike(rv, HABIT_TX[i], hDone);
-            rv.setTextViewText(HABIT_ST[i], streak > 0 ? ("[" + streak + "]") : "[0]");
-            rv.setTextColor(HABIT_ST[i], streak > 0 ? p.accent : p.muted);
-            rv.setOnClickPendingIntent(HABIT_WRAP[i],
-                    actionIntent(ctx, M2028HabitsWidgetProvider.class, "toggle-habit", id, req(widgetId, 20 + i)));
-        }
+        bindList(ctx, rv, p, M2028HabitsWidgetProvider.class, widgetId, M2028WidgetBaseProvider.KIND_HABITS);
 
         rv.setTextViewText(R.id.wg_habits_more, "Show all \u2304");
         rv.setTextColor(R.id.wg_habits_more, p.accent);
         rv.setViewVisibility(R.id.wg_habits_more, len > 0 ? View.VISIBLE : View.GONE);
         rv.setOnClickPendingIntent(R.id.wg_habits_more,
                 launchIntent(ctx, "open-habits", null, req(widgetId, 30)));
-
-        rv.setTextViewText(R.id.wg_habits_empty, "No habits scheduled today");
-        rv.setTextColor(R.id.wg_habits_empty, p.muted);
-        rv.setViewVisibility(R.id.wg_habits_empty, len == 0 ? View.VISIBLE : View.GONE);
     }
 
     /* ---------------- Daily Check ---------------- */
@@ -403,6 +364,7 @@ final class M2028WidgetRenderer {
         JSONObject notes = snap != null ? snap.optJSONObject("notes") : null;
         JSONArray items = notes != null ? notes.optJSONArray("items") : null;
         int count = notes != null ? notes.optInt("count", items != null ? items.length() : 0) : 0;
+        if (count <= 0 && items != null && items.length() > 0) count = items.length();
         rv.setTextViewText(R.id.wg_meta, count + (count == 1 ? " note" : " notes"));
         rv.setTextColor(R.id.wg_meta, p.muted);
 
@@ -410,25 +372,13 @@ final class M2028WidgetRenderer {
         tintShape(rv, R.id.wg_note_input_fill, p.inputBg, 255);
         rv.setTextViewText(R.id.wg_note_input_tx, "Take a note...");
         rv.setTextColor(R.id.wg_note_input_tx, p.muted);
+        tintIcon(rv, R.id.wg_note_input_ic, p.muted);
         PendingIntent add = launchIntent(ctx, "new-note", null, req(widgetId, 50));
-        rv.setOnClickPendingIntent(R.id.wg_note_new_btn, add);
+        rv.setOnClickPendingIntent(R.id.wg_note_input_btn, add);
         rv.setOnClickPendingIntent(R.id.wg_note_add, add);
         rv.setTextViewText(R.id.wg_note_add, "+ Add note");
         rv.setTextColor(R.id.wg_note_add, p.accent);
 
-        JSONObject latest = (items != null && items.length() > 0) ? items.optJSONObject(0) : null;
-        String preview = str(latest, "preview", "");
-        String noteId = str(latest, "id", "");
-        if (preview.isEmpty()) preview = "Your latest note will appear here";
-        rv.setTextViewText(R.id.wg_note_paper_tx, preview);
-        rv.setTextColor(R.id.wg_note_paper_tx, p.previewInk);
-
-        int paperW = Math.max(80, widthDp - 22);
-        int paperH = Math.max(26, heightDp - 78);
-        rv.setImageViewBitmap(R.id.wg_note_paper_bg, M2028WidgetArt.renderNotePaper(p, paperW, paperH));
-        rv.setOnClickPendingIntent(R.id.wg_note_paper_wrap,
-                noteId.isEmpty()
-                        ? launchIntent(ctx, "new-note", null, req(widgetId, 52))
-                        : launchIntent(ctx, "open-note", noteId, req(widgetId, 52)));
+        bindList(ctx, rv, p, M2028NotesWidgetProvider.class, widgetId, M2028WidgetBaseProvider.KIND_NOTES);
     }
 }

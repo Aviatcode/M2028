@@ -293,7 +293,7 @@
       }
     } catch (e) { }
     var items = [];
-    for (var i = 0; i < live.length && items.length < 4; i++) {
+    for (var i = 0; i < live.length && items.length < 60; i++) {
       var n = live[i] || {};
       var title = String(n.title || "").trim();
       var body = String(n.body || "").trim();
@@ -356,7 +356,7 @@
       else if (typeof getTasks === "function") tasksRaw = (getTasks() || []).filter(function (t) { return t && !t.done; });
       else tasksRaw = (safeStoreGet("tasks", []) || []).filter(function (t) { return t && !t.done; });
     } catch (e) { }
-    var tasks = tasksRaw.slice(0, 8).map(function (t) {
+    var tasks = tasksRaw.slice(0, 50).map(function (t) {
       return {
         id: String(t.id || ""),
         text: String(t.text || ""),
@@ -400,6 +400,15 @@
       }
     } catch (e) { }
 
+    var subjects = ["AI/Python", "Polity", "History", "Economics", "Geography", "Other"];
+    try {
+      var liveSubs = (window.M2028Pom && typeof window.M2028Pom.getState === "function")
+        ? window.M2028Pom.getState().subjects : null;
+      if (Array.isArray(liveSubs) && liveSubs.length) {
+        subjects = liveSubs.map(function (x) { return String(x == null ? "" : x).trim(); }).filter(Boolean).slice(0, 20);
+      }
+    } catch (e) { }
+
     var streak = 0;
     try { if (typeof calcStreak === "function") streak = calcStreak() || 0; } catch (e) { }
 
@@ -410,11 +419,12 @@
       streak: streak,
       habitsDone: habitsDone,
       habitsTotal: habits.length,
-      habits: habits.slice(0, 8),
+      habits: habits.slice(0, 40),
       dailyCheck: { ex: dc.ex, workout: dc.workout, food: dc.food, done: dcDone, total: 3 },
       tasksPending: tasksRaw.length,
       tasks: tasks,
       pomo: pomo,
+      subjects: subjects,
       notes: getNotesPreview(),
       theme: getThemePalette()
     };
@@ -435,7 +445,7 @@
     var h = JSON.stringify({
       d: snap.date, s: snap.streak, dc: snap.dailyCheck,
       hd: [snap.habitsDone, snap.habitsTotal], hb: snap.habits, tk: snap.tasks, tp: snap.tasksPending,
-      pr: snap.pomo.run, pm: snap.pomo.mode, pe: snap.pomo.endTs, pp: snap.pomo.phaseLengthSec, pc: [snap.pomo.cur, snap.pomo.total], psub: snap.pomo.subject,
+      pr: snap.pomo.run, pm: snap.pomo.mode, pe: snap.pomo.endTs, pp: snap.pomo.phaseLengthSec, pc: [snap.pomo.cur, snap.pomo.total], psub: snap.pomo.subject, psubs: snap.subjects,
       nt: snap.notes, th: snap.theme
     });
     if (!force && h === _lastSnapHash) return Promise.resolve(false);
@@ -606,6 +616,16 @@
         if (typeof wantT === "boolean" && (t.done === true) === wantT) return true;
         togTask(tid);
         if (!opts.silent) showToast((!t.done ? "✓ Done: " : "Reopened: ") + t.text);
+        schedulePush();
+        return true;
+      }
+      if (action === "pomo-subject") {
+        var subjName = String(get("subject") || get("sub") || "").trim();
+        if (!subjName) return false;
+        if (typeof window._setPomSubject === "function") window._setPomSubject(subjName);
+        else if (window.M2028Pom && typeof window.M2028Pom.setSubject === "function") window.M2028Pom.setSubject(subjName);
+        else return false;
+        if (!opts.silent) showToast("Subject · " + subjName);
         schedulePush();
         return true;
       }
@@ -798,6 +818,18 @@
       });
       window.M2028Pom.__mwg = 1;
     }
+    try {
+      var origSubj = window._setPomSubject;
+      if (typeof origSubj === "function" && !origSubj.__mwg) {
+        var wSubj = function () {
+          var r = origSubj.apply(this, arguments);
+          try { schedulePush(); } catch (e) { }
+          return r;
+        };
+        wSubj.__mwg = 1;
+        window._setPomSubject = wSubj;
+      }
+    } catch (e) { }
     var origGlass = window.m2028SetGlassMode;
     if (typeof origGlass === "function" && !origGlass.__mwg) {
       var wg = function () {
@@ -866,6 +898,11 @@
       ".wg-mini-title{font-size:11px;font-weight:800;letter-spacing:.01em}",
       ".wg-mini-meta{font-size:9.5px;font-weight:700;white-space:nowrap}",
       ".wg-mini-pill{align-self:center;font-size:8px;font-weight:800;letter-spacing:.07em;padding:2px 8px;border-radius:999px}",
+      ".wg-mini-subj{align-self:center;border:0;cursor:pointer;letter-spacing:0;font-size:8.5px;font-weight:800;padding:3px 9px;border-radius:999px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25}",
+      ".wg-mini-notelist{display:flex;flex-direction:column;gap:4px}",
+      ".wg-mini-note-card{border-radius:9px;padding:6px 8px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-width:0;width:100%}",
+      ".wg-mini-note-title{font-size:9.5px;font-weight:800;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".wg-mini-note-body{font-size:9px;font-weight:500;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal}",
       ".wg-mini-clock{align-self:center;width:66px;height:66px;border-radius:50%;border:3px solid;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;margin:2px 0 1px;background:radial-gradient(circle at 50% 45%,rgba(255,180,90,.14),transparent 62%)}",
       ".wg-mini-actions{display:flex;flex-direction:column;align-items:center;gap:3px}",
       ".wg-mini-btn{border:0;border-radius:999px;padding:4px 14px;font-size:9.5px;font-weight:800;cursor:pointer}",
@@ -968,29 +1005,38 @@
     var running = !!pomo.run;
     var totalSessions = Math.max(1, Number(pomo.total) || 4);
     var sessionNo = Math.min((Number(pomo.cur) || 0) + 1, totalSessions);
+    var subjects = (s.subjects && s.subjects.length) ? s.subjects : ["AI/Python", "Polity", "History", "Economics", "Geography", "Other"];
+    var curSubject = String(pomo.subject || "").trim();
+    var subjIdx = subjects.indexOf(curSubject);
+    var nextSubject = subjects[(subjIdx + 1) % subjects.length] || "Other";
+    var subjLabel = curSubject ? ("Subject · " + curSubject + " ⌄") : "Pick subject ⌄";
     var pomoHtml = '<div class="wg-mini" style="' + cardStyle + '">' +
-      '<div class="wg-mini-title">Pomodoro Clock</div>' +
+      '<div class="wg-mini-head"><span class="wg-mini-title">Pomodoro Clock</span><span class="wg-mini-meta" style="color:' + C.muted + '">Session ' + sessionNo + '/' + totalSessions + '</span></div>' +
       '<div class="wg-mini-pill" style="background:' + C.row + ';color:' + C.accent + '">● FOCUS SESSION</div>' +
       '<div class="wg-mini-clock" style="border-color:' + C.accent + ';color:' + C.ink + '">' + esc(fmtSec(pomo.remainingSec || 1500)) + '</div>' +
-      '<div class="wg-mini-meta" style="color:' + C.muted + ';text-align:center">Session ' + sessionNo + '/' + totalSessions + '</div>' +
+      '<button type="button" class="wg-mini-subj" style="background:' + (curSubject ? C.row : "transparent") + ';color:' + (curSubject ? C.accent : C.muted) + ';border:1px solid ' + (curSubject ? C.accent : C.inputStroke) + '" data-wg-act="pomo-subject" data-wg-subject="' + esc(nextSubject) + '">' + esc(subjLabel) + '</button>' +
       '<div class="wg-mini-actions">' +
       '<button type="button" class="wg-mini-btn" style="' + accentBtn + '" data-wg-act="pomo-toggle">' + (running ? "Pause" : "Resume") + '</button>' +
       '<button type="button" class="wg-mini-btn alt" style="background:transparent;color:' + C.muted + '" data-wg-act="pomo-end">End session</button>' +
       '</div></div>';
 
-    var task = s.tasks && s.tasks[0] ? s.tasks[0] : null;
-    var taskRows = task
-      ? '<button type="button" class="wg-mini-row wg-mini-taskrow" style="background:' + C.row + '" data-wg-act="toggle-task" data-wg-id="' + esc(task.id) + '">' +
+    var taskList = (s.tasks || []).slice(0, 3);
+    var taskRows = taskList.map(function (task) {
+      var dueRaw = task && task.date ? String(task.date).trim() : "";
+      var due = dueRaw ? (dueRaw.length >= 10 ? "Due " + dueRaw.slice(5) : "Due " + dueRaw) : "+ Add date";
+      return '<div class="wg-mini-taskrow" style="background:' + C.row + ';border-radius:9px;padding:5px 6px;margin-top:1px;display:flex;align-items:center;gap:5px">' +
+        '<button type="button" class="wg-mini-row" style="flex:1;min-width:0;padding:0" data-wg-act="toggle-task" data-wg-id="' + esc(task.id) + '">' +
           '<span class="wg-mini-ck" style="border-color:' + C.muted + '"></span>' +
           '<span class="wg-mini-taskbody"><span class="wg-mini-lbl">' + esc(task.text) + '</span>' +
-          '<span class="wg-mini-sub" style="color:' + C.accent + '">+ Add date</span></span>' +
-          '<span class="wg-mini-x" role="button" data-wg-act="delete-task" data-wg-id="' + esc(task.id) + '">×</span></button>'
-      : '<div class="wg-mini-empty" style="color:' + C.muted + '">No pending tasks</div>';
+          '<span class="wg-mini-sub" style="color:' + C.accent + '">' + esc(due) + '</span></span></button>' +
+        '<button type="button" class="wg-mini-x" aria-label="Delete task" style="border:0;background:transparent;color:inherit;cursor:pointer" data-wg-act="delete-task" data-wg-id="' + esc(task.id) + '">×</button></div>';
+    }).join("");
+    if (!taskRows) taskRows = '<div class="wg-mini-empty" style="color:' + C.muted + '">No pending tasks</div>';
     var tasksHtml = '<div class="wg-mini" style="' + cardStyle + '">' +
       '<div class="wg-mini-head"><span class="wg-mini-title">Daily Tasks</span><span class="wg-mini-meta" style="color:' + C.muted + '">' + (s.tasksPending || 0) + ' to do</span></div>' +
       '<div class="wg-mini-inputrow"><button type="button" class="wg-mini-input" style="' + inputStyle + '" data-wg-act="add-task">Add a task...</button>' +
       '<button type="button" class="wg-mini-add" style="' + accentBtn + '" data-wg-act="add-task">Add</button></div>' +
-      taskRows + '</div>';
+      '<div class="wg-mini-list">' + taskRows + '</div></div>';
 
     var habits = s.habits || [];
     var shownHabits = _wgShowAllHabits ? habits : habits.slice(0, 3);
@@ -1023,11 +1069,20 @@
       '<div class="wg-mini-list">' + dcRows + '</div></div>';
 
     var notes = s.notes || { count: 0, items: [] };
-    var n0 = notes.items && notes.items[0] ? notes.items[0] : null;
+    var noteItems = (notes.items || []).slice(0, 3);
+    var notesRows = noteItems.map(function (n) {
+      var hasTitle = !!(n && n.title && String(n.title).trim());
+      var body = n && n.body ? String(n.body) : (!hasTitle && n ? String(n.preview || "") : "");
+      if (!hasTitle && !body) body = "Untitled note";
+      return '<button type="button" class="wg-mini-note-card" style="background:' + C.prev + ';color:' + C.prevInk + ';border:1px solid ' + C.prevStroke + '" data-wg-act="open-note" data-wg-id="' + esc(n && n.id) + '">' +
+        (hasTitle ? '<span class="wg-mini-note-title">' + esc(n.title) + (n.pinned ? " ●" : "") + '</span>' : '') +
+        (body ? '<span class="wg-mini-note-body">' + esc(body) + '</span>' : '') + '</button>';
+    }).join("");
+    if (!notesRows) notesRows = '<button type="button" class="wg-mini-note" style="background:' + C.prev + ';color:' + C.prevInk + ';border:1px solid ' + C.prevStroke + '" data-wg-act="new-note">No notes yet — take one above</button>';
     var notesHtml = '<div class="wg-mini wg-mini-notes" style="' + cardStyle + '">' +
-      '<div class="wg-mini-head"><span class="wg-mini-title">Notes</span><span class="wg-mini-meta" style="color:' + C.muted + '">' + (notes.count || 0) + '</span></div>' +
+      '<div class="wg-mini-head"><span class="wg-mini-title">Notes</span><span class="wg-mini-meta" style="color:' + C.muted + '">' + (notes.count || 0) + (Number(notes.count) === 1 ? " note" : " notes") + '</span></div>' +
       '<button type="button" class="wg-mini-input wg-mini-inputfull" style="' + inputStyle + '" data-wg-act="new-note">Take a note...</button>' +
-      '<button type="button" class="wg-mini-note" style="background:' + C.prev + ';color:' + C.prevInk + ';border:1px solid ' + C.prevStroke + '" data-wg-act="' + (n0 && n0.id ? "open-note" : "new-note") + '"' + (n0 && n0.id ? ' data-wg-id="' + esc(n0.id) + '"' : '') + '>' + esc(n0 ? n0.preview : "No notes yet — take one above") + '</button>' +
+      '<div class="wg-mini-notelist">' + notesRows + '</div>' +
       '<button type="button" class="wg-mini-more" style="color:' + C.accent + '" data-wg-act="new-note">+ Add note</button>' +
       '</div>';
 
@@ -1039,10 +1094,17 @@
     return '<div class="wg-step"><span class="wg-num' + (isDone ? " done" : "") + '">' + (isDone ? "✓" : num) + '</span><div class="wg-step-b">' + body + '</div></div>';
   }
 
+  function deviceIcon(platform) {
+    var p = platform === "desktop"
+      ? "<rect x='3.5' y='5' width='17' height='11' rx='2'/><path d='M8 20h8M12 16v4'/>"
+      : "<rect x='7' y='2.5' width='10' height='19' rx='2.2'/><path d='M11 18.5h2'/>";
+    return "<span class='ei' aria-hidden='true'><svg viewBox='0 0 24 24' aria-hidden='true' focusable='false' style='display:inline-block;width:1.05em;height:1.05em;vertical-align:-.18em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round'>" + p + "</svg></span>";
+  }
+
   function renderDetectedBanner(d) {
     var box = $("wgDetected");
     if (!box) return;
-    var icon = d.platform === "ios" ? "📱" : (d.platform === "android" ? "🤖" : "💻");
+    var icon = deviceIcon(d.platform);
     var ver = d.iosVersion ? (" · iOS " + d.iosVersion) : (d.androidVersion ? (" (" + d.androidVersion + ")") : "");
     var env = d.nativeApp ? "Native M2028 app" : (d.standalone ? "Installed app (PWA)" : d.browser);
     box.innerHTML =
@@ -1078,10 +1140,13 @@
       var steps = d.platform === "android"
         ? stepHtml(1, "Go to your Android Home Screen and <strong>long-press an empty space</strong>.") +
         stepHtml(2, "Tap <strong>Widgets</strong> → scroll to <strong>M2028</strong>.") +
-        stepHtml(3, "Drag <strong>M2028 Tracker</strong> onto your Home Screen. Buttons toggle Daily Check, habits, tasks, and Pomodoro right in place.")
+        stepHtml(3, "Pick any of the 5 widgets — <strong>Pomodoro Clock</strong>, <strong>Daily Tasks</strong>, <strong>Daily Habits</strong>, <strong>Daily Check</strong> or <strong>Notes</strong> — and drag it onto your Home Screen. The picker shows a live preview for each widget.") +
+        stepHtml(4, "Tap buttons and rows right in place; Notes, Tasks and Habits scroll inside the widget when there are more items, and the Pomodoro subject pill cycles subjects on tap.") +
+        stepHtml(5, "To remove a widget, long-press it on the Home Screen and tap <strong>Remove</strong> (or drag it to the Remove zone at the top).")
         : stepHtml(1, "Go to your Home Screen and <strong>long-press an empty space</strong>.") +
         stepHtml(2, d.iosVersion && d.iosVersion >= 18 ? "Tap <strong>Edit → Add Widget</strong> and search <strong>M2028</strong>." : "Tap <strong>+</strong> (top-left) and search <strong>M2028</strong>.") +
-        stepHtml(3, "Pick <strong>Small, Medium, or Large</strong> → tap <strong>Add Widget</strong>. " + (d.iosVersion && d.iosVersion < 17 ? "Upgrade to iOS 17+ for in-place button toggles." : "Buttons toggle right in place without opening the app."));
+        stepHtml(3, "Pick <strong>Small, Medium, or Large</strong> → tap <strong>Add Widget</strong>. " + (d.iosVersion && d.iosVersion < 17 ? "Upgrade to iOS 17+ for in-place button toggles." : "Buttons toggle right in place without opening the app.")) +
+        stepHtml(4, "To remove a widget, long-press it on the Home Screen and tap <strong>Remove Widget</strong>.");
       body.innerHTML =
         '<div class="wg-card"><b>Step 2 · Add your native ' + (d.platform === "ios" ? "iPhone / iPad" : "Android") + ' widget</b>' +
         steps +
@@ -1144,7 +1209,7 @@
         '<b>Step 2 · Steps for ' + (isHereAnd ? esc(d.deviceLabel) : "Android Phone / Tablet") + ' (works now)</b>' +
         andStep1 +
         stepHtml(2, "Long-press the <strong>M2028 icon</strong> on your Home Screen for 4 instant actions: <strong>Add task</strong>, <strong>Focus</strong>, <strong>Exercise</strong>, and <strong>Body</strong>.") +
-        stepHtml(3, "Want a <strong>real resizable M2028 Tracker widget</strong> (phones &amp; Android tablets)? Install the <strong>M2028 APK</strong> from GitHub Actions, open it once, then long-press your Home Screen → <strong>Widgets → M2028</strong> (resize taller on tablets to show up to 5 habits &amp; 3 tasks). Or use <strong>HTTP Shortcuts</strong> / <strong>KWGT</strong> with these action links:") +
+        stepHtml(3, "Want a <strong>real resizable M2028 widget</strong> (phones &amp; Android tablets)? Install the <strong>M2028 APK</strong> from GitHub Actions, open it once, then long-press your Home Screen → <strong>Widgets → M2028</strong> and pick from 5 widgets: <strong>Pomodoro Clock, Daily Tasks, Daily Habits, Daily Check, Notes</strong> (each with a preview). Lists scroll inside Notes, Tasks and Habits. To remove one, long-press it on the Home Screen → <strong>Remove</strong>. Or use <strong>HTTP Shortcuts</strong> / <strong>KWGT</strong> with these action links:") +
         '<input class="wg-url" readonly value="' + esc(addUrl) + '" aria-label="Add task URL">' +
         '<div class="wg-btnrow">' +
         '<button type="button" class="btn b-gh sm" id="wgCopyAddUrl">+ Task</button>' +
@@ -1229,7 +1294,7 @@
         if (typeof closeMo === "function") closeMo("widgetMo");
         else ov.classList.remove("op");
       }
-      applyAction(act, { k: btn.getAttribute("data-wg-k"), id: btn.getAttribute("data-wg-id") });
+      applyAction(act, { k: btn.getAttribute("data-wg-k"), id: btn.getAttribute("data-wg-id"), subject: btn.getAttribute("data-wg-subject") });
       setTimeout(renderPreview, 60);
     });
     return ov;
@@ -1257,7 +1322,7 @@
     btn.className = "btn b-gh set-btn";
     btn.style.gridColumn = "1 / -1";
     btn.title = "Add M2028 widgets to your Android or iPhone home screen";
-    btn.textContent = "🧩 Home Screen Widgets";
+    btn.innerHTML = "<span class='ei' aria-hidden='true'><svg viewBox='0 0 24 24' aria-hidden='true' focusable='false' style='display:inline-block;width:1.05em;height:1.05em;vertical-align:-.18em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round'><rect x='3.5' y='3.5' width='7' height='7' rx='1.6'/><rect x='13.5' y='3.5' width='7' height='7' rx='1.6'/><rect x='3.5' y='13.5' width='7' height='7' rx='1.6'/><rect x='13.5' y='13.5' width='7' height='7' rx='1.6'/></svg></span> Home Screen Widgets";
     btn.onclick = openSetup;
     grid.appendChild(btn);
   }

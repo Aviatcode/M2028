@@ -17,8 +17,8 @@
         android:orientation="vertical"
         android:paddingLeft="11dp"
         android:paddingRight="11dp"
-        android:paddingTop="7dp"
-        android:paddingBottom="6dp">
+        android:paddingTop="6dp"
+        android:paddingBottom="4dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -51,17 +51,17 @@
                 android:id="@+id/wg_meta"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="0"
+                android:text="0 notes"
                 android:textColor="#FF5B7B72"
                 android:textSize="9sp"
                 android:maxLines="1" />
         </LinearLayout>
 
         <FrameLayout
-            android:id="@+id/wg_note_new_btn"
+            android:id="@+id/wg_note_input_btn"
             android:layout_width="match_parent"
-            android:layout_height="25dp"
-            android:layout_marginTop="5dp">
+            android:layout_height="24dp"
+            android:layout_marginTop="4dp">
 
             <ImageView
                 android:id="@+id/wg_note_input_border"
@@ -82,50 +82,58 @@
                 android:tint="#FFFFFFFF"
                 android:contentDescription="" />
 
-            <TextView
-                android:id="@+id/wg_note_input_tx"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:paddingLeft="9dp"
-                android:paddingRight="7dp"
-                android:text="Take a note..."
-                android:textColor="#FF5B7B72"
-                android:textSize="9.5sp"
-                android:maxLines="1"
-                android:ellipsize="end" />
+                android:paddingRight="7dp">
+
+                <TextView
+                    android:id="@+id/wg_note_input_tx"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Take a note..."
+                    android:textColor="#FF5B7B72"
+                    android:textSize="9.5sp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+
+                <ImageView
+                    android:id="@+id/wg_note_input_ic"
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:layout_marginLeft="4dp"
+                    android:src="@drawable/m2028_ic_plus"
+                    android:tint="#FF5B7B72"
+                    android:contentDescription="" />
+            </LinearLayout>
         </FrameLayout>
 
-        <FrameLayout
-            android:id="@+id/wg_note_paper_wrap"
+        <ListView
+            android:id="@+id/wg_list"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:layout_marginTop="5dp">
+            android:layout_marginTop="4dp"
+            android:divider="@android:color/transparent"
+            android:dividerHeight="4dp"
+            android:listSelector="@android:color/transparent"
+            android:scrollbars="none"
+            android:overScrollMode="never" />
 
-            <ImageView
-                android:id="@+id/wg_note_paper_bg"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="fitXY"
-                android:src="@drawable/m2028_note_paper_preview"
-                android:contentDescription="" />
-
-            <TextView
-                android:id="@+id/wg_note_paper_tx"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center_vertical"
-                android:paddingLeft="10dp"
-                android:paddingRight="8dp"
-                android:paddingTop="3dp"
-                android:paddingBottom="3dp"
-                android:text="Your latest note will appear here"
-                android:textColor="#FF1D3A52"
-                android:textSize="9.5sp"
-                android:maxLines="2"
-                android:ellipsize="end" />
-        </FrameLayout>
+        <TextView
+            android:id="@+id/wg_empty"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="4dp"
+            android:gravity="center"
+            android:text="No notes yet — tap Take a note to add one"
+            android:textColor="#FF5B7B72"
+            android:textSize="9.5sp" />
 
         <TextView
             android:id="@+id/wg_note_add"
@@ -134,8 +142,8 @@
             android:layout_marginTop="1dp"
             android:paddingLeft="2dp"
             android:paddingRight="6dp"
-            android:paddingTop="4dp"
-            android:paddingBottom="1dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="2dp"
             android:text="+ Add note"
             android:textColor="#FF0E9C84"
             android:textSize="9sp"

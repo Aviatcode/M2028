@@ -10,6 +10,8 @@ on:
       - 'push.js'
       - 'solid-tabs.js'
       - 'widget-bridge.js'
+      - 'm2028-theme-icon.js'
+      - 'icons/**'
       - 'leaf-icons.css'
       - 'sw.js'
       - 'app.webmanifest'

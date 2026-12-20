@@ -36,6 +36,7 @@ for (const file of [
   'M2028WidgetFactory.java',
   'M2028PomoNotifier.java',
   'M2028SubjectPickerActivity.java',
+  'M2028IconPlugin.java',
   'M2028WidgetBaseProvider.java',
   'M2028PomodoroWidgetProvider.java',
   'M2028TasksWidgetProvider.java',
@@ -181,6 +182,46 @@ fs.writeFileSync(
 `,
   'utf8'
 );
+// 3d. Dynamic theme-synced launcher icons via 5 <activity-alias> entries
+//     (Dark enabled by default; Light / Pink / JournalLight / JournalDark disabled).
+//     Strip the LAUNCHER intent-filter from .MainActivity so only one icon shows.
+{
+  const LAUNCHER_ALIASES = [
+    { name: '.MainActivityDark', enabled: 'true', icon: '@mipmap/ic_launcher', round: '@mipmap/ic_launcher_round' },
+    { name: '.MainActivityLight', enabled: 'false', icon: '@mipmap/ic_launcher_light', round: '@mipmap/ic_launcher_light_round' },
+    { name: '.MainActivityPink', enabled: 'false', icon: '@mipmap/ic_launcher_pink', round: '@mipmap/ic_launcher_pink_round' },
+    { name: '.MainActivityJournalLight', enabled: 'false', icon: '@mipmap/ic_launcher_journal_light', round: '@mipmap/ic_launcher_journal_light_round' },
+    { name: '.MainActivityJournalDark', enabled: 'false', icon: '@mipmap/ic_launcher_journal_dark', round: '@mipmap/ic_launcher_journal_dark_round' }
+  ];
+  manifest = manifest.replace(
+    /(<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>[\s\S]*?<\/activity>)/,
+    (actBlock) => actBlock.replace(
+      /\s*<intent-filter>\s*<action android:name="android\.intent\.action\.MAIN"\s*\/>\s*<category android:name="android\.intent\.category\.LAUNCHER"\s*\/>\s*<\/intent-filter>/g,
+      ''
+    )
+  );
+  for (const a of LAUNCHER_ALIASES) {
+    if (manifest.includes(`android:name="${a.name}"`)) continue;
+    const aliasXml = [
+      `    <activity-alias`,
+      `        android:name="${a.name}"`,
+      `        android:targetActivity=".MainActivity"`,
+      `        android:enabled="${a.enabled}"`,
+      `        android:exported="true"`,
+      `        android:label="@string/app_name"`,
+      `        android:icon="${a.icon}"`,
+      `        android:roundIcon="${a.round}">`,
+      `        <intent-filter>`,
+      `            <action android:name="android.intent.action.MAIN" />`,
+      `            <category android:name="android.intent.category.LAUNCHER" />`,
+      `        </intent-filter>`,
+      `    </activity-alias>`
+    ].join('\n');
+    const closeIdx = manifest.lastIndexOf('</application>');
+    if (closeIdx < 0) throw new Error('Could not find </application> in AndroidManifest.xml');
+    manifest = manifest.slice(0, closeIdx) + aliasXml + '\n' + manifest.slice(closeIdx);
+  }
+}
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
 // 4. Patch MainActivity.java to register M2028WidgetBridgePlugin & unlock 90/120/144Hz display mode (idempotent)
@@ -189,7 +230,7 @@ if (!fs.existsSync(mainActivityPath)) {
   throw new Error(`Missing MainActivity.java at ${mainActivityPath}`);
 }
 let mainJava = fs.readFileSync(mainActivityPath, 'utf8');
-if (!mainJava.includes('M2028WidgetBridgePlugin') || !mainJava.includes('requestHighRefreshRate')) {
+if (!mainJava.includes('M2028WidgetBridgePlugin') || !mainJava.includes('M2028IconPlugin') || !mainJava.includes('requestHighRefreshRate')) {
   const pkgMatch = mainJava.match(/^\s*(package\s+[^;]+;\s*)/);
   const pkgLine = pkgMatch ? pkgMatch[1].trim() : 'package com.aviatcode.m2028;';
   mainJava = `${pkgLine}
@@ -227,6 +268,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(M2028WidgetBridgePlugin.class);
+        registerPlugin(M2028IconPlugin.class);
         super.onCreate(savedInstanceState);
         requestHighRefreshRate();
         try {
@@ -408,6 +450,38 @@ public class MainActivity extends BridgeActivity {
       throw new Error(`${infoPath} must set android:resizeMode="horizontal|vertical"`);
     }
   }
+  // Verify theme-synced launcher icon sets (light / pink / journal_light / journal_dark) landed.
+  for (const variant of ['light', 'pink', 'journal_light', 'journal_dark']) {
+    const anydpi = path.join(RES_DST, 'mipmap-anydpi-v26', `ic_launcher_${variant}.xml`);
+    if (!fs.existsSync(anydpi)) throw new Error(`Missing adaptive icon XML: ${anydpi}`);
+    const anydpiR = path.join(RES_DST, 'mipmap-anydpi-v26', `ic_launcher_${variant}_round.xml`);
+    if (!fs.existsSync(anydpiR)) throw new Error(`Missing round adaptive icon XML: ${anydpiR}`);
+    for (const [bucket, sizes] of Object.entries(iconExpect)) {
+      const density = bucket.slice('mipmap-'.length);
+      for (const [rel, expected] of [
+        [`${bucket}/ic_launcher_${variant}.png`, [sizes.legacy, sizes.legacy]],
+        [`${bucket}/ic_launcher_${variant}_round.png`, [sizes.legacy, sizes.legacy]],
+        [`${bucket}/ic_launcher_${variant}_foreground.png`, [sizes.fg, sizes.fg]]
+      ]) {
+        const f = path.join(RES_DST, rel);
+        if (!fs.existsSync(f)) throw new Error(`Missing theme icon: ${f}`);
+        const got = pngDims(f);
+        if (got[0] !== expected[0] || got[1] !== expected[1]) {
+          throw new Error(`Unexpected ${rel} size ${got[0]}x${got[1]} (expected ${expected[0]}x${expected[1]})`);
+        }
+      }
+      if (variant.startsWith('journal_')) {
+        const bg = path.join(RES_DST, `drawable-${density}`, `ic_launcher_${variant}_background.png`);
+        if (!fs.existsSync(bg)) throw new Error(`Missing journal grid background: ${bg}`);
+        const got = pngDims(bg);
+        if (got[0] !== sizes.fg || got[1] !== sizes.fg) {
+          throw new Error(`Unexpected ${bg} size ${got[0]}x${got[1]} (expected ${sizes.fg}x${sizes.fg})`);
+        }
+      }
+    }
+  }
+  const themeColors = path.join(RES_DST, 'values', 'ic_launcher_theme_colors.xml');
+  if (!fs.existsSync(themeColors)) throw new Error(`Missing ${themeColors}`);
 }
 
 // 6. R8 full mode + Baseline Profile (Jetpack ProfileInstaller / App Startup):
@@ -530,6 +604,7 @@ Lcom/aviatcode/m2028/M2028SubjectPickerActivity;
 Lcom/aviatcode/m2028/M2028WidgetArt;
 Lcom/aviatcode/m2028/M2028WidgetStore;
 Lcom/aviatcode/m2028/M2028WidgetBridgePlugin;
+Lcom/aviatcode/m2028/M2028IconPlugin;
 HSPLcom/aviatcode/m2028/MainActivity;->onCreate(Landroid/os/Bundle;)V
 HSPLcom/aviatcode/m2028/MainActivity;->onResume()V
 HSPLcom/aviatcode/m2028/MainActivity;->requestHighRefreshRate()V
@@ -554,6 +629,7 @@ HSPLcom/aviatcode/m2028/M2028WidgetStore;->dayObj(Lorg/json/JSONObject;Ljava/lan
 HSPLcom/aviatcode/m2028/M2028WidgetBridgePlugin;->updateSnapshot(Lcom/getcapacitor/PluginCall;)V
 HSPLcom/aviatcode/m2028/M2028WidgetBridgePlugin;->drainPendingActions(Lcom/getcapacitor/PluginCall;)V
 HSPLcom/aviatcode/m2028/M2028WidgetBridgePlugin;->load()V
+HSPLcom/aviatcode/m2028/M2028IconPlugin;->setIcon(Lcom/getcapacitor/PluginCall;)V
 Lcom/getcapacitor/BridgeActivity;
 Lcom/getcapacitor/Bridge;
 Lcom/getcapacitor/MessageHandler;

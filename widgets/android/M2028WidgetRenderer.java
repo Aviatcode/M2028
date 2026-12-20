@@ -76,9 +76,7 @@ final class M2028WidgetRenderer {
     private static PendingIntent launchIntent(Context ctx, String launchAction, String launchId, int reqCode) {
         Intent i = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
         if (i == null) {
-            i = new Intent(Intent.ACTION_MAIN);
-            i.addCategory(Intent.CATEGORY_LAUNCHER);
-            i.setPackage(ctx.getPackageName());
+            i = new Intent(ctx, MainActivity.class);
         }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (launchAction != null && !launchAction.isEmpty()) {

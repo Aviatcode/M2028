@@ -66,6 +66,12 @@ if (nativePlatform()) {
     var SIG_KEY = "m2028_native_sched_sig", PERM_KEY = "m2028_native_perm_asked", POM_KEY = "m2028_native_poms";
     var SCHED_MAX = 1400000000, IMM_BASE = 1500000000;
     var perm = "unknown", exactOk = false, syncing = 0, syncAgain = 0, sessionSynced = 0, ready = 0;
+    /* M2028 logo for every native notification: white AM silhouette in the status bar
+       (ic_stat_m2028) and the full-colour black/AM tile in the notification body
+       (ic_notification_large). Both are generated from icon-512.png by
+       widgets/android/tools/generate-icons.py and protected from R8/resource shrinking
+       by res/raw/keep.xml; capacitor.config.json sets ic_stat_m2028 as the default too. */
+    var NOTIF_SMALL_ICON = "ic_stat_m2028", NOTIF_LARGE_ICON = "ic_notification_large";
 
     function hashId(str) {
       var h = 2166136261, s = String(str);
@@ -118,7 +124,7 @@ if (nativePlatform()) {
     }
     function schedPayload(list, exact) {
       return { notifications: list.map(function (x) {
-        var o = { id: x.id, title: x.title, body: x.body, autoCancel: true, isExactNotification: !!exact, extra: { tag: x.tag, k: x.k, ts: x.ts }, schedule: { at: new Date(x.ts), allowWhileIdle: true } };
+        var o = { id: x.id, title: x.title, body: x.body, smallIcon: NOTIF_SMALL_ICON, largeIcon: NOTIF_LARGE_ICON, autoCancel: true, isExactNotification: !!exact, extra: { tag: x.tag, k: x.k, ts: x.ts }, schedule: { at: new Date(x.ts), allowWhileIdle: true } };
         if (useChannel) o.channelId = useChannel;
         return o;
       }) };
@@ -159,7 +165,7 @@ if (nativePlatform()) {
         var id = IMM_BASE + (hashId(tag) % 500000000);
         if (tag.indexOf("m2028-pom") === 0) trackPom(id);
         ensureChannel().then(function () {
-          var o = { id: id, title: String(title || "M2028").slice(0, 180), body: String(body || "").slice(0, 400), autoCancel: true, extra: { tag: tag } };
+          var o = { id: id, title: String(title || "M2028").slice(0, 180), body: String(body || "").slice(0, 400), smallIcon: NOTIF_SMALL_ICON, largeIcon: NOTIF_LARGE_ICON, autoCancel: true, extra: { tag: tag } };
           if (useChannel) o.channelId = useChannel;
           return LN.schedule({ notifications: [o] });
         }).catch(function () {});

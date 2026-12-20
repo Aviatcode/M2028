@@ -287,23 +287,77 @@ public class MainActivity extends BridgeActivity {
   fs.writeFileSync(mainActivityPath, mainJava, 'utf8');
 }
 
-// 5. Point Capacitor/Android app icons to M2028 icon-192.png / icon-512.png if not adaptive-only
-const icon192 = path.join(REPO_ROOT, 'icon-192.png');
-const icon512 = path.join(REPO_ROOT, 'icon-512.png');
-if (fs.existsSync(icon192) && fs.existsSync(icon512)) {
-  const mipmaps = [
-    ['mipmap-mdpi', icon192],
-    ['mipmap-hdpi', icon192],
-    ['mipmap-xhdpi', icon192],
-    ['mipmap-xxhdpi', icon512],
-    ['mipmap-xxxhdpi', icon512]
-  ];
-  for (const [dir, iconSrc] of mipmaps) {
-    const d = path.join(RES_DST, dir);
-    if (!fs.existsSync(d)) continue;
-    for (const name of ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png']) {
-      const target = path.join(d, name);
-      if (fs.existsSync(target)) fs.copyFileSync(iconSrc, target);
+// 5. Launcher + notification icons. Step 2 already copied the generated M2028
+//    icon resources from widgets/android/res over the Capacitor template
+//    (regenerate with: python widgets/android/tools/generate-icons.py).
+//    Never copy the full-bleed icon-512.png into ic_launcher_foreground.png:
+//    the adaptive icon draws its foreground on a 108dp canvas and launchers
+//    mask it to 72dp, which cropped the AM glyph. The generated foreground is
+//    the white glyph pre-scaled so it fits inside the round mask. There is no
+//    runtime resize of PNG assets here, so just verify every required resource
+//    landed and the notification icon names are wired up.
+{
+  const pngDims = (file) => {
+    const b = fs.readFileSync(file);
+    if (b.length < 24 || b.toString('ascii', 1, 4) !== 'PNG') throw new Error(`Not a PNG: ${file}`);
+    return [b.readUInt32BE(16), b.readUInt32BE(20)];
+  };
+  const iconExpect = {
+    'mipmap-mdpi': { legacy: 48, fg: 108, small: 24, large: 64 },
+    'mipmap-hdpi': { legacy: 72, fg: 162, small: 36, large: 96 },
+    'mipmap-xhdpi': { legacy: 96, fg: 216, small: 48, large: 128 },
+    'mipmap-xxhdpi': { legacy: 144, fg: 324, small: 72, large: 192 },
+    'mipmap-xxxhdpi': { legacy: 192, fg: 432, small: 96, large: 256 }
+  };
+  for (const [bucket, sizes] of Object.entries(iconExpect)) {
+    const density = bucket.slice('mipmap-'.length);
+    for (const [name, expected] of [
+      [`${bucket}/ic_launcher.png`, [sizes.legacy, sizes.legacy]],
+      [`${bucket}/ic_launcher_round.png`, [sizes.legacy, sizes.legacy]],
+      [`${bucket}/ic_launcher_foreground.png`, [sizes.fg, sizes.fg]],
+      [`drawable-${density}/ic_stat_m2028.png`, [sizes.small, sizes.small]],
+      [`drawable-${density}/ic_notification_large.png`, [sizes.large, sizes.large]]
+    ]) {
+      const file = path.join(RES_DST, name);
+      if (!fs.existsSync(file)) {
+        throw new Error(`Missing M2028 icon resource: ${file}. Restore widgets/android/res (regenerate with widgets/android/tools/generate-icons.py).`);
+      }
+      const got = pngDims(file);
+      if (got[0] !== expected[0] || got[1] !== expected[1]) {
+        throw new Error(`Unexpected ${name} size ${got[0]}x${got[1]} (expected ${expected[0]}x${expected[1]}).`);
+      }
+    }
+  }
+  const adaptiveXml = (file) => {
+    const xml = fs.readFileSync(file, 'utf8');
+    for (const needle of ['@color/ic_launcher_background', '@mipmap/ic_launcher_foreground', '<monochrome']) {
+      if (!xml.includes(needle)) throw new Error(`${file} is missing ${needle}`);
+    }
+  };
+  adaptiveXml(path.join(RES_DST, 'mipmap-anydpi-v26', 'ic_launcher.xml'));
+  adaptiveXml(path.join(RES_DST, 'mipmap-anydpi-v26', 'ic_launcher_round.xml'));
+  const bgXml = fs.readFileSync(path.join(RES_DST, 'values', 'ic_launcher_background.xml'), 'utf8');
+  if (!/name="ic_launcher_background">#000000</.test(bgXml)) {
+    throw new Error('res/values/ic_launcher_background.xml must be #000000 for the adaptive icon.');
+  }
+  // Notification icons are looked up by name at runtime, so keep.xml protects
+  // them from shrinkResources in the release build.
+  const keepXml = fs.readFileSync(path.join(RES_DST, 'raw', 'keep.xml'), 'utf8');
+  for (const icon of ['ic_stat_m2028', 'ic_notification_large']) {
+    if (!keepXml.includes(icon)) throw new Error(`res/raw/keep.xml must keep @drawable/${icon}`);
+  }
+  const capConfigPath = path.join(APP_DIR, 'capacitor.config.json');
+  const capConfig = JSON.parse(fs.readFileSync(capConfigPath, 'utf8'));
+  const lnCfg = capConfig.plugins && capConfig.plugins.LocalNotifications;
+  if (!lnCfg || lnCfg.smallIcon !== 'ic_stat_m2028') {
+    throw new Error('capacitor.config.json must set plugins.LocalNotifications.smallIcon = "ic_stat_m2028".');
+  }
+  const syncedConfigPath = path.join(ANDROID_MAIN, 'assets', 'capacitor.config.json');
+  if (fs.existsSync(syncedConfigPath)) {
+    const synced = JSON.parse(fs.readFileSync(syncedConfigPath, 'utf8'));
+    const syncedSmall = synced.plugins && synced.plugins.LocalNotifications && synced.plugins.LocalNotifications.smallIcon;
+    if (syncedSmall !== 'ic_stat_m2028') {
+      throw new Error('android/app/src/main/assets/capacitor.config.json is stale (missing LocalNotifications.smallIcon). Run "npx cap sync android" before wire:android.');
     }
   }
 }
@@ -455,4 +509,4 @@ HSPLcom/getcapacitor/BridgeActivity;->load()V
   'utf8'
 );
 
-console.log('Wired M2028 native Android AppWidget, WidgetBridgePlugin, AndroidManifest.xml, MainActivity.java, R8 full mode and Baseline Profile.');
+console.log('Wired M2028 native Android AppWidget, WidgetBridgePlugin, launcher/notification icons, AndroidManifest.xml, MainActivity.java, R8 full mode and Baseline Profile.');

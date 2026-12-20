@@ -78,6 +78,13 @@ The legacy combined **M2028 Tracker** widget (`M2028WidgetProvider`) is still sh
    ```
 5. `widget-bridge.js` automatically detects `Capacitor.Plugins.WidgetBridge`, pushes live snapshots (theme, habits, tasks, notes, Pomodoro, Daily Check), syncs auth config, and drains queued offline taps whenever the app opens or resumes. Widget app launches carry `m2028_action` (and `m2028_action_id` when relevant) so the app opens the right tab/sheet; `pomo-toggle`, `pomo-end`, `toggle-*`, `delete-task`, `add-task`, `habits-toggle`, `open-*` are handled directly in place or queued offline and replayed once.
 
+#### App icon and notification icon
+- `widgets/android/res/mipmap-anydpi-v26/ic_launcher*.xml` defines the adaptive icon as a black background plus the white **AM** glyph foreground, scaled down so the launcher's 72dp mask never clips it (the legacy square icon uses the literal 5% reduction; the round/adaptive layers use 0.92× so every glyph pixel stays inside a circular mask). The foreground is also declared as `<monochrome>` for Android 13+ themed icons.
+- `widgets/android/res/mipmap-<dpi>/` holds the adaptive foreground and legacy square/round launcher PNGs.
+- `widgets/android/res/drawable-<dpi>/ic_stat_m2028.png` is the white-on-transparent **AM** notification small icon (status bar + notification header) and `ic_notification_large.png` is the full-colour black/AM tile shown in the notification body. `res/raw/keep.xml` keeps both drawables when `shrinkResources` is enabled (they are resolved by name at runtime), and `mobile-app/capacitor.config.json` sets `plugins.LocalNotifications.smallIcon = "ic_stat_m2028"` as the fallback default. `push.js` also attaches both icons to every native scheduled/immediate notification.
+- Regenerate all of these icons from the root `icon-512.png` with Pillow: `python widgets/android/tools/generate-icons.py` (outputs are committed, so the CI build needs no Python/Pillow).
+- `mobile-app/scripts/wire-android.mjs` copies `widgets/android/res/` over the Capacitor template and verifies every icon PNG's dimensions, the adaptive XMLs, `keep.xml`, and the synced Capacitor config, so a missing/mis-sized icon fails the build instead of silently shipping the generic Android icon.
+
 ### iOS (`widgets/ios-widgetkit/`)
 1. In Xcode (macOS required), add a **Widget Extension** target (iOS 17+ for interactive `Button(intent:)` toggles).
 2. Enable the **App Groups** capability on **both** the main app and widget targets using the same ID as `ShareViewController.swift` (default `group.com.example.m2028`).

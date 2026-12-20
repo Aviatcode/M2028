@@ -102,6 +102,20 @@ jobs:
           echo "$CERTS" | grep -q "certificate SHA-256 digest: 61989757b0f1d7b31e51f74325f4771f3a8c63e54282f829b548d76fcf8e5a68"
           if echo "$CERTS" | grep -qi "CN=Android Debug"; then echo "::error::APK was signed with a debug key"; exit 1; fi
           echo "R8 mapping + Baseline Profile + persistent release signing verified."
+          # Launcher/notification icon wiring: adaptive icon layers from widgets/android/res,
+          # LocalNotifications default small icon in the copied Capacitor config, and the
+          # notification icons still present in the shrunk APK resource table (keep.xml).
+          grep -q '"smallIcon": "ic_stat_m2028"' android/app/src/main/assets/capacitor.config.json
+          grep -q '<monochrome' android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          grep -q 'ic_stat_m2028' android/app/src/main/res/raw/keep.xml
+          grep -q 'ic_notification_large' android/app/src/main/res/raw/keep.xml
+          grep -q 'ic_stat_m2028' android/app/src/main/assets/public/push.js
+          AAPT2=$(find "$SDK/build-tools" -name aapt2 -type f | sort -V | tail -1)
+          "$AAPT2" dump resources "$APK" > "$RUNNER_TEMP/apk-resources.txt"
+          for res in 'mipmap/ic_launcher' 'mipmap/ic_launcher_round' 'mipmap/ic_launcher_foreground' 'drawable/ic_stat_m2028' 'drawable/ic_notification_large'; do
+            if ! grep -q "$res" "$RUNNER_TEMP/apk-resources.txt"; then echo "::error::Missing resource in APK: $res"; exit 1; fi
+          done
+          echo "M2028 launcher + notification icons verified in release APK."
 
       - name: Stage APK artifact
         run: cp android/app/build/outputs/apk/release/app-release.apk ../M2028-release.apk

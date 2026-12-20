@@ -660,7 +660,7 @@ async function quickAdd(t) {
 }
 
 /* ---------- reminders ---------- */
-setInterval(async () => { const now = Date.now(); for (const n of st.notes) { if (n.reminder && !n.remFired && !n.trashed && new Date(n.reminder).getTime() <= now + (window.M2028_LEAD_MS || 12e4)) { n.remFired = true; await idb.put('notes', n); const lf = new Date(n.reminder).getTime() - now; const msg = '⏰ ' + (n.title || n.body.slice(0, 40) || 'Note reminder') + (lf > 3e4 ? ' (in ' + Math.max(1, Math.round(lf / 6e4)) + ' min)' : ''); try { if (window.Notification && Notification.permission === 'granted') new Notification('Reminder', { body: msg.slice(2) }); } catch (e) {} try { banner(msg); } catch (e) { toast(msg); } } } }, 30000);
+setInterval(async () => { const now = Date.now(); for (const n of st.notes) { if (n.reminder && !n.remFired && !n.trashed && new Date(n.reminder).getTime() <= now + (window.M2028_LEAD_MS || 12e4)) { n.remFired = true; await idb.put('notes', n); const lf = new Date(n.reminder).getTime() - now; const msg = '⏰ ' + (n.title || n.body.slice(0, 40) || 'Note reminder') + (lf > 3e4 ? ' (in ' + Math.max(1, Math.round(lf / 6e4)) + ' min)' : ''); try { if (typeof sendNotif === 'function') sendNotif('Reminder', msg.slice(2), 'm2028-note-' + (n.id || Date.now())); else if (window.Notification && Notification.permission === 'granted') new Notification('Reminder', { body: msg.slice(2) }); } catch (e) {} try { banner(msg); } catch (e) { toast(msg); } } } }, 30000);
 
 /* ---------- Home cleanup + migration (non-destructive, re-checked) ---------- */
 const hsh = t => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h); };

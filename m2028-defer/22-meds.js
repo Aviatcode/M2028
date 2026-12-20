@@ -214,7 +214,7 @@ if(stock!==null)m.cap=Math.max(old&&old.cap||0,stock);
 if(old&&old.pack)m.pack=old.pack;
 if(old)meds[meds.indexOf(old)]=m;else meds.push(m);
 putMeds(meds);quietPast(m);closeMo("medEditMo");render(true);
-if("Notification"in window&&Notification.permission==="default"){try{reqNotif(true)}catch(e){}}
+if(("Notification"in window&&Notification.permission==="default")||(window.m2028NativeNotify&&window.m2028NativeNotify.state&&window.m2028NativeNotify.state().permission==="prompt")){try{reqNotif(true)}catch(e){}}
 checkStock();banner(old?"Medicine updated.":"Medicine added. One reminder 10 minutes before: "+times.map(fmtT).join(", ")+".");
 };
 window.medDelete=function(id){

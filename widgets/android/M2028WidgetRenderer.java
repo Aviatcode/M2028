@@ -137,8 +137,8 @@ final class M2028WidgetRenderer {
             heightDp = landscape ? minH : maxH;
             widthDp = landscape ? maxW : minW;
         }
-        widthDp = Math.max(100, Math.min(620, widthDp));
-        heightDp = Math.max(90, Math.min(520, heightDp));
+        widthDp = Math.max(56, Math.min(840, widthDp));
+        heightDp = Math.max(50, Math.min(760, heightDp));
 
         rv.setImageViewBitmap(R.id.wg_bg, M2028WidgetArt.renderBackground(kind, p, widthDp, heightDp));
 
@@ -203,9 +203,10 @@ final class M2028WidgetRenderer {
                 hasSubject ? ("Subject \u00b7 " + subject + " \u2304") : "Pick subject \u2304");
         rv.setTextColor(R.id.wg_pomo_subj_tx, hasSubject ? p.accent : p.muted);
         tintShape(rv, R.id.wg_pomo_subj_bg, hasSubject ? p.accentSoft : p.rowBg, 255);
+        Intent picker = new Intent(ctx, M2028SubjectPickerActivity.class);
+        picker.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
         rv.setOnClickPendingIntent(R.id.wg_pomo_subj,
-                actionIntent(ctx, M2028PomodoroWidgetProvider.class, "pomo-subject",
-                        nextSubject(snap, subject), req(widgetId, 4)));
+                PendingIntent.getActivity(ctx, req(widgetId, 4), picker, REQ_FLAGS));
 
         tintShape(rv, R.id.wg_pomo_btn_bg, p.accent, 255);
         rv.setImageViewResource(R.id.wg_pomo_btn_ic, active ? R.drawable.m2028_ic_pause : R.drawable.m2028_ic_play);
@@ -218,6 +219,7 @@ final class M2028WidgetRenderer {
 
         rv.setTextViewText(R.id.wg_pomo_end, "End session");
         rv.setTextColor(R.id.wg_pomo_end, p.muted);
+        rv.setViewVisibility(R.id.wg_pomo_end, heightDp < 115 ? View.GONE : View.VISIBLE);
         rv.setOnClickPendingIntent(R.id.wg_pomo_end,
                 actionIntent(ctx, M2028PomodoroWidgetProvider.class, "pomo-end", null, req(widgetId, 3)));
 

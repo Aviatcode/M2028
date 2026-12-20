@@ -22,6 +22,7 @@
     <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
         <action android:name="com.aviatcode.m2028.WIDGET_ACTION" />
+        <action android:name="com.aviatcode.m2028.POMO_DONE" />
     </intent-filter>
     <meta-data
         android:name="android.appwidget.provider"
@@ -78,4 +79,11 @@
 <service
     android:name=".M2028WidgetService"
     android:permission="android.permission.BIND_REMOTEVIEWS"
+    android:exported="false" />
+<activity
+    android:name=".M2028SubjectPickerActivity"
+    android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar"
+    android:excludeFromRecents="true"
+    android:noHistory="true"
+    android:taskAffinity=""
     android:exported="false" />

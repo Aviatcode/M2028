@@ -34,6 +34,8 @@ for (const file of [
   'M2028WidgetRenderer.java',
   'M2028WidgetService.java',
   'M2028WidgetFactory.java',
+  'M2028PomoNotifier.java',
+  'M2028SubjectPickerActivity.java',
   'M2028WidgetBaseProvider.java',
   'M2028PomodoroWidgetProvider.java',
   'M2028TasksWidgetProvider.java',
@@ -79,16 +81,30 @@ manifest = manifest.replace(/\s*android:screenOrientation="(portrait|reversePort
   if (!snippet.includes('android:name=".M2028WidgetService"')) {
     throw new Error('AndroidManifest-widget-snippet.xml must declare .M2028WidgetService');
   }
+  if (!snippet.includes('android:name=".M2028SubjectPickerActivity"')) {
+    throw new Error('AndroidManifest-widget-snippet.xml must declare .M2028SubjectPickerActivity');
+  }
+  if (!snippet.includes('com.aviatcode.m2028.POMO_DONE')) {
+    throw new Error('AndroidManifest-widget-snippet.xml must include com.aviatcode.m2028.POMO_DONE');
+  }
   const entries = snippet
-    .split(/(?=<(?:receiver|service)\b)/)
+    .split(/(?=<(?:receiver|service|activity)\b)/)
     .map((s) => s.trim())
-    .filter((s) => s.startsWith('<receiver') || s.startsWith('<service'));
+    .filter((s) => s.startsWith('<receiver') || s.startsWith('<service') || s.startsWith('<activity'));
   for (const entry of entries) {
     const nameMatch = entry.match(/android:name="([^"]+)"/);
     if (!nameMatch) continue;
     const shortName = nameMatch[1].startsWith('.') ? nameMatch[1] : '.' + nameMatch[1].replace(/^com\.aviatcode\.m2028\./, '');
     const fullName = 'com.aviatcode.m2028.' + shortName.slice(1);
-    if (manifest.includes(`android:name="${shortName}"`) || manifest.includes(`android:name="${fullName}"`)) continue;
+    if (manifest.includes(`android:name="${shortName}"`) || manifest.includes(`android:name="${fullName}"`)) {
+      if (shortName === '.M2028PomodoroWidgetProvider' && !manifest.includes('com.aviatcode.m2028.POMO_DONE')) {
+        manifest = manifest.replace(
+          /(android:name="(\.|com\.aviatcode\.m2028\.)M2028PomodoroWidgetProvider"[\s\S]*?<intent-filter>[\s\S]*?)(<\/intent-filter>)/,
+          '$1    <action android:name="com.aviatcode.m2028.POMO_DONE" />\n        $3'
+        );
+      }
+      continue;
+    }
     const closeIdx = manifest.lastIndexOf('</application>');
     if (closeIdx < 0) throw new Error('Could not find </application> in AndroidManifest.xml');
     manifest = manifest.slice(0, closeIdx) + '    ' + entry.replace(/\r?\n/g, '\n    ') + '\n' + manifest.slice(closeIdx);
@@ -388,6 +404,9 @@ public class MainActivity extends BridgeActivity {
     if (!infoXml.includes(`android:previewImage="@drawable/m2028_widget_${kind}_preview_img"`)) {
       throw new Error(`${infoPath} must reference android:previewImage="@drawable/m2028_widget_${kind}_preview_img"`);
     }
+    if (!infoXml.includes('android:resizeMode="horizontal|vertical"')) {
+      throw new Error(`${infoPath} must set android:resizeMode="horizontal|vertical"`);
+    }
   }
 }
 
@@ -506,6 +525,8 @@ Lcom/aviatcode/m2028/M2028NotesWidgetProvider;
 Lcom/aviatcode/m2028/M2028WidgetRenderer;
 Lcom/aviatcode/m2028/M2028WidgetService;
 Lcom/aviatcode/m2028/M2028WidgetFactory;
+Lcom/aviatcode/m2028/M2028PomoNotifier;
+Lcom/aviatcode/m2028/M2028SubjectPickerActivity;
 Lcom/aviatcode/m2028/M2028WidgetArt;
 Lcom/aviatcode/m2028/M2028WidgetStore;
 Lcom/aviatcode/m2028/M2028WidgetBridgePlugin;
@@ -522,6 +543,7 @@ HSPLcom/aviatcode/m2028/M2028WidgetRenderer;->update(Landroid/content/Context;La
 HSPLcom/aviatcode/m2028/M2028WidgetService;->onGetViewFactory(Landroid/content/Intent;)Landroid/widget/RemoteViewsService$RemoteViewsFactory;
 HSPLcom/aviatcode/m2028/M2028WidgetFactory;->onDataSetChanged()V
 HSPLcom/aviatcode/m2028/M2028WidgetFactory;->getViewAt(I)Landroid/widget/RemoteViews;
+HSPLcom/aviatcode/m2028/M2028PomoNotifier;->sync(Landroid/content/Context;Lorg/json/JSONObject;)V
 HSPLcom/aviatcode/m2028/M2028WidgetArt;->palette(Lorg/json/JSONObject;)Lcom/aviatcode/m2028/M2028WidgetArt$Palette;
 HSPLcom/aviatcode/m2028/M2028WidgetArt;->renderBackground(Ljava/lang/String;Lcom/aviatcode/m2028/M2028WidgetArt$Palette;II)Landroid/graphics/Bitmap;
 HSPLcom/aviatcode/m2028/M2028PomodoroWidgetProvider;->refreshAll(Landroid/content/Context;Lorg/json/JSONObject;)V

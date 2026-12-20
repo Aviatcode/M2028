@@ -72,7 +72,12 @@ abstract class M2028WidgetBaseProvider extends AppWidgetProvider {
     @Override
     public void onReceive(Context ctx, Intent intent) {
         super.onReceive(ctx, intent);
-        if (intent == null || !ACTION_WIDGET.equals(intent.getAction())) return;
+        if (intent == null) return;
+        if (M2028PomoNotifier.ACTION_POMO_DONE.equals(intent.getAction())) {
+            M2028PomoNotifier.onPhaseDone(ctx);
+            return;
+        }
+        if (!ACTION_WIDGET.equals(intent.getAction())) return;
         String act = intent.getStringExtra(EXTRA_WIDGET_ACTION);
         String arg = intent.getStringExtra(EXTRA_WIDGET_ARG);
         if (act == null || act.isEmpty()) return;
@@ -101,10 +106,15 @@ abstract class M2028WidgetBaseProvider extends AppWidgetProvider {
             }
         } else if ("pomo-toggle".equals(act)) {
             snap = M2028WidgetStore.togglePomo(ctx);
+            M2028PomoNotifier.sync(ctx, snap);
         } else if ("pomo-end".equals(act)) {
             snap = M2028WidgetStore.endPomo(ctx);
+            M2028PomoNotifier.sync(ctx, snap);
         } else if ("pomo-subject".equals(act)) {
-            if (arg != null && !arg.isEmpty()) snap = M2028WidgetStore.setPomoSubject(ctx, arg);
+            if (arg != null && !arg.isEmpty()) {
+                snap = M2028WidgetStore.setPomoSubject(ctx, arg);
+                M2028PomoNotifier.sync(ctx, snap);
+            }
         } else if (isLaunchAction(act)) {
             launchFromWidget(ctx, act, arg);
             return;

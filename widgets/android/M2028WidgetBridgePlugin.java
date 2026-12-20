@@ -52,6 +52,7 @@ public class M2028WidgetBridgePlugin extends Plugin {
             JSONObject snap = new JSONObject(raw);
             M2028WidgetStore.saveSnapshot(getContext(), snap);
             M2028WidgetProvider.refreshAll(getContext(), snap);
+            M2028PomoNotifier.sync(getContext(), snap);
             call.resolve();
         } catch (Exception e) {
             call.reject("Invalid snapshot JSON", e);

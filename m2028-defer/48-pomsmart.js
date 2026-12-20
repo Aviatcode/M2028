@@ -87,6 +87,6 @@ document.addEventListener("visibilitychange",kaRefresh);window.addEventListener(
 function beat(){if(LAPTOP){checkSleep();try{localStorage.setItem(HB,Date.now())}catch(e){}}try{if(document.hidden&&window.m2028ApplyRemote)window.m2028ApplyRemote();kaRefresh()}catch(e){}}
 try{var wk=new Worker(URL.createObjectURL(new Blob(["setInterval(function(){postMessage(1)},1000)"],{type:"text/javascript"})));wk.onmessage=beat}catch(e){setInterval(beat,1000)}
 document.addEventListener("click",function(e){
- if(e.target&&e.target.closest&&e.target.closest("#pomBtn")&&"Notification"in window&&Notification.permission==="default"){try{reqNotif(true)}catch(x){}}
+ if(e.target&&e.target.closest&&e.target.closest("#pomBtn")&&(("Notification"in window&&Notification.permission==="default")||(window.m2028NativeNotify&&window.m2028NativeNotify.state&&window.m2028NativeNotify.state().permission==="prompt"))){try{reqNotif(true)}catch(x){}}
 },true);
 })();

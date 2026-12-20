@@ -96,24 +96,27 @@ if (nativePlatform()) {
     }
     function ensureChannel() {
       if (channelReady) return Promise.resolve();
-      channelReady = 1;
       try {
-        return Promise.resolve(LN.createChannel({ id: CHANNEL, name: "M2028 reminders", description: "Task, medicine, habit and Pomodoro reminders", importance: 4, visibility: 1, vibration: true, lights: true, lightColor: "#ff2a1f" })).catch(function () { useChannel = null; });
-      } catch (e) { useChannel = null; return Promise.resolve(); }
+        return Promise.resolve(LN.createChannel({ id: CHANNEL, name: "M2028 reminders", description: "Task, medicine, habit, note, activity and streak reminders", importance: 4, visibility: 1, vibration: true, lights: true, lightColor: "#0e9c84" })).then(function () {
+          channelReady = 1;
+          useChannel = CHANNEL;
+        }).catch(function () {
+          channelReady = 0;
+          useChannel = null;
+        });
+      } catch (e) { channelReady = 0; useChannel = null; return Promise.resolve(); }
     }
-    function cancelPending() {
-      return Promise.resolve().then(function () { return LN.getPending(); }).then(function (r) {
-        var arr = (r && r.notifications) || [];
-        if (!arr.length) return;
-        return LN.cancel({ notifications: arr.map(function (n) { return { id: n.id }; }) });
-      }).catch(function () {});
+    function nativeHandlesPomo() {
+      try { return !!(CAP && CAP.Plugins && CAP.Plugins.WidgetBridge); } catch (e) { return false; }
     }
     function nativeJobs() {
       var now = Date.now(), out = [], used = {}, src = [];
+      var skipPom = nativeHandlesPomo();
       try { src = jobs() || []; } catch (e) { src = []; }
       for (var i = 0; i < src.length; i++) {
         var x = src[i];
         if (!x || !x.ts || !x.title || !x.body || x.ts <= now + 1000) continue;
+        if (skipPom && /^pom[_-]/.test(String(x.k || ""))) continue;
         var id = hashId(x.k || x.tag || (x.ts + "|" + x.title));
         while (used[id]) id = id >= SCHED_MAX ? 1 : id + 1;
         used[id] = 1;
@@ -124,7 +127,7 @@ if (nativePlatform()) {
     }
     function schedPayload(list, exact) {
       return { notifications: list.map(function (x) {
-        var o = { id: x.id, title: x.title, body: x.body, smallIcon: NOTIF_SMALL_ICON, largeIcon: NOTIF_LARGE_ICON, autoCancel: true, isExactNotification: !!exact, extra: { tag: x.tag, k: x.k, ts: x.ts }, schedule: { at: new Date(x.ts), allowWhileIdle: true } };
+        var o = { id: x.id, title: x.title, body: x.body, smallIcon: NOTIF_SMALL_ICON, largeIcon: NOTIF_LARGE_ICON, autoCancel: true, isExactNotification: !!exact, isExactMandatory: false, extra: { tag: x.tag, k: x.k, ts: x.ts }, schedule: { at: new Date(x.ts), allowWhileIdle: true } };
         if (useChannel) o.channelId = useChannel;
         return o;
       }) };
@@ -137,14 +140,28 @@ if (nativePlatform()) {
         var list = nativeJobs();
         var sig = JSON.stringify(list.map(function (x) { return [x.id, x.ts, x.title, x.body]; }));
         if (!force && sessionSynced && sig === localStorage.getItem(SIG_KEY)) return;
-        return ensureChannel().then(cancelPending).then(function () {
-          if (!list.length) { localStorage.setItem(SIG_KEY, sig); sessionSynced = 1; return; }
-          var send = function (exact) { return LN.schedule(schedPayload(list, exact)); };
-          return send(exactOk).catch(function (e) { if (exactOk) return send(false); throw e; }).then(function () {
-            localStorage.setItem(SIG_KEY, sig); sessionSynced = 1;
+        var keepIds = {};
+        for (var k = 0; k < list.length; k++) keepIds[list[k].id] = 1;
+        return ensureChannel().then(function () {
+          return Promise.resolve(LN.getPending()).then(function (r) { return (r && r.notifications) || []; }).catch(function () { return []; });
+        }).then(function (existing) {
+          var sendList = list.length ? function (exact) { return LN.schedule(schedPayload(list, exact)); } : null;
+          var schedP = sendList
+            ? sendList(exactOk).catch(function (e) { if (exactOk) return sendList(false); throw e; })
+            : Promise.resolve();
+          return schedP.then(function () {
+            var stale = existing.filter(function (n) { return n && n.id && !keepIds[n.id]; }).map(function (n) { return { id: n.id }; });
+            var cancelP = stale.length ? LN.cancel({ notifications: stale }).catch(function () {}) : Promise.resolve();
+            return cancelP.then(function () {
+              localStorage.setItem(SIG_KEY, sig);
+              sessionSynced = 1;
+            });
           });
         });
-      }).catch(function (e) { try { console.warn("M2028 native reminders:", (e && e.message) || e); } catch (_) {} }).then(function () {
+      }).catch(function (e) {
+        try { console.warn("M2028 native reminders:", (e && e.message) || e); } catch (_) {}
+        setTimeout(function () { syncNative(true); }, 5000);
+      }).then(function () {
         syncing = 0;
         if (syncAgain) { syncAgain = 0; return syncNative(false); }
       });
@@ -159,13 +176,16 @@ if (nativePlatform()) {
       } catch (e) {}
     }
     function notifyNow(title, body, tag) {
-      if (!LN || !tag || !/^m2028-(task|med|test|act|pom)/.test(tag)) return;
+      if (!LN) return;
+      var safeTag = tag ? String(tag) : ("m2028-day-" + hashId(String(title || "") + "|" + String(body || "")));
+      if (!/^m2028-(task|med|test|act|pom|streak|hab|day|note)/.test(safeTag)) return;
+      if (nativeHandlesPomo() && /^m2028-pom-(break|all|live)/.test(safeTag)) return;
       var send = function () {
         if (perm !== "granted") return;
-        var id = IMM_BASE + (hashId(tag) % 500000000);
-        if (tag.indexOf("m2028-pom") === 0) trackPom(id);
+        var id = IMM_BASE + (hashId(safeTag) % 500000000);
+        if (safeTag.indexOf("m2028-pom") === 0) trackPom(id);
         ensureChannel().then(function () {
-          var o = { id: id, title: String(title || "M2028").slice(0, 180), body: String(body || "").slice(0, 400), smallIcon: NOTIF_SMALL_ICON, largeIcon: NOTIF_LARGE_ICON, autoCancel: true, extra: { tag: tag } };
+          var o = { id: id, title: String(title || "M2028").slice(0, 180), body: String(body || "").slice(0, 400), smallIcon: NOTIF_SMALL_ICON, largeIcon: NOTIF_LARGE_ICON, autoCancel: true, isExactNotification: false, isExactMandatory: false, extra: { tag: safeTag } };
           if (useChannel) o.channelId = useChannel;
           return LN.schedule({ notifications: [o] });
         }).catch(function () {});
@@ -188,7 +208,7 @@ if (nativePlatform()) {
       ready = 1;
       refreshState().then(function () {
         updateBtn();
-        if (perm === "granted") { setTimeout(function () { syncNative(false); }, 500); return; }
+        if (perm === "granted") { setTimeout(function () { syncNative(true); }, 500); return; }
         if ((perm === "prompt" || perm === "prompt-with-rationale") && localStorage.getItem(PERM_KEY) !== "1") {
           try { localStorage.setItem(PERM_KEY, "1"); } catch (e) {}
           setTimeout(function () { if (perm !== "granted") requestNative(true); }, 900);
@@ -204,13 +224,22 @@ if (nativePlatform()) {
     window.m2028PushRegister = function () { return syncNative(false); };
     var baseSyncRem = window.m2028SyncReminders;
     window.m2028SyncReminders = function () { try { syncNative(false); } catch (e) {} return baseSyncRem && baseSyncRem.apply(this, arguments); };
-    window.m2028NativeNotify = { available: true, notify: notifyNow, request: function () { return requestNative(false); }, sync: function () { return syncNative(true); }, state: function () { return { permission: perm, exact: exactOk }; } };
+    window.m2028NativeNotify = {
+      available: true,
+      notify: notifyNow,
+      test: function () { notifyNow("M2028 notifications on", "Task, medicine, habit, note, activity and streak reminders are active.", "m2028-test-" + Date.now()); },
+      pendingCount: function () { return Promise.resolve(LN.getPending()).then(function (r) { return ((r && r.notifications) || []).length; }).catch(function () { return 0; }); },
+      request: function () { return requestNative(false); },
+      sync: function () { return syncNative(true); },
+      state: function () { return { permission: perm, exact: exactOk }; }
+    };
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootNative); else bootNative();
-    addEventListener("load", function () { setTimeout(function () { syncNative(false); }, 1200); });
+    addEventListener("load", function () { setTimeout(function () { syncNative(true); }, 1200); });
+    addEventListener("m2028-deferred-ready", function () { setTimeout(function () { syncNative(true); }, 250); });
     setInterval(function () { if (!document.hidden) syncNative(false); }, 30000);
-    document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshState().then(function () { syncNative(false); }); });
-    addEventListener("pagehide", function () { try { syncNative(false); } catch (e) {} });
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshState().then(function () { syncNative(true); }); });
+    addEventListener("pagehide", function () { try { syncNative(true); } catch (e) {} });
     if (typeof baseReq !== "function" || typeof baseSend !== "function") { /* wrappers are still valid if core loads later */ }
   }
   return; /* native builds never use Web Push / service worker registration */

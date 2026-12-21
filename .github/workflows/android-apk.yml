@@ -22,6 +22,8 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: mobile-app
@@ -74,7 +76,10 @@ jobs:
           M2028_KEYSTORE_PASSWORD: ${{ secrets.M2028_KEYSTORE_PASSWORD }}
           M2028_KEY_ALIAS: ${{ secrets.M2028_KEY_ALIAS }}
           M2028_KEY_PASSWORD: ${{ secrets.M2028_KEY_PASSWORD }}
+          M2028_VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
+          export M2028_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          echo "Using APK versionCode=$M2028_VERSION_CODE versionName=$M2028_VERSION_NAME"
           npx cap add android
           npx cap sync android
           npm run wire:android
@@ -117,7 +122,11 @@ jobs:
           for res in 'mipmap/ic_launcher' 'mipmap/ic_launcher_round' 'mipmap/ic_launcher_foreground' 'drawable/ic_stat_m2028' 'drawable/ic_notification_large'; do
             if ! grep -q "$res" "$RUNNER_TEMP/apk-resources.txt"; then echo "::error::Missing resource in APK: $res"; exit 1; fi
           done
-          echo "M2028 launcher + notification icons verified in release APK."
+          BADGING=$("$AAPT2" dump badging "$APK" | head -n 1)
+          echo "$BADGING"
+          echo "$BADGING" | grep -q "name='com.aviatcode.m2028'"
+          echo "$BADGING" | grep -q "versionCode='$((100 + GITHUB_RUN_NUMBER))'"
+          echo "M2028 launcher + notification icons and versionCode verified in release APK."
 
       - name: Stage APK artifact
         run: cp android/app/build/outputs/apk/release/app-release.apk ../M2028-release.apk
@@ -129,9 +138,24 @@ jobs:
           path: M2028-release.apk
           retention-days: 30
 
+      - name: Publish latest GitHub Release (permanent direct APK download link)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          VC=$((100 + GITHUB_RUN_NUMBER))
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ../M2028-release.apk --clobber
+          else
+            gh release create "$TAG" ../M2028-release.apk \
+              --latest \
+              --target "$GITHUB_SHA" \
+              --title "M2028 Android APK ($TAG)" \
+              --notes "Signed release APK (versionCode $VC, commit ${GITHUB_SHA:0:7}). Updates your existing M2028 app in place without deleting any data (same applicationId & V2 certificate SHA-256), and installs cleanly for new users."
+          fi
+
       - name: Write install summary
         run: |
-          echo "### M2028 Android APK built (R8 full mode + Baseline Profile)!" >> "$GITHUB_STEP_SUMMARY"
-          echo "1. Download the **M2028-release-apk** artifact above and unzip it on your Android phone." >> "$GITHUB_STEP_SUMMARY"
-          echo "2. Tap **M2028-release.apk** to install (allow *Install unknown apps* if prompted)." >> "$GITHUB_STEP_SUMMARY"
-          echo "3. Open **M2028** once (so your widget gets live data), then long-press your Home Screen → **Widgets** → **M2028** → drag **M2028 Tracker** onto your Home Screen." >> "$GITHUB_STEP_SUMMARY"
+          echo "### M2028 Android APK built (v1.0.${{ github.run_number }}, versionCode $((100 + GITHUB_RUN_NUMBER)))!" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Direct download (always latest):** https://github.com/Aviatcode/M2028/releases/latest/download/M2028-release.apk" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Installs over existing M2028 without wiping data (same V2 cert & increasing versionCode), and works cleanly for new installs." >> "$GITHUB_STEP_SUMMARY"

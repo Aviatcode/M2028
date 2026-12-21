@@ -698,6 +698,20 @@ if (!fs.existsSync(APP_GRADLE)) {
 }
 let appGradle = fs.readFileSync(APP_GRADLE, 'utf8');
 
+// Monotonic versionCode / versionName so Android Package Installer always treats
+// newer APKs as in-place upgrades (preserving all app data) instead of equal version 1.
+{
+  const rawVc = parseInt(process.env.M2028_VERSION_CODE || '', 10);
+  const versionCode = Number.isFinite(rawVc) && rawVc >= 2 ? rawVc : 101;
+  const versionName = (process.env.M2028_VERSION_NAME || '1.0.101').replace(/[^0-9A-Za-z._-]/g, '');
+  if (/^\s*versionCode\s+\d+/m.test(appGradle)) {
+    appGradle = appGradle.replace(/^(\s*versionCode\s+)\d+/m, `$1${versionCode}`);
+  }
+  if (/^\s*versionName\s+"[^"]*"/m.test(appGradle)) {
+    appGradle = appGradle.replace(/^(\s*versionName\s+)"[^"]*"/m, `$1"${versionName}"`);
+  }
+}
+
 // Persistent release signing. Without this, CI falls back to a fresh debug
 // keystore on every runner, which changes the APK signature and forces Android
 // to uninstall the old app (wiping WebView localStorage and the streak).

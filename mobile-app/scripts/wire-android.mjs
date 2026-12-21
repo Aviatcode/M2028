@@ -36,6 +36,7 @@ for (const file of [
   'M2028WidgetFactory.java',
   'M2028PomoNotifier.java',
   'M2028SubjectPickerActivity.java',
+  'M2028QuickNoteActivity.java',
   'M2028IconPlugin.java',
   'M2028WidgetBaseProvider.java',
   'M2028PomodoroWidgetProvider.java',
@@ -90,6 +91,9 @@ manifest = manifest.replace(/\s*android:screenOrientation="(portrait|reversePort
   }
   if (!snippet.includes('android:name=".M2028SubjectPickerActivity"')) {
     throw new Error('AndroidManifest-widget-snippet.xml must declare .M2028SubjectPickerActivity');
+  }
+  if (!snippet.includes('android:name=".M2028QuickNoteActivity"')) {
+    throw new Error('AndroidManifest-widget-snippet.xml must declare .M2028QuickNoteActivity');
   }
   if (!snippet.includes('com.aviatcode.m2028.POMO_DONE')) {
     throw new Error('AndroidManifest-widget-snippet.xml must include com.aviatcode.m2028.POMO_DONE');
@@ -274,7 +278,7 @@ fs.writeFileSync(
 }
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
-// 4. Patch MainActivity.java to register plugins (WidgetBridge, Icon, ShareInbox), Back handler & 90/120/144Hz display mode (idempotent)
+// 4. Patch MainActivity.java to register plugins (WidgetBridge, Icon, ShareInbox), fullscreen <video> rotation, Back handler & 90/120/144Hz display mode (idempotent)
 const mainActivityPath = path.join(JAVA_DST, 'MainActivity.java');
 if (!fs.existsSync(mainActivityPath)) {
   throw new Error(`Missing MainActivity.java at ${mainActivityPath}`);
@@ -284,6 +288,7 @@ if (
   !mainJava.includes('M2028WidgetBridgePlugin') ||
   !mainJava.includes('M2028IconPlugin') ||
   !mainJava.includes('ShareInboxPlugin') ||
+  !mainJava.includes('M2028WebChromeClient') ||
   !mainJava.includes('OnBackPressedCallback') ||
   !mainJava.includes('requestHighRefreshRate')
 ) {
@@ -292,21 +297,37 @@ if (
   mainJava = `${pkgLine}
 
 import android.content.Context;
+import android.content.pm.ActivityInfo;
+import android.graphics.Color;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Display;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.WebChromeClient;
 import android.webkit.WebView;
+import android.widget.FrameLayout;
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
 
 public class MainActivity extends BridgeActivity {
     private DisplayManager displayManager;
     private int lastAppliedModeId = -1;
     private float lastAppliedRate = 0f;
     private OnBackPressedCallback backCallback;
+
+    // True fullscreen <video> state (subclasses BridgeWebChromeClient so file chooser & permissions stay intact)
+    private View customVideoView;
+    private WebChromeClient.CustomViewCallback customVideoCallback;
+    private FrameLayout fullscreenContainer;
+    private int savedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
 
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override
@@ -324,12 +345,77 @@ public class MainActivity extends BridgeActivity {
         }
     };
 
+    private final class M2028WebChromeClient extends BridgeWebChromeClient {
+        M2028WebChromeClient(com.getcapacitor.Bridge bridge) {
+            super(bridge);
+        }
+
+        @Override
+        public void onShowCustomView(View view, CustomViewCallback callback) {
+            if (customVideoView != null) {
+                try { callback.onCustomViewHidden(); } catch (Throwable ignored) {}
+                return;
+            }
+            customVideoView = view;
+            customVideoCallback = callback;
+            savedOrientation = getRequestedOrientation();
+            Window w = getWindow();
+            if (w != null && w.getDecorView() instanceof ViewGroup) {
+                fullscreenContainer = new FrameLayout(MainActivity.this);
+                fullscreenContainer.setBackgroundColor(Color.BLACK);
+                fullscreenContainer.addView(view, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                ((ViewGroup) w.getDecorView()).addView(fullscreenContainer, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                try {
+                    WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(w, w.getDecorView());
+                    if (ctrl != null) {
+                        ctrl.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                        ctrl.hide(WindowInsetsCompat.Type.systemBars());
+                    }
+                } catch (Throwable ignored) {}
+            }
+            try { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR); } catch (Throwable ignored) {}
+        }
+
+        @Override
+        public void onHideCustomView() {
+            exitFullscreenVideo();
+        }
+    }
+
+    private boolean exitFullscreenVideo() {
+        if (customVideoView == null) return false;
+        Window w = getWindow();
+        if (w != null && fullscreenContainer != null && w.getDecorView() instanceof ViewGroup) {
+            try { ((ViewGroup) w.getDecorView()).removeView(fullscreenContainer); } catch (Throwable ignored) {}
+            try {
+                WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(w, w.getDecorView());
+                if (ctrl != null) ctrl.show(WindowInsetsCompat.Type.systemBars());
+            } catch (Throwable ignored) {}
+        }
+        fullscreenContainer = null;
+        customVideoView = null;
+        WebChromeClient.CustomViewCallback cb = customVideoCallback;
+        customVideoCallback = null;
+        if (cb != null) {
+            try { cb.onCustomViewHidden(); } catch (Throwable ignored) {}
+        }
+        try { setRequestedOrientation(savedOrientation); } catch (Throwable ignored) {}
+        return true;
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(M2028WidgetBridgePlugin.class);
         registerPlugin(M2028IconPlugin.class);
         registerPlugin(ShareInboxPlugin.class);
         super.onCreate(savedInstanceState);
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().setWebChromeClient(new M2028WebChromeClient(getBridge()));
+            }
+        } catch (Throwable ignored) {}
         installBackHandler();
         requestHighRefreshRate();
         try {
@@ -340,11 +426,12 @@ public class MainActivity extends BridgeActivity {
         } catch (Throwable ignored) {}
     }
 
-    /** Close active Notes overlays, modals or return from non-Home tabs before exiting the app. */
+    /** Exit fullscreen video, close active Notes overlays/modals, or return from non-Home tabs before exiting. */
     private void installBackHandler() {
         backCallback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (exitFullscreenVideo()) return;
                 WebView wv = (getBridge() != null) ? getBridge().getWebView() : null;
                 if (wv == null) {
                     passBackThrough();
@@ -393,6 +480,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        exitFullscreenVideo();
         try {
             if (displayManager != null) {
                 displayManager.unregisterDisplayListener(displayListener);
@@ -591,9 +679,13 @@ public class MainActivity extends BridgeActivity {
   // Verify static app shortcuts XML and vector icons landed.
   const shortcutsXml = path.join(RES_DST, 'xml', 'shortcuts.xml');
   if (!fs.existsSync(shortcutsXml)) throw new Error(`Missing app shortcuts XML: ${shortcutsXml}`);
-  for (const scIc of ['ic_sc_add.xml', 'ic_sc_focus.xml', 'ic_sc_check.xml', 'ic_sc_body.xml']) {
+  for (const scIc of ['ic_sc_add.xml', 'ic_sc_focus.xml', 'ic_sc_check.xml', 'ic_sc_body.xml', 'ic_sc_mic.xml']) {
     const f = path.join(RES_DST, 'drawable', scIc);
     if (!fs.existsSync(f)) throw new Error(`Missing shortcut icon: ${f}`);
+  }
+  for (const wgIc of ['m2028_ic_camera.xml', 'm2028_ic_mic.xml', 'm2028_ic_link.xml']) {
+    const f = path.join(RES_DST, 'drawable', wgIc);
+    if (!fs.existsSync(f)) throw new Error(`Missing widget quick-capture icon: ${f}`);
   }
 }
 
@@ -714,6 +806,7 @@ Lcom/aviatcode/m2028/M2028WidgetService;
 Lcom/aviatcode/m2028/M2028WidgetFactory;
 Lcom/aviatcode/m2028/M2028PomoNotifier;
 Lcom/aviatcode/m2028/M2028SubjectPickerActivity;
+Lcom/aviatcode/m2028/M2028QuickNoteActivity;
 Lcom/aviatcode/m2028/M2028WidgetArt;
 Lcom/aviatcode/m2028/M2028WidgetStore;
 Lcom/aviatcode/m2028/M2028WidgetBridgePlugin;
@@ -748,6 +841,9 @@ HSPLcom/aviatcode/m2028/M2028IconPlugin;->setIcon(Lcom/getcapacitor/PluginCall;)
 HSPLcom/aviatcode/m2028/ShareInboxPlugin;->drain(Lcom/getcapacitor/PluginCall;)V
 HSPLcom/aviatcode/m2028/ShareInboxPlugin;->ack(Lcom/getcapacitor/PluginCall;)V
 HSPLcom/aviatcode/m2028/ShareInboxPlugin;->saveAndShareFile(Lcom/getcapacitor/PluginCall;)V
+HSPLcom/aviatcode/m2028/ShareInboxPlugin;->beginExport(Lcom/getcapacitor/PluginCall;)V
+HSPLcom/aviatcode/m2028/ShareInboxPlugin;->appendExportChunk(Lcom/getcapacitor/PluginCall;)V
+HSPLcom/aviatcode/m2028/ShareInboxPlugin;->finishExport(Lcom/getcapacitor/PluginCall;)V
 Lcom/getcapacitor/BridgeActivity;
 Lcom/getcapacitor/Bridge;
 Lcom/getcapacitor/MessageHandler;

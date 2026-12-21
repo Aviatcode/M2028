@@ -1153,4 +1153,138 @@ public final class M2028WidgetStore {
     public static void syncTaskToSupabaseAsync(Context ctx, String taskId, boolean done) {
         flushQueuedActionsAsync(ctx);
     }
+
+    /**
+     * Immediately prepend a quick note or shared item into the local widget snapshot
+     * (so the home-screen Notes widget updates without launching MainActivity) and
+     * optionally queue a create-note action so 55-notes.js persists it to IndexedDB.
+     */
+    public static JSONObject addQuickNote(Context ctx, String noteId, String title, String body, String url, boolean queueCreate) {
+        synchronized (STATE_LOCK) {
+            JSONObject snap = getSnapshot(ctx);
+            try {
+                String id = (noteId == null || noteId.isEmpty()) ? ("qn_" + System.currentTimeMillis()) : noteId;
+                String t = title == null ? "" : title.trim();
+                String b = body == null ? "" : body.trim();
+                String u = url == null ? "" : url.trim();
+                String dispBody = !b.isEmpty() ? b : u;
+                String preview = (!t.isEmpty() && !dispBody.isEmpty()) ? (t + " \u2014 " + dispBody) : (!t.isEmpty() ? t : dispBody);
+                preview = preview.replaceAll("\\s+", " ").trim();
+                if (preview.length() > 220) preview = preview.substring(0, 220);
+                if (preview.isEmpty()) preview = "Shared note";
+
+                JSONObject notes = snap.optJSONObject("notes");
+                if (notes == null) notes = new JSONObject();
+                JSONArray oldItems = notes.optJSONArray("items");
+                JSONArray newItems = new JSONArray();
+                JSONObject item = new JSONObject();
+                item.put("id", id);
+                item.put("title", t.length() > 100 ? t.substring(0, 100) : t);
+                item.put("body", dispBody.length() > 180 ? dispBody.substring(0, 180) : dispBody);
+                item.put("preview", preview);
+                item.put("pinned", false);
+                item.put("updated", System.currentTimeMillis());
+                newItems.put(item);
+                boolean existed = false;
+                if (oldItems != null) {
+                    for (int i = 0; i < oldItems.length() && newItems.length() < 60; i++) {
+                        JSONObject ex = oldItems.optJSONObject(i);
+                        if (ex == null) continue;
+                        if (id.equals(ex.optString("id"))) { existed = true; continue; }
+                        newItems.put(ex);
+                    }
+                }
+                int count = notes.optInt("count", oldItems != null ? oldItems.length() : 0);
+                notes.put("count", existed ? Math.max(count, newItems.length()) : (count + 1));
+                notes.put("items", newItems);
+                snap.put("notes", notes);
+
+                if (queueCreate) {
+                    JSONObject act = new JSONObject();
+                    act.put("action", "create-note");
+                    act.put("id", id);
+                    act.put("title", t);
+                    act.put("body", b);
+                    act.put("url", u);
+                    queueAction(ctx, act);
+                }
+                saveSnapshot(ctx, snap);
+            } catch (Exception ignored) {}
+            return snap;
+        }
+    }
+
+    /** Push a quick note/link created outside the WebView straight into public.notes when signed in. */
+    public static void syncNewNoteToSupabaseAsync(Context ctx, String noteId, String title, String body, String url) {
+        JSONObject auth0 = getAuthConfig(ctx);
+        if (auth0 == null || auth0.optString("userId").isEmpty() || !isOnline(ctx)) return;
+        new Thread(() -> {
+            JSONObject curAuth = getAuthConfig(ctx);
+            if (curAuth == null) return;
+            long now = System.currentTimeMillis();
+            for (int attempt = 0; attempt < 2; attempt++) {
+                HttpURLConnection post = null;
+                try {
+                    String uid = curAuth.optString("userId");
+                    String base = curAuth.optString("url");
+                    String anon = curAuth.optString("anonKey");
+                    if (uid.isEmpty() || base.isEmpty() || anon.isEmpty()) return;
+
+                    JSONObject data = new JSONObject();
+                    data.put("id", noteId);
+                    data.put("title", title == null ? "" : title);
+                    data.put("body", body == null ? "" : body);
+                    data.put("listStyle", "none");
+                    data.put("items", new JSONArray());
+                    data.put("url", url == null ? "" : url);
+                    data.put("attachments", new JSONArray());
+                    data.put("folderId", "inbox");
+                    data.put("labels", new JSONArray());
+                    data.put("pinned", false);
+                    data.put("starred", false);
+                    data.put("archived", false);
+                    data.put("trashed", false);
+                    data.put("reminder", "");
+                    data.put("remFired", false);
+                    data.put("dest", "cloud");
+                    data.put("sync", "synced");
+                    data.put("err", "");
+                    data.put("created", now);
+                    data.put("updated", now);
+                    data.put("source", "widget");
+
+                    JSONObject row = new JSONObject();
+                    row.put("id", noteId);
+                    row.put("user_id", uid);
+                    row.put("data", data);
+                    row.put("updated_at", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date(now)));
+                    row.put("deleted", false);
+
+                    post = (HttpURLConnection) new URL(base + "/rest/v1/notes?on_conflict=user_id,id").openConnection();
+                    post.setRequestMethod("POST");
+                    post.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                    post.setReadTimeout(READ_TIMEOUT_MS);
+                    post.setDoOutput(true);
+                    post.setRequestProperty("apikey", anon);
+                    post.setRequestProperty("Authorization", "Bearer " + curAuth.optString("accessToken"));
+                    post.setRequestProperty("Content-Type", "application/json");
+                    post.setRequestProperty("Prefer", "resolution=merge-duplicates,return=minimal");
+                    try (OutputStream os = post.getOutputStream()) {
+                        os.write(new JSONArray().put(row).toString().getBytes(StandardCharsets.UTF_8));
+                    }
+                    int code = post.getResponseCode();
+                    if (code == 401 && attempt == 0) {
+                        curAuth = refreshAuthIfNeeded(ctx, curAuth);
+                        if (curAuth == null) return;
+                        continue;
+                    }
+                    return;
+                } catch (Exception ignored) {
+                    return;
+                } finally {
+                    if (post != null) try { post.disconnect(); } catch (Exception ignored) {}
+                }
+            }
+        }).start();
+    }
 }

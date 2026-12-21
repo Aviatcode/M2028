@@ -102,13 +102,31 @@
                     android:ellipsize="end" />
 
                 <ImageView
-                    android:id="@+id/wg_note_input_ic"
-                    android:layout_width="11dp"
-                    android:layout_height="11dp"
-                    android:layout_marginLeft="4dp"
-                    android:src="@drawable/m2028_ic_plus"
+                    android:id="@+id/wg_note_link_btn"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:padding="3dp"
+                    android:src="@drawable/m2028_ic_link"
                     android:tint="#FF5B7B72"
-                    android:contentDescription="" />
+                    android:contentDescription="Add link" />
+
+                <ImageView
+                    android:id="@+id/wg_note_cam_btn"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:padding="3dp"
+                    android:src="@drawable/m2028_ic_camera"
+                    android:tint="#FF5B7B72"
+                    android:contentDescription="Take photo note" />
+
+                <ImageView
+                    android:id="@+id/wg_note_mic_btn"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:padding="3dp"
+                    android:src="@drawable/m2028_ic_mic"
+                    android:tint="#FF5B7B72"
+                    android:contentDescription="Record voice note" />
             </LinearLayout>
         </FrameLayout>
 

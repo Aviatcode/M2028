@@ -372,11 +372,25 @@ final class M2028WidgetRenderer {
         tintShape(rv, R.id.wg_note_input_fill, p.inputBg, 255);
         rv.setTextViewText(R.id.wg_note_input_tx, "Take a note...");
         rv.setTextColor(R.id.wg_note_input_tx, p.muted);
-        tintIcon(rv, R.id.wg_note_input_ic, p.muted);
-        PendingIntent add = launchIntent(ctx, "new-note", null, req(widgetId, 50));
-        rv.setOnClickPendingIntent(R.id.wg_note_input_btn, add);
-        rv.setOnClickPendingIntent(R.id.wg_note_add, add);
-        rv.setTextViewText(R.id.wg_note_add, "+ Add note");
+        tintIcon(rv, R.id.wg_note_link_btn, p.muted);
+        tintIcon(rv, R.id.wg_note_cam_btn, p.muted);
+        tintIcon(rv, R.id.wg_note_mic_btn, p.muted);
+
+        // Quick note / link dialogs open over the home screen WITHOUT launching MainActivity.
+        Intent quickNote = new Intent(ctx, M2028QuickNoteActivity.class);
+        quickNote.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        PendingIntent quickNotePi = PendingIntent.getActivity(ctx, req(widgetId, 50), quickNote, REQ_FLAGS);
+        Intent quickLink = new Intent(ctx, M2028QuickNoteActivity.class);
+        quickLink.putExtra(M2028QuickNoteActivity.EXTRA_FOCUS_LINK, true);
+        quickLink.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        PendingIntent quickLinkPi = PendingIntent.getActivity(ctx, req(widgetId, 51), quickLink, REQ_FLAGS);
+
+        rv.setOnClickPendingIntent(R.id.wg_note_input_btn, quickNotePi);
+        rv.setOnClickPendingIntent(R.id.wg_note_add, quickNotePi);
+        rv.setOnClickPendingIntent(R.id.wg_note_link_btn, quickLinkPi);
+        rv.setOnClickPendingIntent(R.id.wg_note_cam_btn, launchIntent(ctx, "note-camera", null, req(widgetId, 52)));
+        rv.setOnClickPendingIntent(R.id.wg_note_mic_btn, launchIntent(ctx, "voice-note", null, req(widgetId, 53)));
+        rv.setTextViewText(R.id.wg_note_add, "+ Add note or link");
         rv.setTextColor(R.id.wg_note_add, p.accent);
 
         bindList(ctx, rv, p, M2028NotesWidgetProvider.class, widgetId, M2028WidgetBaseProvider.KIND_NOTES);

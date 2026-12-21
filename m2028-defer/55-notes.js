@@ -5,7 +5,7 @@
 (function () {
 'use strict';
 if (window.M2028Notes) return;
-const CFG = Object.assign({ workerUrl: '', maxFile: 25000000, maxLocalFile: 150000000 }, window.M2028_NOTES_CONFIG || {}); // 25 MB cloud R2 limit; 150 MB local device-only limit
+const CFG = Object.assign({ workerUrl: '', maxFile: 25000000, maxSupaFile: 50000000, supaQuota: 1000000000, supaBucket: 'notes-media', maxLocalFile: 150000000 }, window.M2028_NOTES_CONFIG || {}); // 50 MB Supabase Storage / 25 MB R2 / 150 MB local device limit
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -115,6 +115,11 @@ const mk = o => { const t = Date.now(); return Object.assign({ id: uid(), title:
 const isEmpty = n => !n.title.trim() && !n.body.trim() && !n.items.some(i => i.text.trim()) && !n.attachments.length && !n.url;
 const canCloud = () => { try { return typeof supa !== 'undefined' && !!supa && typeof _user !== 'undefined' && !!_user; } catch (e) { return false; } };
 const hasWorker = () => !!CFG.workerUrl;
+const hasSupaStorage = () => { try { return !hasWorker() && canCloud() && !!supa.storage && typeof supa.storage.from === 'function'; } catch (e) { return false; } };
+const hasCloudFiles = () => hasWorker() || hasSupaStorage();
+const maxCloudFile = () => hasWorker() ? CFG.maxFile : (CFG.maxSupaFile || 50000000);
+const currentUid = () => { try { return (_user && _user.id) || ''; } catch (e) { return ''; } };
+const supaPath = a => (a && a.storagePath) || (currentUid() + '/' + (a ? a.id : ''));
 const kindOf = n => n.listStyle === 'check' ? 'Checklist' : n.listStyle === 'bullet' ? 'Bullets' : n.listStyle === 'number' ? 'Numbered' : n.attachments.some(isImg) ? 'Photo' : n.attachments.some(isVid) ? 'Video' : n.attachments.some(isAud) ? 'Audio' : n.attachments.length ? 'File' : n.url ? 'Link' : 'Note';
 
 async function loadAll() {
@@ -199,9 +204,22 @@ let quotaAt = 0, lastPullAt = 0;
 async function refreshQuota(force) {
   if (!force && st.quota && Date.now() - quotaAt < 60000) { paintBar(); return; }
   st.quotaErr = '';
-  if (!canCloud() || !hasWorker()) { st.quota = null; return; }
-  try { const r = await W('/quota'); if (!r.ok) throw new Error('quota ' + r.status); st.quota = await r.json(); quotaAt = Date.now(); }
-  catch (e) { st.quota = null; st.quotaErr = 'Could not read cloud usage (' + (e.message || 'offline') + ').'; }
+  if (!canCloud() || !hasCloudFiles()) { st.quota = null; return; }
+  if (hasWorker()) {
+    try { const r = await W('/quota'); if (!r.ok) throw new Error('quota ' + r.status); st.quota = await r.json(); quotaAt = Date.now(); }
+    catch (e) { st.quota = null; st.quotaErr = 'Could not read cloud usage (' + (e.message || 'offline') + ').'; }
+  } else {
+    try {
+      const uidStr = currentUid();
+      const { data, error } = await supa.storage.from(CFG.supaBucket).list(uidStr, { limit: 1000 });
+      if (error) throw error;
+      let used = 0;
+      for (const f of data || []) used += Number((f && f.metadata && f.metadata.size) || 0);
+      const q = CFG.supaQuota || 1000000000;
+      st.quota = { used, reserved: 0, quota: q, remaining: Math.max(0, q - used), max_file: CFG.maxSupaFile || 50000000, backend: 'supabase' };
+      quotaAt = Date.now();
+    } catch (e) { st.quota = null; st.quotaErr = 'Could not read Supabase Storage usage (' + ((e && e.message) || 'offline') + ').'; }
+  }
   paintBar();
 }
 function xhrUpload(path, blob, mime, onp) {
@@ -215,6 +233,18 @@ function xhrUpload(path, blob, mime, onp) {
 }
 async function uploadAtt(n, a) {
   const rec = await idb.get('blobs', a.id); if (!rec) throw new Error('local copy missing');
+  if (hasSupaStorage()) {
+    const cap = CFG.maxSupaFile || 50000000;
+    if (rec.blob.size > cap) { const e = new Error('File exceeds the ' + fmt(cap) + ' cloud limit.'); e.fatal = true; throw e; }
+    const path = currentUid() + '/' + a.id;
+    a.state = 'uploading'; st.up = { name: a.name, loaded: 0, total: rec.blob.size }; paintBar();
+    const { error } = await supa.storage.from(CFG.supaBucket).upload(path, rec.blob, { contentType: attMime(a), upsert: true });
+    st.up = null;
+    if (error) throw new Error(error.message || 'upload failed');
+    a.state = 'synced'; a.remote = true; a.backend = 'supabase'; a.storagePath = path; a.err = '';
+    markRemote(a.id, path, 'supabase');
+    return;
+  }
   const rr = await W('/reserve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: a.id, name: a.name, mime: a.mime, size: rec.blob.size }) });
   const j = await rr.json();
   if (j.ok && j.status === 'ready') { markRemote(a.id); return; }   // already stored (e.g. a duplicated note shares this file)
@@ -223,7 +253,16 @@ async function uploadAtt(n, a) {
   await xhrUpload('/upload/' + encodeURIComponent(a.id), rec.blob, a.mime, (l, t) => { st.up = { name: a.name, loaded: l, total: t }; paintBar(); });
   a.state = 'synced'; a.remote = true; a.err = ''; st.up = null; markRemote(a.id);
 }
-function markRemote(id) { st.notes.forEach(n => n.attachments.forEach(x => { if (x.id === id) { x.remote = true; x.state = 'synced'; x.err = ''; idb.put('notes', n); } })); }
+function markRemote(id, storagePath, backend) {
+  st.notes.forEach(n => n.attachments.forEach(x => {
+    if (x.id === id) {
+      x.remote = true; x.state = 'synced'; x.err = '';
+      if (storagePath) x.storagePath = storagePath;
+      if (backend) x.backend = backend;
+      idb.put('notes', n);
+    }
+  }));
+}
 let syncing = false, syncQ = false;
 function queueSync() { if (syncQ) return; syncQ = true; setTimeout(() => { syncQ = false; sync(); }, 600); }
 const stripNote = n => { const c = JSON.parse(JSON.stringify(n)); c.sync = 'synced'; c.err = ''; c.attachments.forEach(a => { a.local = false; a.state = a.remote ? 'synced' : a.state; }); return c; };
@@ -231,11 +270,26 @@ async function sync() {
   if (syncing || !canCloud() || !navigator.onLine) return; syncing = true; let worked = false;
   try {
     const pf = (await meta.get('pfiles')) || [];
-    if (pf.length && hasWorker()) { worked = true; const left = []; for (const id of pf) { try { const r = await W('/file/' + encodeURIComponent(id), { method: 'DELETE' }); if (!r.ok) left.push(id); } catch (e) { left.push(id); } } await meta.set('pfiles', left); }
+    if (pf.length && hasCloudFiles()) {
+      worked = true; const left = [];
+      for (const entry of pf) {
+        try {
+          if (entry && typeof entry === 'object' && entry.backend === 'supabase' && supa && supa.storage) {
+            const { error } = await supa.storage.from(CFG.supaBucket).remove([entry.path]);
+            if (error) left.push(entry);
+          } else if (hasWorker()) {
+            const fid = typeof entry === 'object' ? entry.id : entry;
+            const r = await W('/file/' + encodeURIComponent(fid), { method: 'DELETE' });
+            if (!r.ok) left.push(entry);
+          } else left.push(entry);
+        } catch (e) { left.push(entry); }
+      }
+      await meta.set('pfiles', left);
+    }
     for (const n of st.notes.filter(x => x.dest === 'cloud' && x.sync !== 'synced')) {
       try {
         for (const a of n.attachments.filter(a => !a.remote)) {
-          if (!hasWorker()) { const e = new Error('File cloud storage is not configured for this app yet — files stay on this device.'); e.fatal = true; throw e; }
+          if (!hasCloudFiles()) { const e = new Error('File cloud storage is not configured for this app yet — files stay on this device.'); e.fatal = true; throw e; }
           try { worked = true; await uploadAtt(n, a); } catch (e) { a.state = 'error'; a.err = e.message; st.up = null; throw e; }
           await idb.put('notes', n);
         }
@@ -282,6 +336,16 @@ async function pull() {
   await meta.set('lastPull', newest);
 }
 async function downloadAtt(a) {
+  if (a.backend === 'supabase' || (!hasWorker() && hasSupaStorage())) {
+    if (!canCloud() || !supa || !supa.storage) return toast('Sign in to download from cloud storage.');
+    try {
+      const { data, error } = await supa.storage.from(CFG.supaBucket).download(supaPath(a));
+      if (error || !data) throw error || new Error('missing');
+      const mime = attMime(a);
+      const b = data.type === mime ? data : data.slice(0, data.size, mime);
+      await idb.put('blobs', { id: a.id, blob: b }); a.local = true; urls.delete(a.id); return true;
+    } catch (e) { toast('Download failed: ' + ((e && e.message) || 'offline')); return false; }
+  }
   if (!hasWorker()) return toast('File cloud storage is not configured.');
   try { const r = await W('/download/' + encodeURIComponent(a.id)); if (!r.ok) throw new Error(r.status); const b = await r.blob(); await idb.put('blobs', { id: a.id, blob: b }); a.local = true; urls.delete(a.id); return true; }
   catch (e) { toast('Download failed: ' + (e.message || 'offline')); return false; }
@@ -297,10 +361,11 @@ async function setDest(ids, dest, quiet) {
   }
   if (!canCloud()) { toast('Sign in to use cloud storage. Your items are safe on this device.'); return false; }
   const needFiles = ns.some(n => n.attachments.some(a => !a.remote));
-  if (needFiles && !hasWorker()) { toast('File cloud storage is not set up in this deployment. Notes can sync, files stay local.'); return false; }
+  if (needFiles && !hasCloudFiles()) { toast('File cloud storage is not set up in this deployment. Notes can sync, files stay local.'); return false; }
   if (needFiles) {
-    const over = ns.flatMap(n => n.attachments.filter(a => !a.remote && a.size > CFG.maxFile));
-    if (over.length) { toast('"' + over[0].name + '" is ' + fmt(over[0].size) + ' — cloud limit is ' + fmt(CFG.maxFile) + '. Keep large media on this device.'); return false; }
+    const cap = maxCloudFile();
+    const over = ns.flatMap(n => n.attachments.filter(a => !a.remote && a.size > cap));
+    if (over.length) { toast('"' + over[0].name + '" is ' + fmt(over[0].size) + ' — cloud limit is ' + fmt(cap) + '. Keep large media on this device.'); return false; }
     await refreshQuota(true);
     const seen = new Set(); let need = 0; ns.forEach(n => n.attachments.forEach(a => { if (!a.remote && !seen.has(a.id)) { seen.add(a.id); need += a.size; } }));
     if (!st.quota) { toast(st.quotaErr || 'Cloud usage unavailable right now. Nothing was uploaded.'); return false; }
@@ -313,7 +378,20 @@ async function unCloud(ns) {
   // Safe order: 1) every file is on this device, 2) delete from cloud, 3) tombstone the row. Aborts (changing nothing) if step 1 fails.
   for (const n of ns) for (const a of n.attachments) if (a.remote && !a.local && !(await downloadAtt(a))) { toast('Could not keep a local copy of "' + a.name + '", so nothing was removed from the cloud.'); return false; }
   for (const n of ns) {
-    for (const a of n.attachments) if (a.remote) { const shared = st.notes.some(x => x !== n && x.dest === 'cloud' && x.attachments.some(y => y.id === a.id)); if (!shared) { try { await W('/file/' + encodeURIComponent(a.id), { method: 'DELETE' }); } catch (e) { toast('Could not reach the cloud; nothing was removed.'); return false; } } a.remote = false; a.state = 'local'; }
+    for (const a of n.attachments) if (a.remote) {
+      const shared = st.notes.some(x => x !== n && x.dest === 'cloud' && x.attachments.some(y => y.id === a.id));
+      if (!shared) {
+        try {
+          if (a.backend === 'supabase' || (!hasWorker() && a.storagePath)) {
+            const { error } = await supa.storage.from(CFG.supaBucket).remove([supaPath(a)]);
+            if (error) throw error;
+          } else {
+            await W('/file/' + encodeURIComponent(a.id), { method: 'DELETE' });
+          }
+        } catch (e) { toast('Could not reach the cloud; nothing was removed.'); return false; }
+      }
+      a.remote = false; a.state = 'local'; a.storagePath = ''; a.backend = '';
+    }
     try { if (canCloud()) await supa.from('notes').update({ deleted: true, data: {} }).eq('id', n.id); } catch (e) {}
     n.dest = 'local'; n.sync = 'local'; await idb.put('notes', n);
   }
@@ -330,13 +408,14 @@ function noSpace(need, ids) {
 async function ingest(items) {
   const s = settings(); const made = [];
   for (const it of items) {
-    const n = mk({ source: 'share', folderId: s.defaultFolder || 'inbox', title: (it.title || '').trim() });
+    if (it.id && byId(it.id)) continue;
+    const n = mk(Object.assign({ source: 'share', folderId: s.defaultFolder || 'inbox', title: (it.title || '').trim() }, it.id ? { id: String(it.id) } : {}));
     const txt = (it.text || '').trim(); const u = (it.url || '').trim() || ((txt.match(URLRE) || [])[0] || '');
     if (u) n.url = u;
     if (txt && txt !== u) n.body = txt;
     if (it.file) { if (await addFiles(n, [it.file])) continue; if (!n.title) n.title = it.file.name || ''; }
     if (isEmpty(n)) continue;
-    n.dest = s.defaultDest === 'local' ? 'local' : s.defaultDest === 'cloud' ? (canCloud() && (!n.attachments.length || hasWorker()) ? 'cloud' : 'pending') : 'pending';
+    n.dest = s.defaultDest === 'local' ? 'local' : s.defaultDest === 'cloud' ? (canCloud() && (!n.attachments.length || hasCloudFiles()) ? 'cloud' : 'pending') : 'pending';
     await save(n); made.push(n);
   }
   render(); return made;
@@ -375,7 +454,7 @@ async function drainShares() {
           for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
           file = new File([u8], x.name || 'shared', { type: mime });
         }
-        got.push({ title: x.title, text: x.text, url: x.url, file });
+        got.push({ id: x.noteId || undefined, title: x.title, text: x.text, url: x.url, file });
       }
       if (its.length && !fetchErr) done.push(() => P.ack());
     }
@@ -413,9 +492,41 @@ function visible() {
 /* ---------- rendering ---------- */
 const safeHref = u => /^(https?:\/\/|mailto:|tel:)/i.test(String(u).trim()) ? String(u).trim() : '';
 const linkify = t => { let out = '', last = 0, m; const re = new RegExp(URLRE.source, 'g'); const raw = String(t); while ((m = re.exec(raw))) { let u = m[0], tail = ''; const tr = u.match(/[.,;:!?)\]]+$/); if (tr) { tail = tr[0]; u = u.slice(0, -tail.length); } out += esc(raw.slice(last, m.index)) + '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(u) + '</a>' + esc(tail); last = m.index + m[0].length; } return out + esc(raw.slice(last)); };
+async function nativeExportAtt(a, mode) {
+  const P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ShareInbox;
+  if (!P || typeof P.beginExport !== 'function') return false;
+  const rec = await idb.get('blobs', a.id);
+  if (!rec || !rec.blob) { toast('File is not stored on this device.'); return false; }
+  const blob = rec.blob, CHUNK = 512 * 1024;
+  toast(mode === 'open' ? 'Opening file…' : 'Preparing to share…');
+  try {
+    const { token } = await P.beginExport({ filename: a.name || 'attachment', mime: attMime(a) });
+    for (let off = 0; off < blob.size; off += CHUNK) {
+      const slice = blob.slice(off, Math.min(blob.size, off + CHUNK));
+      const b64 = await new Promise((res, rej) => {
+        const fr = new FileReader();
+        fr.onload = () => { const s = String(fr.result || ''); const i = s.indexOf(','); res(i >= 0 ? s.slice(i + 1) : s); };
+        fr.onerror = () => rej(fr.error);
+        fr.readAsDataURL(slice);
+      });
+      await P.appendExportChunk({ token, base64: b64 });
+    }
+    await P.finishExport({ token, mode: mode || 'share' });
+    return true;
+  } catch (e) {
+    toast('Could not ' + (mode === 'open' ? 'open' : 'share') + ' file.');
+    return false;
+  }
+}
 async function openLightbox(a) {
   injectMediaCss();
-  const u = await blobURL(a);
+  let u = a.local ? await blobURL(a) : null;
+  if (!u && a.remote && (a.backend === 'supabase' || hasSupaStorage())) {
+    try {
+      const { data } = await supa.storage.from(CFG.supaBucket).createSignedUrl(supaPath(a), 3600);
+      if (data && data.signedUrl) u = data.signedUrl;
+    } catch (e) {}
+  }
   if (!u) return toast('File is not available on this device.');
   const m = attMime(a);
   let body = '';
@@ -423,13 +534,15 @@ async function openLightbox(a) {
   else if (isVid(a)) body = '<video src="' + esc(u) + '" controls playsinline autoplay></video>';
   else if (isAud(a)) body = '<audio src="' + esc(u) + '" controls autoplay></audio>';
   else if (/^text\/|application\/json/.test(m)) {
-    const rec = await idb.get('blobs', a.id);
+    const rec = a.local ? await idb.get('blobs', a.id) : null;
     const txt = rec && rec.blob ? await rec.blob.text() : '';
     body = '<pre class="nt-lb-text">' + esc(txt.slice(0, 200000)) + '</pre>';
   }
+  const nativeCanExp = isNativeApp() && a.local && !!(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ShareInbox && typeof window.Capacitor.Plugins.ShareInbox.beginExport === 'function');
   const canDl = !isNativeApp();
   const o = dlg(
     '<div class="nt-lb-bar"><span class="nm">' + esc(a.name) + '</span><span class="sz">' + fmt(a.size) + '</span>' +
+    (nativeCanExp ? '<button class="nt-btn" data-lb="ext">Open in app</button><button class="nt-btn" data-lb="share">Share</button>' : '') +
     (canDl ? '<a class="nt-btn" href="' + esc(u) + '" download="' + esc(a.name) + '" style="text-decoration:none">Save</a>' : '') +
     '<button class="nt-ib" data-lb="close" aria-label="Close">' + svg('close') + '</button></div>' +
     '<div class="nt-lb-body">' + body + '</div>',
@@ -438,15 +551,21 @@ async function openLightbox(a) {
   o.classList.add('nt-lb');
   o.firstChild.className = 'nt-lb-box';
   o.addEventListener('click', e => {
+    if (e.target.closest('[data-lb="share"]')) { nativeExportAtt(a, 'share'); return; }
+    if (e.target.closest('[data-lb="ext"]')) { nativeExportAtt(a, 'open'); return; }
     if (e.target.closest('[data-lb="close"]') || e.target === o.firstChild || e.target.classList.contains('nt-lb-body')) o.close();
   });
 }
 async function openAtt(a) {
   const m = attMime(a);
   if (isMedia(a) || /^text\/|application\/json/.test(m)) return openLightbox(a);
+  if (isNativeApp() && a.local) {
+    const ok = await nativeExportAtt(a, 'open');
+    if (ok) return;
+  }
   const u = await blobURL(a); if (!u) return toast('File is not available on this device.');
   if (isNativeApp()) {
-    toast('Saved on device (' + (ext(a) || 'file').toUpperCase() + '). Preview supports photos, video, audio & text.');
+    toast('Saved on device (' + (ext(a) || 'file').toUpperCase() + '). Tap Download or Share to open externally.');
     return;
   }
   const l = document.createElement('a'); l.href = u;
@@ -488,7 +607,7 @@ function barHtml(full) {
   const loc = st.notes.filter(n => !n.trashed && n.dest !== 'cloud').length;
   const localLine = loc + ' item' + (loc === 1 ? '' : 's') + ' on this device only (not counted in cloud usage)';
   if (!canCloud()) return full ? '<div><b>Cloud storage</b> · sign in to sync across devices. Notes work fully offline without an account.</div><div style="margin-top:3px">' + localLine + '</div>' : '';
-  if (!hasWorker()) return full ? '<div><b>Cloud storage</b> · file storage is not enabled for this deployment yet (note text can still sync).</div><div style="margin-top:3px">' + localLine + '</div>' : '';
+  if (!hasCloudFiles()) return full ? '<div><b>Cloud storage</b> · file storage is not enabled for this deployment yet (note text can still sync).</div><div style="margin-top:3px">' + localLine + '</div>' : '';
   if (!st.quota) return full ? '<div>' + esc(st.quotaErr || 'Checking cloud usage…') + '</div>' : '';
   if (!full && !settings().cloudOn && !st.up) return '';   // main screen shows usage only once cloud is actually in use
   const q = st.quota, used = q.used + q.reserved, left = Math.max(0, q.quota - used), p = Math.min(100, Math.round(used / q.quota * 100));
@@ -613,7 +732,8 @@ function openEditor(n, isNew, opts) {
   const itemsHtml = () => n.items.map(i => '<div class="nt-li' + (i.done ? ' done' : '') + '" data-i="' + i.id + '">' + (n.listStyle === 'check' ? '<button class="nt-cb" data-k="tick" aria-label="Toggle">' + (i.done ? '✓' : '') + '</button>' : '<span style="color:var(--m2);width:16px">' + (n.listStyle === 'number' ? (n.items.indexOf(i) + 1) + '.' : '•') + '</span>') + '<input class="tx" value="' + esc(i.text) + '" data-k="txt" placeholder="List item">' + (n.listStyle === 'check' ? (i.due ? '<input class="nt-inp dd" type="date" value="' + esc(i.due) + '" data-k="due" title="Due date">' : '<button class="nt-x" data-k="adddue" title="Add due date" aria-label="Add due date">📅</button>') : '') + '<button class="nt-x" data-k="rm" aria-label="Remove item">×</button></div>').join('');
   const attHtml = () => n.attachments.map(a => {
     const metaStr = fmt(a.size) + (a.remote ? ' · cloud' : '') + (a.local ? '' : ' · not on device') + (a.err ? ' · ' + esc(a.err) : '');
-    const actBtn = a.local ? '<button class="nt-btn" data-k="open">Open</button>' : '<button class="nt-btn" data-k="dl">Download</button>';
+    const shareBtn = (isNativeApp() && a.local) ? '<button class="nt-btn" data-k="shareatt">Share</button>' : '';
+    const actBtn = a.local ? ('<button class="nt-btn" data-k="open">Open</button>' + shareBtn) : '<button class="nt-btn" data-k="dl">Download</button>';
     if (a.local && isVid(a)) {
       return '<div class="nt-ed-media" data-a="' + a.id + '"><div class="nt-ed-mhead"><span class="nm">' + esc(a.name) + ' · <span class="sz">' + metaStr + '</span></span>' + actBtn + '<button class="nt-x" data-k="rmatt" aria-label="Remove video">×</button></div><video class="nt-ed-vid" data-vid="' + a.id + '" controls playsinline preload="metadata"></video></div>';
     }
@@ -785,7 +905,7 @@ function openEditor(n, isNew, opts) {
     else if (k === 'pick-cam') $('#ed-cam', box).click();
     else if (k === 'pick-camv') $('#ed-camv', box).click();
     else if (k === 'rec-aud') launchRec();
-    else if (k === 'open' || k === 'dl') { const a = n.attachments.find(x => x.id === b.closest('[data-a]').dataset.a); if (k === 'dl' && !(await downloadAtt(a))) return; if (k === 'dl') { await save(n, false); paint(); } if (k === 'open') await openAtt(a); }
+    else if (k === 'open' || k === 'dl' || k === 'shareatt') { const a = n.attachments.find(x => x.id === b.closest('[data-a]').dataset.a); if (k === 'dl' && !(await downloadAtt(a))) return; if (k === 'dl') { await save(n, false); paint(); } if (k === 'open') await openAtt(a); if (k === 'shareatt') await nativeExportAtt(a, 'share'); }
     else if (k === 'rmatt') { const id = b.closest('[data-a]').dataset.a, a = n.attachments.find(x => x.id === id); n.attachments = n.attachments.filter(x => x !== a); await save(n); await dropBlobIfUnused(a); await dropRemote(a); paint(); }
     else if (k === 'restore') { n.trashed = false; await save(n); o.close(); toast('Restored'); }
     else if (k === 'purge') { o.close(); await purge([n.id]); }
@@ -795,8 +915,22 @@ function openEditor(n, isNew, opts) {
 }
 async function dropRemote(a) {
   if (!a || !a.remote || st.notes.some(n => n.attachments.some(y => y.id === a.id))) return;
-  try { if (!canCloud() || !hasWorker()) throw 0; const r = await W('/file/' + encodeURIComponent(a.id), { method: 'DELETE' }); if (!r.ok) throw 0; refreshQuota(true); }
-  catch (e) { const pf = (await meta.get('pfiles')) || []; if (!pf.includes(a.id)) { pf.push(a.id); await meta.set('pfiles', pf); } }
+  const isSupa = a.backend === 'supabase' || (!hasWorker() && !!a.storagePath);
+  try {
+    if (!canCloud()) throw 0;
+    if (isSupa && supa && supa.storage) {
+      const { error } = await supa.storage.from(CFG.supaBucket).remove([supaPath(a)]);
+      if (error) throw error;
+    } else if (hasWorker()) {
+      const r = await W('/file/' + encodeURIComponent(a.id), { method: 'DELETE' });
+      if (!r.ok) throw 0;
+    } else throw 0;
+    refreshQuota(true);
+  } catch (e) {
+    const pf = (await meta.get('pfiles')) || [];
+    const entry = isSupa ? { id: a.id, backend: 'supabase', path: supaPath(a) } : a.id;
+    if (!pf.some(x => (typeof x === 'object' ? x.id : x) === a.id)) { pf.push(entry); await meta.set('pfiles', pf); }
+  }
 }
 async function dropBlobIfUnused(a) { if (!a) return; if (st.notes.some(n => n.attachments.some(x => x.id === a.id))) return; await idb.del('blobs', a.id); const u = urls.get(a.id); if (u) { URL.revokeObjectURL(u); urls.delete(a.id); } }
 async function duplicate(n) {
@@ -856,7 +990,7 @@ function openSettings() {
   const o = dlg('<h3>Notes storage</h3><div class="nt-bar nt-barx" data-full="1"></div>' +
     '<div class="row"><label class="l">Default for new shared items</label><select id="s-dest" class="nt-inp"><option value="ask">Ask me</option><option value="local">Keep on device</option><option value="cloud">Send to cloud</option></select></div>' +
     '<div class="row"><label class="l">Default folder</label><select id="s-folder" class="nt-inp"><option value="inbox">Inbox</option>' + st.folders.map(f => '<option value="' + f.id + '">' + esc(f.name) + '</option>').join('') + '</select></div>' +
-    '<div class="nt-warn">Choosing Cloud never moves existing local notes by itself — only items you select (or that a default you set applies to). Limits: ' + fmt(CFG.maxLocalFile || 150000000) + ' on device, ' + fmt(CFG.maxFile) + ' per cloud file.</div>' +
+    '<div class="nt-warn">Choosing Cloud never moves existing local notes by itself — only items you select (or that a default you set applies to). Limits: ' + fmt(CFG.maxLocalFile || 150000000) + ' on device, ' + fmt(maxCloudFile()) + ' per cloud file (' + (hasWorker() ? 'R2' : 'Supabase Storage') + ').</div>' +
     '<div class="nt-sec">Cloud content (' + cloud.length + ' notes, ' + files.length + ' files)</div>' +
     (files.length ? files.map(x => '<div class="nt-pl" data-a="' + x.a.id + '" data-n="' + x.n.id + '"><span>' + esc(x.a.name) + '</span><span class="s">' + fmt(x.a.size) + '</span>' + (x.a.local ? '' : '<button class="nt-btn" data-x="dl">Download</button>') + '<button class="nt-btn d" data-x="rm">Remove note from cloud</button></div>').join('') : '<div style="font-size:12px;color:var(--m2)">No files in the cloud.</div>') +
     '<div class="row"><button class="nt-btn" data-x="sync">Sync now</button><button class="nt-btn" data-x="notif">Enable reminders</button><button class="nt-btn p" style="margin-left:auto" data-x="done">Done</button></div>', () => render());
@@ -915,7 +1049,7 @@ function bind() {
       const files = [...(e.target.files || [])]; e.target.value = '';
       if (!files.length) return;
       const n = mk({ folderId: curFolder() }); await addFiles(n, files); if (!n.attachments.length) return;
-      n.title = n.attachments[0].name; n.dest = defDest(); if (n.dest === 'cloud' && !hasWorker()) n.dest = 'pending';
+      n.title = n.attachments[0].name; n.dest = defDest(); if (n.dest === 'cloud' && !hasCloudFiles()) n.dest = 'pending';
       await save(n); render();
     }
   });
@@ -1067,6 +1201,22 @@ window.M2028Notes = {
   refreshQuota,
   state: st,
   open: () => showV('notes'),
+  newVoiceNote,
+  capturePhoto: () => { const el = $('#nt-cam'); if (el) el.click(); else newTextNote(); },
+  async createQuickNote(opts = {}) {
+    await ensureBoot().catch(() => {});
+    const id = String(opts.id || '').trim();
+    if (id && byId(id)) return byId(id);
+    const title = String(opts.title || '').trim();
+    let body = String(opts.body || '').trim();
+    let url = String(opts.url || '').trim();
+    if (!url && /^https?:\/\/\S+$/i.test(body)) { url = body; body = ''; }
+    if (!title && !body && !url) return null;
+    const n = mk(Object.assign({ title, body, url, source: 'widget', folderId: settings().defaultFolder || 'inbox', dest: canCloud() ? 'cloud' : 'local' }, id ? { id } : {}));
+    await save(n);
+    render();
+    return n;
+  },
   async ensureFolder(name) {
     const clean = String(name || '').trim().slice(0, 60);
     if (!clean || clean.toLowerCase() === 'inbox') return 'inbox';

@@ -124,6 +124,7 @@ abstract class M2028WidgetBaseProvider extends AppWidgetProvider {
 
     private static boolean isLaunchAction(String act) {
         return "open-note".equals(act) || "new-note".equals(act) || "open-notes".equals(act)
+                || "voice-note".equals(act) || "note-camera".equals(act)
                 || "open-tasks".equals(act) || "open-habits".equals(act)
                 || "open-pomo".equals(act) || "add-task".equals(act);
     }

@@ -18,4 +18,6 @@
     <string name="m2028_sc_ex_long">Toggle today\'s exercise</string>
     <string name="m2028_sc_body_short">Body check</string>
     <string name="m2028_sc_body_long">Daily body check-in</string>
+    <string name="m2028_sc_voice_short">Voice note</string>
+    <string name="m2028_sc_voice_long">Record a voice note</string>
 </resources>

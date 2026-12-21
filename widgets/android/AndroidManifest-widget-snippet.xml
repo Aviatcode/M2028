@@ -87,3 +87,11 @@
     android:noHistory="true"
     android:taskAffinity=""
     android:exported="false" />
+<activity
+    android:name=".M2028QuickNoteActivity"
+    android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar"
+    android:windowSoftInputMode="adjustResize"
+    android:excludeFromRecents="true"
+    android:noHistory="true"
+    android:taskAffinity=""
+    android:exported="false" />

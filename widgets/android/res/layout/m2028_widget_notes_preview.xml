@@ -93,10 +93,26 @@
                     android:maxLines="1" />
 
                 <ImageView
-                    android:layout_width="11dp"
-                    android:layout_height="11dp"
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
                     android:layout_marginLeft="4dp"
-                    android:src="@drawable/m2028_ic_plus"
+                    android:src="@drawable/m2028_ic_link"
+                    android:tint="#FF5B7B72"
+                    android:contentDescription="" />
+
+                <ImageView
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:layout_marginLeft="5dp"
+                    android:src="@drawable/m2028_ic_camera"
+                    android:tint="#FF5B7B72"
+                    android:contentDescription="" />
+
+                <ImageView
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:layout_marginLeft="5dp"
+                    android:src="@drawable/m2028_ic_mic"
                     android:tint="#FF5B7B72"
                     android:contentDescription="" />
             </LinearLayout>

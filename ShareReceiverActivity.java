@@ -13,13 +13,14 @@ import org.json.JSONObject;
 import java.io.*;
 import java.util.UUID;
 
-/** Receives Share-sheet content (text, links, photos, videos, audio, files), writes to private inbox, finishes. Never starts MainActivity. */
+/** Receives Share-sheet content (text, links, photos, videos, audio, files), writes to private inbox, mirrors into widget, finishes. Never starts MainActivity. */
 public class ShareReceiverActivity extends Activity {
     static final long MAX = 150_000_000L; // 150 MB local device-only limit
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         int saved = 0, rejected = 0;
+        JSONObject lastSnap = null;
         try {
             Intent in = getIntent();
             File dir = new File(getFilesDir(), "share_inbox");
@@ -42,7 +43,12 @@ public class ShareReceiverActivity extends Activity {
             }
             if (uris.isEmpty()) {
                 if (text != null && !text.trim().isEmpty()) {
-                    write(dir, title, text, null, null, null);
+                    String noteId = "sh_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 6);
+                    String cleanText = text.trim();
+                    String url = extractUrl(cleanText);
+                    String body = (!url.isEmpty() && cleanText.equals(url)) ? "" : cleanText;
+                    write(dir, noteId, title, text, null, null, null);
+                    lastSnap = M2028WidgetStore.addQuickNote(this, noteId, title, body, url, false);
                     saved++;
                 }
             } else {
@@ -80,10 +86,15 @@ public class ShareReceiverActivity extends Activity {
                         }
                         if (tot > MAX) { f.delete(); rejected++; continue; }
                     }
-                    write(dir, title, text, name, mime, id);
+                    String noteId = "sh_" + id.substring(0, 12);
+                    write(dir, noteId, title, text, name, mime, id);
+                    String dispTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : name;
+                    String dispBody = (text != null && !text.trim().isEmpty()) ? text.trim() : name;
+                    lastSnap = M2028WidgetStore.addQuickNote(this, noteId, dispTitle, dispBody, extractUrl(text), false);
                     saved++;
                 }
             }
+            if (lastSnap != null) M2028WidgetProvider.refreshAll(this, lastSnap);
         } catch (Exception e) { /* fall through to toast */ }
         Toast.makeText(
             this,
@@ -93,6 +104,12 @@ public class ShareReceiverActivity extends Activity {
             Toast.LENGTH_SHORT
         ).show();
         finish(); // main app is never opened
+    }
+
+    private static String extractUrl(String text) {
+        if (text == null || text.isEmpty()) return "";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("https?://[^\\s<>\"']+").matcher(text);
+        return m.find() ? m.group(0) : "";
     }
 
     private String resolveMime(Uri u, String name, String intentType) {
@@ -131,8 +148,9 @@ public class ShareReceiverActivity extends Activity {
         return (ext != null && !ext.isEmpty()) ? (name + "." + ext) : name;
     }
 
-    private void write(File dir, String title, String text, String name, String mime, String fileId) throws Exception {
+    private void write(File dir, String noteId, String title, String text, String name, String mime, String fileId) throws Exception {
         JSONObject j = new JSONObject();
+        j.put("noteId", noteId == null ? "" : noteId);
         j.put("title", title == null ? "" : title);
         j.put("text", text == null ? "" : text);
         j.put("name", name == null ? "" : name);

@@ -663,6 +663,50 @@
         openNotesQuickAdd();
         return true;
       }
+      if (action === "voice-note") {
+        openNotesTab();
+        whenNotesReady(function () {
+          if (window.M2028Notes && typeof window.M2028Notes.newVoiceNote === "function") {
+            window.M2028Notes.newVoiceNote();
+            return true;
+          }
+          return false;
+        }, 30);
+        return true;
+      }
+      if (action === "note-camera") {
+        openNotesTab();
+        whenNotesReady(function () {
+          if (window.M2028Notes && typeof window.M2028Notes.capturePhoto === "function") {
+            window.M2028Notes.capturePhoto();
+            return true;
+          }
+          return false;
+        }, 30);
+        return true;
+      }
+      if (action === "create-note") {
+        if (!window.M2028Notes || typeof window.M2028Notes.createQuickNote !== "function") {
+          // Ensure lazy Notes module loads silently without yanking away from current tab.
+          try {
+            var s = document.querySelector('script[src*="55-notes.js"]');
+            if (!s) {
+              s = document.createElement("script");
+              s.src = "m2028-defer/55-notes.js?v=72";
+              s.defer = true;
+              document.head.appendChild(s);
+            }
+          } catch (e) { }
+          return false;
+        }
+        window.M2028Notes.createQuickNote({
+          id: String(get("id") || ""),
+          title: String(get("title") || ""),
+          body: String(get("body") || ""),
+          url: String(get("url") || "")
+        }).then(function () { schedulePush(); }).catch(function () { });
+        return true;
+      }
       if (action === "open-note") {
         openNoteById(String(get("id") || ""));
         return true;

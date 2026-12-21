@@ -37,7 +37,7 @@ importScripts('reminders-sw.js?v=55'); // background task + medicine reminders (
 // it only shows what the page last told it to. If the browser suspends the
 // page for a long time the notification stops updating until the app reopens.
 
-const VERSION = 'v74';
+const VERSION = 'v75';
 const SHELL_CACHE = 'm2028-shell-' + VERSION;
 const LIB_CACHE = 'm2028-lib-' + VERSION;
 const SHELL_FILES = [
@@ -46,8 +46,22 @@ const SHELL_FILES = [
   "manifest.json",
   "app.webmanifest",
   "icon-192.png",
+  "icon-512.png",
+  "favicon-32.png",
+  "favicon.ico",
+  "icons/icon-dark-192.png",
+  "icons/icon-dark-512.png",
+  "icons/icon-light-192.png",
+  "icons/icon-light-512.png",
+  "icons/icon-pink-192.png",
+  "icons/icon-pink-512.png",
+  "icons/icon-journal-light-192.png",
+  "icons/icon-journal-light-512.png",
+  "icons/icon-journal-dark-192.png",
+  "icons/icon-journal-dark-512.png",
   "apple-touch-icon.png",
   "push.js",
+  "m2028-theme-icon.js",
   "leaf-icons.css",
   "pom-duo.webp",
   "ios-share.js",
@@ -64,7 +78,7 @@ const SHELL_FILES = [
   "m2028-defer/18-period.js?v=72",
   "m2028-defer/20-pom-ring.js?v=72",
   "m2028-defer/22-meds.js?v=72",
-  "m2028-defer/24-stickers-layer.js?v=72",
+  "m2028-defer/24-stickers-layer.js?v=75",
   "m2028-defer/25-bgremind.js?v=72",
   "m2028-defer/26-pomsync.js?v=72",
   "m2028-defer/27-pom-pink.js?v=72",
@@ -213,7 +227,7 @@ self.addEventListener('fetch', (event) => {
 
   // Same-origin static files that make up the app
   if (url.origin === self.location.origin) {
-    if (/\.(png|jpg|jpeg|svg|webp|ico|json|css|js|woff2?)$/i.test(url.pathname) && !/\/sw\.js$/.test(url.pathname)) {
+    if (/\.(png|jpg|jpeg|svg|webp|ico|json|webmanifest|css|js|woff2?)$/i.test(url.pathname) && !/\/sw\.js$/.test(url.pathname)) {
       event.respondWith(staleWhileRevalidate(event, SHELL_CACHE));
     }
     return; // everything else (e.g. mp3) goes straight to the network

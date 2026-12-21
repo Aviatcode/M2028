@@ -7,9 +7,10 @@ function load(){if(imgs)return imgs;var d=window.__STK||[];
 imgs=d.map(function(x){var i=new Image();i.src=x[0];i.alt="";i.decoding="async";i.draggable=false;i._a=x[1];return i});return imgs}
 var asked=0;
 var isNative=!!(window.Capacitor&&typeof window.Capacitor.isNativePlatform==="function"&&window.Capacitor.isNativePlatform());
+var isFast=isNative||(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true;
 function need(){if(asked)return;asked=1;function go(){var x=document.createElement("script");x.src="stickers.js";x.async=true;x.onload=sched;document.head.appendChild(x)}
-function idle(){if(isNative||document.readyState==="complete"){go();return}window.requestIdleCallback?requestIdleCallback(go,{timeout:1200}):setTimeout(go,150)}
-(document.readyState==="complete"||isNative)?go():addEventListener("load",idle,{once:true})}
+function idle(){if(isFast||document.readyState==="complete"){go();return}window.requestIdleCallback?requestIdleCallback(go,{timeout:1200}):setTimeout(go,150)}
+(document.readyState==="complete"||isFast)?go():addEventListener("load",idle,{once:true})}
 function build(){
 var pink=document.body.classList.contains("pink")||document.body.classList.contains("journal");
 if(!pink){if(key!==""){key="";L.textContent=""}return}

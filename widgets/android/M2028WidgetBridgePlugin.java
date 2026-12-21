@@ -34,12 +34,18 @@ public class M2028WidgetBridgePlugin extends Plugin {
         String action = intent.getStringExtra(M2028WidgetProvider.EXTRA_LAUNCH_ACTION);
         if (action == null || action.isEmpty()) return;
         String actionId = intent.getStringExtra(M2028WidgetProvider.EXTRA_LAUNCH_ID);
+        String actionK = intent.getStringExtra("m2028_action_k");
+        String actionTab = intent.getStringExtra("m2028_action_tab");
         intent.removeExtra(M2028WidgetProvider.EXTRA_LAUNCH_ACTION);
         intent.removeExtra(M2028WidgetProvider.EXTRA_LAUNCH_ID);
+        intent.removeExtra("m2028_action_k");
+        intent.removeExtra("m2028_action_tab");
         try {
             JSONObject act = new JSONObject();
             act.put("action", action);
             if (actionId != null && !actionId.isEmpty()) act.put("id", actionId);
+            if (actionK != null && !actionK.isEmpty()) act.put("k", actionK);
+            if (actionTab != null && !actionTab.isEmpty()) act.put("tab", actionTab);
             M2028WidgetStore.queueAction(getContext(), act);
         } catch (Exception ignored) {}
     }

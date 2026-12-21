@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_task"
+        android:enabled="true"
+        android:icon="@drawable/ic_sc_add"
+        android:shortcutShortLabel="@string/m2028_sc_add_task_short"
+        android:shortcutLongLabel="@string/m2028_sc_add_task_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aviatcode.m2028"
+            android:targetClass="com.aviatcode.m2028.MainActivity">
+            <extra android:name="m2028_action" android:value="add-task" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="pomo_start"
+        android:enabled="true"
+        android:icon="@drawable/ic_sc_focus"
+        android:shortcutShortLabel="@string/m2028_sc_focus_short"
+        android:shortcutLongLabel="@string/m2028_sc_focus_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aviatcode.m2028"
+            android:targetClass="com.aviatcode.m2028.MainActivity">
+            <extra android:name="m2028_action" android:value="pomo-start" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="toggle_ex"
+        android:enabled="true"
+        android:icon="@drawable/ic_sc_check"
+        android:shortcutShortLabel="@string/m2028_sc_ex_short"
+        android:shortcutLongLabel="@string/m2028_sc_ex_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aviatcode.m2028"
+            android:targetClass="com.aviatcode.m2028.MainActivity">
+            <extra android:name="m2028_action" android:value="toggle-daily" />
+            <extra android:name="m2028_action_k" android:value="ex" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_body"
+        android:enabled="true"
+        android:icon="@drawable/ic_sc_body"
+        android:shortcutShortLabel="@string/m2028_sc_body_short"
+        android:shortcutLongLabel="@string/m2028_sc_body_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aviatcode.m2028"
+            android:targetClass="com.aviatcode.m2028.MainActivity">
+            <extra android:name="m2028_action" android:value="open" />
+            <extra android:name="m2028_action_tab" android:value="body" />
+        </intent>
+    </shortcut>
+</shortcuts>

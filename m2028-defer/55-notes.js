@@ -5,7 +5,7 @@
 (function () {
 'use strict';
 if (window.M2028Notes) return;
-const CFG = Object.assign({ workerUrl: '', maxFile: 25000000 }, window.M2028_NOTES_CONFIG || {}); // 25 MB = Gmail send limit
+const CFG = Object.assign({ workerUrl: '', maxFile: 25000000, maxLocalFile: 150000000 }, window.M2028_NOTES_CONFIG || {}); // 25 MB cloud R2 limit; 150 MB local device-only limit
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -23,9 +23,72 @@ const ICON = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   more: '<circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/>',
-  notes: '<path d="M6 3.5h9l3 3V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20z"/><path d="M9 11h6M9 15h6"/>'
+  notes: '<path d="M6 3.5h9l3 3V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20z"/><path d="M9 11h6M9 15h6"/>',
+  video: '<rect x="3" y="5.5" width="13.5" height="13" rx="2.5"/><path d="M16.5 10l4.5-2.5v9L16.5 14z"/>',
+  audio: '<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
+  camera: '<path d="M4 8.5A2 2 0 0 1 6 6.5h2l1.5-2h5L16 6.5h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>',
+  file: '<path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20z"/><path d="M14 3.5V8h4"/>',
+  play: '<path d="M8 5.5l11 6.5-11 6.5z"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>'
 };
 const svg = k => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICON[k] + '</svg>';
+const MIME_EXT = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', heic: 'image/heic', heif: 'image/heif', avif: 'image/avif',
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', '3gp': 'video/3gpp', avi: 'video/x-msvideo', ogv: 'video/ogg',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/opus', aac: 'audio/aac', flac: 'audio/flac', amr: 'audio/amr', weba: 'audio/webm',
+  pdf: 'application/pdf', txt: 'text/plain', md: 'text/plain', csv: 'text/csv', json: 'application/json'
+};
+const inferMime = (name, type) => {
+  const t = String(type || '').trim().toLowerCase();
+  if (t && t !== 'application/octet-stream') return t;
+  const m = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+  return (m && MIME_EXT[m[1]]) || t || 'application/octet-stream';
+};
+const attMime = a => inferMime(a && a.name, a && a.mime);
+const isImg = a => /^image\//.test(attMime(a));
+const isVid = a => /^video\//.test(attMime(a));
+const isAud = a => /^audio\//.test(attMime(a));
+const isMedia = a => isImg(a) || isVid(a) || isAud(a);
+const isNativeApp = () => !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+function injectMediaCss() {
+  if (document.getElementById('m2028-notes-media-css')) return;
+  const s = document.createElement('style'); s.id = 'm2028-notes-media-css';
+  s.textContent =
+    '.nt-vid-wrap{position:relative;border-radius:9px;overflow:hidden;background:#0d0f14;margin-bottom:8px;min-height:110px;display:flex;align-items:center;justify-content:center;cursor:pointer}' +
+    '.nt-vid-card{width:100%;max-height:180px;display:block;object-fit:cover;background:#0d0f14;pointer-events:none}' +
+    '.nt-play-badge{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.28);pointer-events:none}' +
+    '.nt-play-badge svg{width:34px;height:34px;padding:7px;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;fill:currentColor;stroke:none;box-sizing:border-box}' +
+    '.nt-vid-meta{position:absolute;left:7px;right:7px;bottom:7px;font-size:10px;color:#fff;background:rgba(0,0,0,.62);padding:2px 7px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}' +
+    '.nt-aud-card,.nt-aud-ed{width:100%;height:34px;display:block;margin-top:6px;border-radius:8px}' +
+    '.nt-ed-vid{width:100%;max-height:240px;border-radius:9px;background:#000;display:block;margin-top:6px}' +
+    '.nt-ed-media{display:flex;flex-direction:column;gap:4px;background:var(--s2);border:1px solid var(--b);border-radius:10px;padding:8px;margin-top:7px;font-size:12px;color:var(--tx)}' +
+    '.nt-ed-mhead{display:flex;align-items:center;gap:8px}' +
+    '.nt-ed-mhead .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.nt-ed-mhead .sz{color:var(--m2);font-size:11px}' +
+    '.nt-edimg{cursor:pointer}' +
+    '.nt-media-btns{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 2px}' +
+    '.nt-media-btns::-webkit-scrollbar{display:none}' +
+    '.nt-mpill{flex-shrink:0;display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:18px;border:1px solid var(--b2);background:var(--s2);color:var(--tx);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}' +
+    '.nt-mpill svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}' +
+    '.nt-mpill:hover{border-color:var(--ai)}' +
+    '.nt-rec-bar{display:flex;align-items:center;gap:8px;background:var(--s2);border:1px solid var(--rd);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:13px;color:var(--tx)}' +
+    '.nt-rec-dot{width:9px;height:9px;border-radius:50%;background:var(--rd);flex-shrink:0;animation:ntPulse 1s ease-in-out infinite}' +
+    '@keyframes ntPulse{0%,100%{opacity:1}50%{opacity:.35}}' +
+    '.nt-rec-time{font-variant-numeric:tabular-nums;font-weight:600;margin-right:auto}' +
+    '.nt-ov.nt-lb{background:rgba(0,0,0,.92);padding:12px;z-index:500;flex-direction:column;justify-content:center;align-items:center}' +
+    '.nt-lb-box{width:100%;max-width:900px;max-height:94vh;display:flex;flex-direction:column;gap:10px;background:transparent;border:0;box-shadow:none;padding:0;overflow:visible}' +
+    '.nt-lb-bar{display:flex;align-items:center;gap:8px;color:#fff;font-size:13px}' +
+    '.nt-lb-bar .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}' +
+    '.nt-lb-bar .sz{opacity:.7;font-size:11px;white-space:nowrap}' +
+    '.nt-lb-bar .nt-ib,.nt-lb-bar .nt-btn{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.28);color:#fff}' +
+    '.nt-lb-body{display:flex;align-items:center;justify-content:center;min-height:120px;max-height:82vh;overflow:auto}' +
+    '.nt-lb-body img{max-width:100%;max-height:80vh;object-fit:contain;border-radius:8px}' +
+    '.nt-lb-body video{max-width:100%;max-height:80vh;width:100%;background:#000;border-radius:8px}' +
+    '.nt-lb-body audio{width:min(420px,92vw)}' +
+    '.nt-lb-text{width:100%;max-height:78vh;overflow:auto;background:var(--s1);color:var(--tx);border:1px solid var(--b2);border-radius:10px;padding:12px;font-size:12px;white-space:pre-wrap;word-break:break-word;margin:0}';
+  document.head.appendChild(s);
+}
 
 /* ---------- settings ---------- */
 const SK = 'm2028_notes_settings';
@@ -52,7 +115,7 @@ const mk = o => { const t = Date.now(); return Object.assign({ id: uid(), title:
 const isEmpty = n => !n.title.trim() && !n.body.trim() && !n.items.some(i => i.text.trim()) && !n.attachments.length && !n.url;
 const canCloud = () => { try { return typeof supa !== 'undefined' && !!supa && typeof _user !== 'undefined' && !!_user; } catch (e) { return false; } };
 const hasWorker = () => !!CFG.workerUrl;
-const kindOf = n => n.listStyle === 'check' ? 'Checklist' : n.listStyle === 'bullet' ? 'Bullets' : n.listStyle === 'number' ? 'Numbered' : n.attachments.some(a => /^image\//.test(a.mime)) ? 'Photo' : n.attachments.length ? 'File' : n.url ? 'Link' : 'Note';
+const kindOf = n => n.listStyle === 'check' ? 'Checklist' : n.listStyle === 'bullet' ? 'Bullets' : n.listStyle === 'number' ? 'Numbered' : n.attachments.some(isImg) ? 'Photo' : n.attachments.some(isVid) ? 'Video' : n.attachments.some(isAud) ? 'Audio' : n.attachments.length ? 'File' : n.url ? 'Link' : 'Note';
 
 async function loadAll() {
   [st.notes, st.folders, st.labels] = await Promise.all([idb.all('notes'), idb.all('folders'), idb.all('labels')]);
@@ -64,6 +127,7 @@ async function save(n, touch) {
   if (!st.notes.includes(n)) st.notes.push(n);
   await idb.put('notes', n);
   if (n.dest === 'cloud') queueSync();
+  if (n.reminder || n.remFired || n.trashed) syncRem();
 }
 const byId = id => st.notes.find(n => n.id === id);
 const gone = new WeakSet();   // permanently deleted notes: pending editor saves must not bring them back
@@ -94,11 +158,34 @@ async function blobURL(a) {
 async function addFiles(n, files) {
   let skipped = 0;
   for (const f of files) {
-    if (f.size > CFG.maxFile) { skipped++; toast('"' + f.name + '" is ' + fmt(f.size) + ' — the limit is ' + fmt(CFG.maxFile) + ' per file. Nothing was changed.'); continue; }
-    const a = { id: uid(), name: f.name || 'file', mime: f.type || 'application/octet-stream', size: f.size, local: true, remote: false, state: 'local', err: '' };
-    await idb.put('blobs', { id: a.id, blob: f }); n.attachments.push(a);
+    if (!f) continue;
+    const cap = CFG.maxLocalFile || 150000000;
+    if (f.size > cap) { skipped++; toast('"' + f.name + '" is ' + fmt(f.size) + ' — the local limit is ' + fmt(cap) + ' per file. Nothing was changed.'); continue; }
+    const mime = inferMime(f.name, f.type);
+    const blob = f.type === mime ? f : f.slice(0, f.size, mime);
+    const a = { id: uid(), name: f.name || 'file', mime, size: f.size, local: true, remote: false, state: 'local', err: '' };
+    await idb.put('blobs', { id: a.id, blob }); n.attachments.push(a);
   }
   return skipped;
+}
+function findAtt(aid) {
+  for (const n of st.notes) { const hit = n.attachments.find(x => x.id === aid); if (hit) return hit; }
+  return null;
+}
+async function hydrateMedia(root, pool) {
+  const get = id => (pool ? pool.find(x => x.id === id) : findAtt(id));
+  root.querySelectorAll('img[data-aid]').forEach(async im => {
+    const a = get(im.dataset.aid); const u = a && await blobURL(a);
+    if (u && im.isConnected) im.src = u; else if (!u) im.remove();
+  });
+  root.querySelectorAll('video[data-vid]').forEach(async v => {
+    const a = get(v.dataset.vid); const u = a && await blobURL(a);
+    if (u && v.isConnected) { if (v.src !== u) v.src = u; } else if (!u) v.remove();
+  });
+  root.querySelectorAll('audio[data-aud]').forEach(async el => {
+    const a = get(el.dataset.aud); const u = a && await blobURL(a);
+    if (u && el.isConnected) { if (el.src !== u) el.src = u; } else if (!u) el.remove();
+  });
 }
 
 /* ---------- cloud: worker + supabase ---------- */
@@ -212,6 +299,8 @@ async function setDest(ids, dest, quiet) {
   const needFiles = ns.some(n => n.attachments.some(a => !a.remote));
   if (needFiles && !hasWorker()) { toast('File cloud storage is not set up in this deployment. Notes can sync, files stay local.'); return false; }
   if (needFiles) {
+    const over = ns.flatMap(n => n.attachments.filter(a => !a.remote && a.size > CFG.maxFile));
+    if (over.length) { toast('"' + over[0].name + '" is ' + fmt(over[0].size) + ' — cloud limit is ' + fmt(CFG.maxFile) + '. Keep large media on this device.'); return false; }
     await refreshQuota(true);
     const seen = new Set(); let need = 0; ns.forEach(n => n.attachments.forEach(a => { if (!a.remote && !seen.has(a.id)) { seen.add(a.id); need += a.size; } }));
     if (!st.quota) { toast(st.quotaErr || 'Cloud usage unavailable right now. Nothing was uploaded.'); return false; }
@@ -267,7 +356,29 @@ async function drainShares() {
   } catch (e) {}
   try { // 3) Native shells (Capacitor ShareInbox plugin: Android receiver / iOS Share Extension)
     const P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ShareInbox;
-    if (P) { const r = await P.drain(); const its = (r && r.items) || []; for (const x of its) { let file = null; if (x.base64) { const bin = atob(x.base64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); file = new File([u8], x.name || 'shared', { type: x.mime || '' }); } got.push({ title: x.title, text: x.text, url: x.url, file }); } if (its.length) done.push(() => P.ack()); }
+    if (P) {
+      const r = await P.drain(); const its = (r && r.items) || [];
+      let fetchErr = false;
+      for (const x of its) {
+        let file = null;
+        const mime = inferMime(x.name, x.mime);
+        if (x.path && window.Capacitor && typeof window.Capacitor.convertFileSrc === 'function') {
+          try {
+            const resp = await fetch(window.Capacitor.convertFileSrc(x.path));
+            if (!resp.ok) throw new Error('status ' + resp.status);
+            const rawBlob = await resp.blob();
+            const typed = rawBlob.type === mime ? rawBlob : rawBlob.slice(0, rawBlob.size, mime);
+            file = new File([typed], x.name || 'shared', { type: mime });
+          } catch (fe) { fetchErr = true; console.warn('Could not read shared file', fe); }
+        } else if (x.base64) {
+          const bin = atob(x.base64), u8 = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          file = new File([u8], x.name || 'shared', { type: mime });
+        }
+        got.push({ title: x.title, text: x.text, url: x.url, file });
+      }
+      if (its.length && !fetchErr) done.push(() => P.ack());
+    }
   } catch (e) {}
   if (!got.length) { done.forEach(f => { try { f(); } catch (e) {} }); return; }
   let m; try { m = await ingest(got); } catch (e) { console.error('Saving shared items failed; they stay in the inbox', e); toast('Could not save shared items yet — they are kept and will be retried.'); return; }
@@ -287,7 +398,10 @@ function visible() {
     if (v === 'archive') return n.archived; if (n.archived) return false;
     if (v === 'inbox') return n.folderId === 'inbox'; if (v === 'starred') return n.starred; if (v === 'reminders') return !!n.reminder;
     if (v[0] === 'f') return n.folderId === v.slice(2); if (v[0] === 'l') return n.labels.includes(v.slice(2));
-    if (v === 'type:photo') return n.attachments.some(x => /^image\//.test(x.mime)); if (v === 'type:file') return n.attachments.some(x => !/^image\//.test(x.mime));
+    if (v === 'type:photo') return n.attachments.some(isImg);
+    if (v === 'type:video') return n.attachments.some(isVid);
+    if (v === 'type:audio') return n.attachments.some(isAud);
+    if (v === 'type:file') return n.attachments.some(x => !isMedia(x));
     if (v === 'type:link') return !!n.url; if (v === 'type:list') return n.listStyle !== 'none';
     return true;
   });
@@ -299,7 +413,46 @@ function visible() {
 /* ---------- rendering ---------- */
 const safeHref = u => /^(https?:\/\/|mailto:|tel:)/i.test(String(u).trim()) ? String(u).trim() : '';
 const linkify = t => { let out = '', last = 0, m; const re = new RegExp(URLRE.source, 'g'); const raw = String(t); while ((m = re.exec(raw))) { let u = m[0], tail = ''; const tr = u.match(/[.,;:!?)\]]+$/); if (tr) { tail = tr[0]; u = u.slice(0, -tail.length); } out += esc(raw.slice(last, m.index)) + '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(u) + '</a>' + esc(tail); last = m.index + m[0].length; } return out + esc(raw.slice(last)); };
-async function openAtt(a) { const u = await blobURL(a); if (!u) return; const l = document.createElement('a'); l.href = u; if (/^(image\/|application\/pdf|text\/)/.test(a.mime)) { l.target = '_blank'; l.rel = 'noopener'; } else l.download = a.name; document.body.appendChild(l); l.click(); l.remove(); }
+async function openLightbox(a) {
+  injectMediaCss();
+  const u = await blobURL(a);
+  if (!u) return toast('File is not available on this device.');
+  const m = attMime(a);
+  let body = '';
+  if (isImg(a)) body = '<img src="' + esc(u) + '" alt="' + esc(a.name) + '">';
+  else if (isVid(a)) body = '<video src="' + esc(u) + '" controls playsinline autoplay></video>';
+  else if (isAud(a)) body = '<audio src="' + esc(u) + '" controls autoplay></audio>';
+  else if (/^text\/|application\/json/.test(m)) {
+    const rec = await idb.get('blobs', a.id);
+    const txt = rec && rec.blob ? await rec.blob.text() : '';
+    body = '<pre class="nt-lb-text">' + esc(txt.slice(0, 200000)) + '</pre>';
+  }
+  const canDl = !isNativeApp();
+  const o = dlg(
+    '<div class="nt-lb-bar"><span class="nm">' + esc(a.name) + '</span><span class="sz">' + fmt(a.size) + '</span>' +
+    (canDl ? '<a class="nt-btn" href="' + esc(u) + '" download="' + esc(a.name) + '" style="text-decoration:none">Save</a>' : '') +
+    '<button class="nt-ib" data-lb="close" aria-label="Close">' + svg('close') + '</button></div>' +
+    '<div class="nt-lb-body">' + body + '</div>',
+    () => { o.querySelectorAll('video,audio').forEach(el => { try { el.pause(); el.removeAttribute('src'); el.load(); } catch (e) {} }); }
+  );
+  o.classList.add('nt-lb');
+  o.firstChild.className = 'nt-lb-box';
+  o.addEventListener('click', e => {
+    if (e.target.closest('[data-lb="close"]') || e.target === o.firstChild || e.target.classList.contains('nt-lb-body')) o.close();
+  });
+}
+async function openAtt(a) {
+  const m = attMime(a);
+  if (isMedia(a) || /^text\/|application\/json/.test(m)) return openLightbox(a);
+  const u = await blobURL(a); if (!u) return toast('File is not available on this device.');
+  if (isNativeApp()) {
+    toast('Saved on device (' + (ext(a) || 'file').toUpperCase() + '). Preview supports photos, video, audio & text.');
+    return;
+  }
+  const l = document.createElement('a'); l.href = u;
+  if (/^application\/pdf/.test(m)) { l.target = '_blank'; l.rel = 'noopener'; } else l.download = a.name;
+  document.body.appendChild(l); l.click(); l.remove();
+}
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } };
 const ext = a => (a.name.split('.').pop() || '').slice(0, 4);
 function badge(n) { // only show storage state when it needs attention
@@ -309,17 +462,24 @@ function badge(n) { // only show storage state when it needs attention
   return '';
 }
 function card(n) {
-  const img = n.attachments.find(a => /^image\//.test(a.mime));
+  const img = n.attachments.find(isImg);
+  const vid = n.attachments.find(isVid);
+  const auds = n.attachments.filter(isAud).slice(0, 2);
   const act = n.items.filter(i => !i.done), done = n.items.filter(i => i.done);
   let body = '';
   if (n.listStyle === 'check') body = act.slice(0, 8).map(i => '<div class="nt-it"><button class="nt-cb" data-a="tick" data-i="' + i.id + '" aria-label="Mark done"></button><span class="t">' + esc(i.text) + '</span>' + (i.due ? '<span class="nt-tag bd">' + esc(i.due) + '</span>' : '') + '</div>').join('') + (done.length ? '<div class="nt-it" style="color:var(--m2)">' + done.length + ' completed</div>' : '');
   else if (n.listStyle !== 'none') body = n.items.slice(0, 10).map((i, k) => '<div class="nt-it"><span style="color:var(--m2)">' + (n.listStyle === 'number' ? (k + 1) + '.' : '•') + '</span><span class="t">' + esc(i.text) + '</span></div>').join('');
   else body = n.body ? '<div class="nt-body">' + linkify(n.body) + '</div>' : '';
-  const files = n.attachments.filter(a => a !== img).slice(0, 3).map(a => '<div class="nt-file"><span class="x">' + esc(ext(a)) + '</span><span class="nm">' + esc(a.name) + '</span><span class="sz">' + fmt(a.size) + '</span></div>').join('');
-  const tags = n.labels.map(l => '<span class="nt-tag">' + esc(labelName(l)) + '</span>').join('') + (n.reminder ? '<span class="nt-tag bd">⏰ ' + esc(new Date(n.reminder).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })) + '</span>' : '') + (n.starred ? '<span class="nt-tag">★</span>' : '') + (n.archived && st.q ? '<span class="nt-tag">Archived</span>' : '') + badge(n);
+  const shown = new Set([img, vid, ...auds].filter(Boolean));
+  const vidHtml = vid ? '<div class="nt-vid-wrap" data-a="openatt" data-aid="' + vid.id + '" role="button" aria-label="Play video ' + esc(vid.name) + '"><video class="nt-vid-card" data-vid="' + vid.id + '" preload="metadata" muted playsinline></video><span class="nt-play-badge">' + svg('play') + '</span><span class="nt-vid-meta">' + esc(vid.name) + ' · ' + fmt(vid.size) + '</span></div>' : '';
+  const audHtml = auds.map(a => '<audio class="nt-aud-card" data-aud="' + a.id + '" controls preload="metadata" aria-label="' + esc(a.name) + '"></audio>').join('');
+  const files = n.attachments.filter(a => !shown.has(a)).slice(0, 3).map(a => '<div class="nt-file"><span class="x">' + esc(ext(a)) + '</span><span class="nm">' + esc(a.name) + '</span><span class="sz">' + fmt(a.size) + '</span></div>').join('');
+  const more = n.attachments.length - shown.size - Math.min(3, n.attachments.filter(a => !shown.has(a)).length);
+  const tags = n.labels.map(l => '<span class="nt-tag">' + esc(labelName(l)) + '</span>').join('') + (n.reminder ? '<span class="nt-tag bd">⏰ ' + esc(new Date(n.reminder).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })) + '</span>' : '') + (n.starred ? '<span class="nt-tag">★</span>' : '') + (n.archived && st.q ? '<span class="nt-tag">Archived</span>' : '') + (more > 0 ? '<span class="nt-tag">+' + more + ' more</span>' : '') + badge(n);
   return '<div class="nt-card' + (n.pinned ? ' pinned' : '') + (st.sel.has(n.id) ? ' sel' : '') + '" data-id="' + n.id + '" tabindex="0">' +
     (img ? '<img class="nt-img" data-aid="' + img.id + '" alt="' + esc(img.name) + '">' : '') +
-    (n.title ? '<h4>' + esc(n.title) + '</h4>' : '') + body +
+    vidHtml +
+    (n.title ? '<h4>' + esc(n.title) + '</h4>' : '') + body + audHtml +
     (n.url ? '<div class="nt-file" style="margin-top:8px"><span class="x">URL</span>' + (safeHref(n.url) ? '<a class="nm" href="' + esc(safeHref(n.url)) + '" target="_blank" rel="noopener noreferrer" style="color:var(--up)">' + esc(host(n.url)) + '</a>' : '<span class="nm">' + esc(n.url) + '</span>') + '</div>' : '') + files +
     '<div class="nt-meta">' + tags + '</div>' +
     (st.view !== 'trash' ? '<button class="nt-pin" data-a="pin" title="' + (n.pinned ? 'Unpin' : 'Pin') + '" aria-label="Pin">' + svg('pin') + '</button>' : '') + '</div>';
@@ -338,9 +498,10 @@ function barHtml(full) {
   return h;
 }
 function paintBar() { document.querySelectorAll('.nt-barx').forEach(el => { const h = barHtml(el.dataset.full === '1'); if (el.__h !== h) { el.__h = h; el.innerHTML = h; } }); }
-const VIEWS = { all: 'All notes', inbox: 'Inbox', starred: 'Starred', reminders: 'Reminders', 'type:photo': 'Photos', 'type:file': 'Files', 'type:link': 'Links', 'type:list': 'Lists', archive: 'Archive', trash: 'Trash' };
+const VIEWS = { all: 'All notes', inbox: 'Inbox', starred: 'Starred', reminders: 'Reminders', 'type:photo': 'Photos', 'type:video': 'Videos', 'type:audio': 'Audio', 'type:file': 'Files', 'type:link': 'Links', 'type:list': 'Lists', archive: 'Archive', trash: 'Trash' };
 const viewTitle = () => st.q.trim() ? 'Search results' : VIEWS[st.view] || (st.view[0] === 'f' ? folderName(st.view.slice(2)) : st.view[0] === 'l' ? '# ' + labelName(st.view.slice(2)) : 'Notes');
 function render() {
+  injectMediaCss();
   const root = $('#nt-root'); if (!root) return;
   const act = document.activeElement, keepQ = act && act.id === 'nt-q';
   const live = st.notes.filter(n => !n.trashed), pend = live.filter(n => n.dest === 'pending');
@@ -351,7 +512,7 @@ function render() {
       '<button class="nt-pill" data-a="layout">' + svg(lv === 'grid' ? 'list' : 'grid') + (lv === 'grid' ? 'List' : 'Grid') + '</button>' +
       '<button class="nt-pill' + (st.selMode ? ' act' : '') + '" data-a="selmode">' + svg('sel') + 'Select</button><span class="nt-sp"></span>' +
       '<button class="nt-pill" data-a="folders">Folders</button><button class="nt-pill" data-a="labels">Labels</button><button class="nt-pill" data-a="settings">' + svg('gear') + 'Storage</button></div>'; }
-  if (st.view !== 'trash' && st.view !== 'archive') h += '<div class="nt-quick"><input id="nt-new" placeholder="Take a note…" aria-label="Take a note"><button class="nt-ib" style="border:0;background:none" data-a="plus" title="New checklist or attachment" aria-label="More ways to add">' + svg('plus') + '</button><input id="nt-file" type="file" multiple style="display:none"></div>';
+  if (st.view !== 'trash' && st.view !== 'archive') h += '<div class="nt-quick"><input id="nt-new" placeholder="Take a note…" aria-label="Take a note"><button class="nt-ib" style="border:0;background:none" data-a="plus" title="New checklist, photo, video or audio" aria-label="More ways to add">' + svg('plus') + '</button><input id="nt-file" type="file" multiple style="display:none"><input id="nt-img" type="file" accept="image/*" multiple style="display:none"><input id="nt-vid" type="file" accept="video/*" multiple style="display:none"><input id="nt-aud" type="file" accept="audio/*" multiple style="display:none"><input id="nt-cam" type="file" accept="image/*" capture="environment" style="display:none"><input id="nt-camv" type="file" accept="video/*" capture="environment" style="display:none"></div>';
   if (pend.length) h += '<div class="nt-banner"><span>' + pend.length + ' item' + (pend.length > 1 ? 's' : '') + ' waiting for a storage choice</span><button class="nt-btn" data-a="pending">Choose</button></div>';
   if (st.selMode) h += '<div class="nt-selbar"><b style="font-size:13px">' + st.sel.size + ' selected</b>' + ['archive:Archive', 'del:Delete'].map(x => { const [k, l] = x.split(':'); return '<button class="nt-btn' + (k === 'del' ? ' d' : '') + '" data-a="bulk" data-k="' + k + '"' + (st.sel.size ? '' : ' disabled') + '>' + l + '</button>'; }).join('') + '<button class="nt-btn" data-a="bulkmore"' + (st.sel.size ? '' : ' disabled') + '>⋯</button><button class="nt-btn" data-a="selmode" style="margin-left:auto">Done</button></div>';
   h += '<div class="nt-bar nt-barx" data-full="0"></div>';
@@ -364,34 +525,136 @@ function render() {
   if (root.__h === h) { paintBar(); return; }
   root.__h = h; root.innerHTML = h; paintBar();
   if (keepQ) { const q = $('#nt-q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
-  root.querySelectorAll('img[data-aid]').forEach(async im => { const a = st.notes.flatMap(n => n.attachments).find(x => x.id === im.dataset.aid); const u = a && await blobURL(a); if (u) im.src = u; else im.remove(); });
+  hydrateMedia(root);
 }
 async function newChecklist() { const n = mk({ listStyle: 'check', items: [{ id: uid(), text: '', done: false, due: '' }], folderId: curFolder() }); n.dest = defDest(); openEditor(n, true); }
 async function newTextNote() { const n = mk({ listStyle: 'none', folderId: curFolder() }); n.dest = defDest(); openEditor(n, true); }
+async function newVoiceNote() { const n = mk({ listStyle: 'none', folderId: curFolder(), title: 'Voice note ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }); n.dest = defDest(); openEditor(n, true, { startRec: true }); }
+
+/* ---------- in-app voice note recorder ---------- */
+function pickRecMime() {
+  if (!window.MediaRecorder || typeof MediaRecorder.isTypeSupported !== 'function') return '';
+  for (const m of ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus']) {
+    try { if (MediaRecorder.isTypeSupported(m)) return m; } catch (e) {}
+  }
+  return '';
+}
+function recExt(mime) {
+  const m = String(mime || '').toLowerCase();
+  if (m.includes('mp4') || m.includes('m4a')) return 'm4a';
+  if (m.includes('ogg')) return 'ogg';
+  if (m.includes('wav')) return 'wav';
+  return 'webm';
+}
+function fmtSec(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function startRecorder(slotEl, onSave, onDone) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    toast('Voice recording is unavailable here — tap Audio to pick a file.');
+    onDone && onDone();
+    return null;
+  }
+  let mr = null, stream = null, chunks = [], iv = null, canceled = false, stopped = false, started = Date.now();
+  const stopTracks = () => { if (stream) { try { stream.getTracks().forEach(t => t.stop()); } catch (e) {} stream = null; } };
+  const cleanup = () => { clearInterval(iv); stopTracks(); if (slotEl) slotEl.innerHTML = ''; };
+  const ctl = {
+    cancel() {
+      canceled = true;
+      if (mr && mr.state !== 'inactive') { try { mr.stop(); } catch (e) {} }
+      cleanup(); onDone && onDone();
+    }
+  };
+  if (slotEl) slotEl.innerHTML = '<div class="nt-rec-bar"><span class="nt-rec-dot"></span><span>Requesting mic…</span><button type="button" class="nt-btn" data-rc="cancel">Cancel</button></div>';
+  const onSlotClick = e => {
+    const b = e.target.closest('[data-rc]'); if (!b) return;
+    if (b.dataset.rc === 'cancel') ctl.cancel();
+    else if (b.dataset.rc === 'stop' && mr && mr.state !== 'inactive' && !stopped) { stopped = true; try { mr.stop(); } catch (er) { cleanup(); } }
+  };
+  if (slotEl) slotEl.onclick = onSlotClick;
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(stStream => {
+    if (canceled) { try { stStream.getTracks().forEach(t => t.stop()); } catch (e) {} return; }
+    stream = stStream;
+    const pref = pickRecMime();
+    try { mr = pref ? new MediaRecorder(stream, { mimeType: pref }) : new MediaRecorder(stream); }
+    catch (e) { mr = new MediaRecorder(stream); }
+    started = Date.now();
+    mr.ondataavailable = ev => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+    mr.onstop = async () => {
+      const mime = inferMime('x.' + recExt(mr.mimeType || pref), mr.mimeType || pref || 'audio/webm');
+      cleanup();
+      if (canceled || !chunks.length) { onDone && onDone(); return; }
+      const blob = new Blob(chunks, { type: mime });
+      const d = new Date(), p = x => String(x).padStart(2, '0');
+      const name = 'voice-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.' + recExt(mime);
+      await onSave(new File([blob], name, { type: mime }));
+      onDone && onDone();
+    };
+    mr.start(250);
+    if (slotEl) slotEl.innerHTML = '<div class="nt-rec-bar"><span class="nt-rec-dot"></span><span class="nt-rec-time">0:00</span><button type="button" class="nt-btn" data-rc="cancel">Cancel</button><button type="button" class="nt-btn p" data-rc="stop">Stop &amp; save</button></div>';
+    iv = setInterval(() => {
+      const te = slotEl && slotEl.querySelector('.nt-rec-time');
+      if (te) te.textContent = fmtSec((Date.now() - started) / 1000);
+    }, 300);
+  }).catch(() => {
+    cleanup();
+    toast('Microphone permission denied — allow mic access or pick an Audio file.');
+    onDone && onDone();
+  });
+  return ctl;
+}
 
 /* ---------- editor ---------- */
-function openEditor(n, isNew) {
-  let timer, changed = false;
+function openEditor(n, isNew, opts) {
+  injectMediaCss();
+  let timer, changed = false, recCtl = null;
   const flush = async () => { if (gone.has(n) || !changed) return; changed = false; n.title = $('.nt-t', box).value; if (n.listStyle === 'none') n.body = $('.nt-ta', box).value; if (!(isNew && isEmpty(n))) await save(n); };
-  const o = dlg('', async () => { clearTimeout(timer); await flush(); if (isNew && isEmpty(n)) { st.notes = st.notes.filter(x => x !== n); await idb.del('notes', n.id); } render(); });
+  const o = dlg('', async () => { if (recCtl) { recCtl.cancel(); recCtl = null; } clearTimeout(timer); await flush(); if (isNew && isEmpty(n)) { st.notes = st.notes.filter(x => x !== n); await idb.del('notes', n.id); } render(); });
   const box = o.firstChild;
   const auto = () => { changed = true; clearTimeout(timer); timer = setTimeout(flush, 400); };
   const itemsHtml = () => n.items.map(i => '<div class="nt-li' + (i.done ? ' done' : '') + '" data-i="' + i.id + '">' + (n.listStyle === 'check' ? '<button class="nt-cb" data-k="tick" aria-label="Toggle">' + (i.done ? '✓' : '') + '</button>' : '<span style="color:var(--m2);width:16px">' + (n.listStyle === 'number' ? (n.items.indexOf(i) + 1) + '.' : '•') + '</span>') + '<input class="tx" value="' + esc(i.text) + '" data-k="txt" placeholder="List item">' + (n.listStyle === 'check' ? (i.due ? '<input class="nt-inp dd" type="date" value="' + esc(i.due) + '" data-k="due" title="Due date">' : '<button class="nt-x" data-k="adddue" title="Add due date" aria-label="Add due date">📅</button>') : '') + '<button class="nt-x" data-k="rm" aria-label="Remove item">×</button></div>').join('');
-  const attHtml = () => n.attachments.map(a => '<div class="nt-file" data-a="' + a.id + '">' + (a.local && /^image\//.test(a.mime) ? '<img class="nt-edimg" data-aid="' + a.id + '" alt="">' : '<span class="x">' + esc(ext(a)) + '</span>') + '<span class="nm">' + esc(a.name) + '<br><span class="sz">' + fmt(a.size) + (a.remote ? ' · cloud' : '') + (a.local ? '' : ' · not on device') + (a.err ? ' · ' + esc(a.err) : '') + '</span></span>' + (a.local ? '<button class="nt-btn" data-k="open">Open</button>' : '<button class="nt-btn" data-k="dl">Download</button>') + '<button class="nt-x" data-k="rmatt" aria-label="Remove attachment">×</button></div>').join('');
+  const attHtml = () => n.attachments.map(a => {
+    const metaStr = fmt(a.size) + (a.remote ? ' · cloud' : '') + (a.local ? '' : ' · not on device') + (a.err ? ' · ' + esc(a.err) : '');
+    const actBtn = a.local ? '<button class="nt-btn" data-k="open">Open</button>' : '<button class="nt-btn" data-k="dl">Download</button>';
+    if (a.local && isVid(a)) {
+      return '<div class="nt-ed-media" data-a="' + a.id + '"><div class="nt-ed-mhead"><span class="nm">' + esc(a.name) + ' · <span class="sz">' + metaStr + '</span></span>' + actBtn + '<button class="nt-x" data-k="rmatt" aria-label="Remove video">×</button></div><video class="nt-ed-vid" data-vid="' + a.id + '" controls playsinline preload="metadata"></video></div>';
+    }
+    if (a.local && isAud(a)) {
+      return '<div class="nt-ed-media" data-a="' + a.id + '"><div class="nt-ed-mhead"><span class="nm">' + esc(a.name) + ' · <span class="sz">' + metaStr + '</span></span>' + actBtn + '<button class="nt-x" data-k="rmatt" aria-label="Remove audio">×</button></div><audio class="nt-aud-ed" data-aud="' + a.id + '" controls preload="metadata"></audio></div>';
+    }
+    return '<div class="nt-file" data-a="' + a.id + '">' + (a.local && isImg(a) ? '<img class="nt-edimg" data-aid="' + a.id + '" data-k="open" alt="' + esc(a.name) + '">' : '<span class="x">' + esc(ext(a)) + '</span>') + '<span class="nm">' + esc(a.name) + '<br><span class="sz">' + metaStr + '</span></span>' + actBtn + '<button class="nt-x" data-k="rmatt" aria-label="Remove attachment">×</button></div>';
+  }).join('');
   const summary = () => [n.folderId !== 'inbox' ? '📁 ' + folderName(n.folderId) : '', ...n.labels.map(l => '# ' + labelName(l)), n.reminder ? '⏰ ' + new Date(n.reminder).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '', n.pinned ? 'Pinned' : '', n.starred ? '★' : '', n.dest === 'pending' ? 'Storage: not chosen' : n.dest === 'cloud' ? (n.sync === 'synced' ? 'Cloud' : n.sync === 'error' ? 'Sync error: ' + n.err : 'Syncing…') : ''].filter(Boolean).join('  ·  ');
   const paint = () => {
     const tr = n.trashed, sm = summary();
     box.innerHTML = '<input class="nt-t" placeholder="Title" value="' + esc(n.title) + '" ' + (tr ? 'readonly' : '') + '>' +
       (n.listStyle === 'none' ? '<textarea class="nt-ta" placeholder="Take a note…" ' + (tr ? 'readonly' : '') + '>' + esc(n.body) + '</textarea>' : '<div id="ed-items">' + itemsHtml() + '</div><div class="row"><button class="nt-btn" data-k="additem">+ List item</button></div>') +
+      '<div id="ed-rec"></div>' +
       '<div id="ed-att">' + attHtml() + '</div>' +
       (n.url ? '<div class="nt-file"><span class="x">URL</span>' + (safeHref(n.url) ? '<a class="nm" href="' + esc(safeHref(n.url)) + '" target="_blank" rel="noopener noreferrer" style="color:var(--up)">' + esc(n.url) + '</a>' : '<span class="nm">' + esc(n.url) + '</span>') + '</div>' : '') +
       (sm ? '<div class="nt-sum">' + esc(sm) + '</div>' : '') +
-      '<div class="nt-tools">' + (tr ? '<button class="nt-btn" data-k="restore">Restore</button><button class="nt-btn d" data-k="purge">Delete forever</button>' : '<button class="nt-ib" data-k="attach" title="Attach photo or file" aria-label="Attach">' + svg('img') + '</button><button class="nt-ib" data-k="togglecheck" title="Checklist" aria-label="Toggle checklist">' + svg('check') + '</button><button class="nt-ib" data-k="emenu" title="More" aria-label="More options">' + svg('more') + '</button><input id="ed-file" type="file" multiple style="display:none">') + '<button class="nt-btn p" style="margin-left:auto" data-k="done">Done</button></div>';
+      (!tr ? '<div class="nt-media-btns">' +
+        '<button type="button" class="nt-mpill" data-k="pick-img">' + svg('img') + 'Photo</button>' +
+        '<button type="button" class="nt-mpill" data-k="pick-vid">' + svg('video') + 'Video</button>' +
+        '<button type="button" class="nt-mpill" data-k="pick-aud">' + svg('audio') + 'Audio</button>' +
+        '<button type="button" class="nt-mpill" data-k="pick-cam">' + svg('camera') + 'Camera</button>' +
+        '<button type="button" class="nt-mpill" data-k="rec-aud">' + svg('mic') + 'Record</button>' +
+        '<button type="button" class="nt-mpill" data-k="attach">' + svg('file') + 'File</button>' +
+        '</div>' : '') +
+      '<div class="nt-tools">' + (tr ? '<button class="nt-btn" data-k="restore">Restore</button><button class="nt-btn d" data-k="purge">Delete forever</button>' : '<button class="nt-ib" data-k="togglecheck" title="Checklist" aria-label="Toggle checklist">' + svg('check') + '</button><button class="nt-ib" data-k="emenu" title="More" aria-label="More options">' + svg('more') + '</button><input id="ed-file" type="file" multiple style="display:none"><input id="ed-img" type="file" accept="image/*" multiple style="display:none"><input id="ed-vid" type="file" accept="video/*" multiple style="display:none"><input id="ed-aud" type="file" accept="audio/*" multiple style="display:none"><input id="ed-cam" type="file" accept="image/*" capture="environment" style="display:none"><input id="ed-camv" type="file" accept="video/*" capture="environment" style="display:none">') + '<button class="nt-btn p" style="margin-left:auto" data-k="done">Done</button></div>';
     thumbs();
   };
-  function thumbs() { box.querySelectorAll('#ed-att img[data-aid]').forEach(async im => { const a = n.attachments.find(x => x.id === im.dataset.aid); const u = a && await blobURL(a); if (u) im.src = u; else im.remove(); }); }
+  function thumbs() { const el = $('#ed-att', box); if (el) hydrateMedia(el, n.attachments); }
   const refreshAtt = () => { const el = $('#ed-att', box); if (el) { el.innerHTML = attHtml(); thumbs(); } };
   paint();
+  const launchRec = () => {
+    if (recCtl) return;
+    const slot = $('#ed-rec', box);
+    recCtl = startRecorder(slot, async file => {
+      clearTimeout(timer); changed = true; await flush();
+      const skipped = await addFiles(n, [file]);
+      if (skipped < 1) { await save(n); refreshAtt(); toast('Voice note saved'); }
+    }, () => { recCtl = null; });
+  };
+  if (opts && opts.startRec && !n.trashed) setTimeout(launchRec, 80);
   const setFormat = async f => {
     await flush();
     if (f !== 'none' && n.listStyle === 'none') { n.items = n.body.split('\n').filter(x => x.trim()).map(x => ({ id: uid(), text: x.replace(/^[-•*\d.\s]+/, ''), done: false, due: '' })); n.body = ''; }
@@ -427,14 +690,24 @@ function openEditor(n, isNew) {
   let pasteN = 0;
   const stamp = () => { const d = new Date(), p = x => String(x).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
   const addImages = async files => {
-    files = files.filter(f => f && /^image\//.test(f.type)); if (!files.length || n.trashed || gone.has(n)) return false;
-    const named = files.map(f => new File([f], (f.name && !/^image\.\w+$/i.test(f.name)) ? f.name : 'pasted-' + stamp() + (pasteN++ ? '-' + pasteN : '') + '.' + (IMX[f.type] || 'png'), { type: f.type }));
+    files = files.filter(f => f && /^(image|video|audio)\//.test(inferMime(f.name, f.type))); if (!files.length || n.trashed || gone.has(n)) return false;
+    const named = files.map(f => {
+      const m = inferMime(f.name, f.type);
+      return new File([f], (f.name && !/^image\.\w+$/i.test(f.name)) ? f.name : 'pasted-' + stamp() + (pasteN++ ? '-' + pasteN : '') + '.' + (IMX[m] || 'png'), { type: m });
+    });
     clearTimeout(timer); changed = true; await flush();            /* keep whatever was typed so far */
     const skipped = await addFiles(n, named);
-    if (skipped < named.length) { await save(n); refreshAtt(); toast(named.length - skipped === 1 ? 'Image added to this note' : (named.length - skipped) + ' images added to this note'); }
+    if (skipped < named.length) { await save(n); refreshAtt(); toast(named.length - skipped === 1 ? 'Media added to this note' : (named.length - skipped) + ' files added to this note'); }
     return true;
   };
-  const clipImgs = cd => { let f = [...(cd.files || [])].filter(x => /^image\//.test(x.type)); if (!f.length) f = [...(cd.items || [])].filter(i => i.kind === 'file' && /^image\//.test(i.type)).map(i => i.getAsFile()).filter(Boolean); return f; };
+  const clipImgs = cd => { let f = [...(cd.files || [])].filter(x => /^(image|video|audio)\//.test(inferMime(x.name, x.type))); if (!f.length) f = [...(cd.items || [])].filter(i => i.kind === 'file' && /^(image|video|audio)\//.test(i.type)).map(i => i.getAsFile()).filter(Boolean); return f; };
+  box.addEventListener('dragover', e => { if (!n.trashed && e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files')) e.preventDefault(); });
+  box.addEventListener('drop', async e => {
+    if (n.trashed || !e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
+    e.preventDefault(); clearTimeout(timer); changed = true; await flush();
+    const skipped = await addFiles(n, [...e.dataTransfer.files]);
+    if (skipped < e.dataTransfer.files.length) { await save(n); refreshAtt(); }
+  });
   const isField = el => !!el && el.matches && el.matches('textarea, input:not([type=file]):not([type=checkbox]):not([type=date]):not([type=datetime-local])');
   const onDocPaste = e => {
     if (!box.isConnected) { document.removeEventListener('paste', onDocPaste, true); return; }
@@ -487,7 +760,14 @@ function openEditor(n, isNew) {
     const li = e.target.closest('.nt-li'); if (li) { const it = n.items.find(x => x.id === li.dataset.i); if (it) { if (e.target.dataset.k === 'txt') it.text = e.target.value; if (e.target.dataset.k === 'due') it.due = e.target.value; } }
     auto();
   });
-  box.addEventListener('change', async e => { if (e.target.id === 'ed-file') { await addFiles(n, [...e.target.files]); e.target.value = ''; await save(n); paint(); } });
+  box.addEventListener('change', async e => {
+    if (['ed-file', 'ed-img', 'ed-vid', 'ed-aud', 'ed-cam', 'ed-camv'].includes(e.target.id)) {
+      const files = [...(e.target.files || [])]; e.target.value = '';
+      if (!files.length) return;
+      clearTimeout(timer); changed = true; await flush();
+      await addFiles(n, files); await save(n); refreshAtt();
+    }
+  });
   box.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.k === 'txt') { e.preventDefault(); const li = e.target.closest('.nt-li'), idx = n.items.findIndex(x => x.id === li.dataset.i); const ni = { id: uid(), text: '', done: false, due: '' }; n.items.splice(idx + 1, 0, ni); $('#ed-items', box).innerHTML = itemsHtml(); const inp = box.querySelector('[data-i="' + ni.id + '"] .tx'); inp && inp.focus(); auto(); } });
   box.addEventListener('click', async e => {
     const b = e.target.closest('[data-k]'); if (!b) return;
@@ -499,6 +779,12 @@ function openEditor(n, isNew) {
     else if (k === 'togglecheck') setFormat(n.listStyle === 'check' ? 'none' : 'check');
     else if (k === 'emenu') emenu();
     else if (k === 'attach') $('#ed-file', box).click();
+    else if (k === 'pick-img') $('#ed-img', box).click();
+    else if (k === 'pick-vid') $('#ed-vid', box).click();
+    else if (k === 'pick-aud') $('#ed-aud', box).click();
+    else if (k === 'pick-cam') $('#ed-cam', box).click();
+    else if (k === 'pick-camv') $('#ed-camv', box).click();
+    else if (k === 'rec-aud') launchRec();
     else if (k === 'open' || k === 'dl') { const a = n.attachments.find(x => x.id === b.closest('[data-a]').dataset.a); if (k === 'dl' && !(await downloadAtt(a))) return; if (k === 'dl') { await save(n, false); paint(); } if (k === 'open') await openAtt(a); }
     else if (k === 'rmatt') { const id = b.closest('[data-a]').dataset.a, a = n.attachments.find(x => x.id === id); n.attachments = n.attachments.filter(x => x !== a); await save(n); await dropBlobIfUnused(a); await dropRemote(a); paint(); }
     else if (k === 'restore') { n.trashed = false; await save(n); o.close(); toast('Restored'); }
@@ -525,7 +811,7 @@ async function purge(ids) {
     for (const a of n.attachments) { const shared = st.notes.some(x => x.attachments.some(y => y.id === a.id)); if (!shared) { await dropBlobIfUnused(a); await dropRemote(a); } }
     if (n.dest === 'cloud') { const pd = (await meta.get('pdel')) || []; pd.push(id); await meta.set('pdel', pd); }
   }
-  render(); queueSync(); refreshQuota();
+  render(); queueSync(); refreshQuota(); syncRem();
 }
 
 /* ---------- folders & labels ---------- */
@@ -570,7 +856,7 @@ function openSettings() {
   const o = dlg('<h3>Notes storage</h3><div class="nt-bar nt-barx" data-full="1"></div>' +
     '<div class="row"><label class="l">Default for new shared items</label><select id="s-dest" class="nt-inp"><option value="ask">Ask me</option><option value="local">Keep on device</option><option value="cloud">Send to cloud</option></select></div>' +
     '<div class="row"><label class="l">Default folder</label><select id="s-folder" class="nt-inp"><option value="inbox">Inbox</option>' + st.folders.map(f => '<option value="' + f.id + '">' + esc(f.name) + '</option>').join('') + '</select></div>' +
-    '<div class="nt-warn">Choosing Cloud never moves existing local notes by itself — only items you select (or that a default you set applies to). Per-file limit: ' + fmt(CFG.maxFile) + '.</div>' +
+    '<div class="nt-warn">Choosing Cloud never moves existing local notes by itself — only items you select (or that a default you set applies to). Limits: ' + fmt(CFG.maxLocalFile || 150000000) + ' on device, ' + fmt(CFG.maxFile) + ' per cloud file.</div>' +
     '<div class="nt-sec">Cloud content (' + cloud.length + ' notes, ' + files.length + ' files)</div>' +
     (files.length ? files.map(x => '<div class="nt-pl" data-a="' + x.a.id + '" data-n="' + x.n.id + '"><span>' + esc(x.a.name) + '</span><span class="s">' + fmt(x.a.size) + '</span>' + (x.a.local ? '' : '<button class="nt-btn" data-x="dl">Download</button>') + '<button class="nt-btn d" data-x="rm">Remove note from cloud</button></div>').join('') : '<div style="font-size:12px;color:var(--m2)">No files in the cloud.</div>') +
     '<div class="row"><button class="nt-btn" data-x="sync">Sync now</button><button class="nt-btn" data-x="notif">Enable reminders</button><button class="nt-btn p" style="margin-left:auto" data-x="done">Done</button></div>', () => render());
@@ -578,7 +864,7 @@ function openSettings() {
   o.addEventListener('change', e => { if (e.target.id === 's-dest') setSetting('defaultDest', e.target.value); if (e.target.id === 's-folder') setSetting('defaultFolder', e.target.value); });
   o.addEventListener('click', async e => {
     const x = e.target.dataset.x; if (!x) return; const row = e.target.closest('[data-a]');
-    if (x === 'done') o.close(); else if (x === 'sync') { sync(); toast('Syncing…'); } else if (x === 'notif') { try { const r = await Notification.requestPermission(); toast('Reminders: ' + r); } catch (er) { toast('Notifications unsupported here'); } }
+    if (x === 'done') o.close(); else if (x === 'sync') { sync(); toast('Syncing…'); } else if (x === 'notif') { try { const r = typeof reqNotif === 'function' ? await reqNotif() : await Notification.requestPermission(); toast('Reminders: ' + (r || 'updated')); } catch (er) { toast('Notifications unsupported here'); } }
     else if (x === 'dl') { const n = byId(row.dataset.n), a = n.attachments.find(y => y.id === row.dataset.a); if (await downloadAtt(a)) { await idb.put('notes', n); toast('Available offline'); o.close(); openSettings(); } }
     else if (x === 'rm') { const n = byId(row.dataset.n); if (n && confirm('Remove this note and its files from the cloud? A copy stays on this device.') && await unCloud([n])) { o.close(); openSettings(); } }
   });
@@ -589,12 +875,12 @@ function openMenu(kind) {
   const so = settings().sort, lv = settings().view; const live = st.notes.filter(n => !n.trashed);
   const it = (k, label, on, n) => '<button class="nt-mi" data-m="' + k + '"><span>' + label + '</span><span style="color:var(--m2)">' + (on ? '✓' : (n != null ? n : '')) + '</span></button>';
   let h;
-  if (kind === 'add') h = '<h3>Add</h3>' + it('newnote', 'New note') + it('newlist', 'New checklist') + it('newfile', 'Note with photo or file');
+  if (kind === 'add') h = '<h3>Add</h3>' + it('newnote', 'New note') + it('newlist', 'New checklist') + it('newimg', 'Add photo') + it('newvid', 'Add video') + it('newaud', 'Add audio') + it('newcam', 'Take photo') + it('newcamv', 'Record video') + it('newvoice', 'Record voice note') + it('newfile', 'Any file');
   else if (kind === 'bulk') h = '<h3>' + st.sel.size + ' selected</h3>' + it('b:pin', 'Pin / unpin') + it('b:star', 'Star / unstar') + it('b:move', 'Move to folder…') + it('b:local', 'Keep on this device') + it('b:cloud', 'Upload to cloud');
   else h = '<h3>Notes</h3>' + it('v:all', 'All notes', st.view === 'all') + it('v:inbox', 'Inbox', st.view === 'inbox', live.filter(n => n.folderId === 'inbox' && !n.archived).length || '') + it('v:starred', 'Starred', st.view === 'starred') + it('v:reminders', 'Reminders', st.view === 'reminders') +
     (st.folders.length ? '<div class="nt-sec">Folders</div>' + st.folders.map(f => it('v:f:' + f.id, '📁 ' + esc(f.name), st.view === 'f:' + f.id)).join('') : '') +
     (st.labels.length ? '<div class="nt-sec">Labels</div>' + st.labels.map(l => it('v:l:' + l.id, '# ' + esc(l.name), st.view === 'l:' + l.id)).join('') : '') +
-    '<div class="nt-sec">Filter</div>' + it('v:type:photo', 'Photos', st.view === 'type:photo') + it('v:type:file', 'Files', st.view === 'type:file') + it('v:type:link', 'Links', st.view === 'type:link') + it('v:type:list', 'Lists', st.view === 'type:list') + it('v:archive', 'Archive', st.view === 'archive') + it('v:trash', 'Trash', st.view === 'trash');
+    '<div class="nt-sec">Filter</div>' + it('v:type:photo', 'Photos', st.view === 'type:photo') + it('v:type:video', 'Videos', st.view === 'type:video') + it('v:type:audio', 'Audio', st.view === 'type:audio') + it('v:type:file', 'Files', st.view === 'type:file') + it('v:type:link', 'Links', st.view === 'type:link') + it('v:type:list', 'Lists', st.view === 'type:list') + it('v:archive', 'Archive', st.view === 'archive') + it('v:trash', 'Trash', st.view === 'trash');
   const o = dlg(h); o.firstChild.classList.add('nt-menu');
   if (kind === 'main') { o.classList.add('left'); o.firstChild.classList.add('drawer'); }
   o.onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; const m = b.dataset.m; o.close();
@@ -603,7 +889,9 @@ function openMenu(kind) {
     else if (m.startsWith('b:')) bulk(m.slice(2));
     else if (m === 'layout') { setSetting('view', settings().view === 'grid' ? 'list' : 'grid'); render(); }
     else if (m === 'selmode') { st.selMode = !st.selMode; st.sel.clear(); render(); }
-    else if (m === 'newnote') newTextNote(); else if (m === 'newlist') newChecklist(); else if (m === 'newfile') $('#nt-file').click();
+    else if (m === 'newnote') newTextNote(); else if (m === 'newlist') newChecklist(); else if (m === 'newvoice') newVoiceNote();
+    else if (m === 'newimg') $('#nt-img').click(); else if (m === 'newvid') $('#nt-vid').click(); else if (m === 'newaud') $('#nt-aud').click();
+    else if (m === 'newcam') $('#nt-cam').click(); else if (m === 'newcamv') $('#nt-camv').click(); else if (m === 'newfile') $('#nt-file').click();
     else if (m === 'folders') manage('folders'); else if (m === 'labels') manage('labels'); else if (m === 'settings') openSettings(); };
 }
 
@@ -623,7 +911,13 @@ function bind() {
   root.addEventListener('input', e => { if (e.target.id === 'nt-q') { st.q = e.target.value; clearTimeout(bind.t); bind.t = setTimeout(render, 150); } });
   root.addEventListener('change', async e => {
     if (e.target.dataset.a === 'sort') { setSetting('sort', e.target.value); render(); }
-    if (e.target.id === 'nt-file') { const n = mk({ folderId: curFolder() }); await addFiles(n, [...e.target.files]); e.target.value = ''; if (!n.attachments.length) return; n.title = n.attachments[0].name; n.dest = defDest(); if (n.dest === 'cloud' && !hasWorker()) n.dest = 'pending'; await save(n); render(); }
+    if (['nt-file', 'nt-img', 'nt-vid', 'nt-aud', 'nt-cam', 'nt-camv'].includes(e.target.id)) {
+      const files = [...(e.target.files || [])]; e.target.value = '';
+      if (!files.length) return;
+      const n = mk({ folderId: curFolder() }); await addFiles(n, files); if (!n.attachments.length) return;
+      n.title = n.attachments[0].name; n.dest = defDest(); if (n.dest === 'cloud' && !hasWorker()) n.dest = 'pending';
+      await save(n); render();
+    }
   });
   root.addEventListener('keydown', e => {
     if (e.target.id === 'nt-new' && e.key === 'Enter' && !e.isComposing) { const t = e.target.value.trim(); if (t) quickAdd(t); }
@@ -632,8 +926,9 @@ function bind() {
   root.addEventListener('click', async e => {
     const cardEl0 = e.target.closest('.nt-card');
     if (st.selMode && cardEl0) { e.preventDefault(); const n0 = byId(cardEl0.dataset.id); st.sel.has(n0.id) ? st.sel.delete(n0.id) : st.sel.add(n0.id); render(); return; }
-    if (e.target.closest('a')) return;
+    if (e.target.closest('a,audio,video')) return;
     const b = e.target.closest('[data-a]'); const cardEl = e.target.closest('.nt-card');
+    if (b && b.dataset.a === 'openatt') { const a = findAtt(b.dataset.aid); if (a) openAtt(a); return; }
     if (b && b.dataset.a === 'tick') { const n = byId(cardEl.dataset.id), it = n.items.find(i => i.id === b.dataset.i); it.done = true; await save(n); render(); return; }
     if (b && b.dataset.a === 'pin') { const n = byId(cardEl.dataset.id); n.pinned = !n.pinned; await save(n); render(); return; }
     if (cardEl && !b) { const n = byId(cardEl.dataset.id); if (st.selMode) { st.sel.has(n.id) ? st.sel.delete(n.id) : st.sel.add(n.id); render(); } else openEditor(n); return; }
@@ -659,8 +954,44 @@ async function quickAdd(t) {
   await save(n); render();
 }
 
-/* ---------- reminders ---------- */
-setInterval(async () => { const now = Date.now(); for (const n of st.notes) { if (n.reminder && !n.remFired && !n.trashed && new Date(n.reminder).getTime() <= now + (window.M2028_LEAD_MS || 12e4)) { n.remFired = true; await idb.put('notes', n); const lf = new Date(n.reminder).getTime() - now; const msg = '⏰ ' + (n.title || n.body.slice(0, 40) || 'Note reminder') + (lf > 3e4 ? ' (in ' + Math.max(1, Math.round(lf / 6e4)) + ' min)' : ''); try { if (typeof sendNotif === 'function') sendNotif('Reminder', msg.slice(2), 'm2028-note-' + (n.id || Date.now())); else if (window.Notification && Notification.permission === 'granted') new Notification('Reminder', { body: msg.slice(2) }); } catch (e) {} try { banner(msg); } catch (e) { toast(msg); } } } }, 30000);
+/* ---------- reminders (foreground + background via push.js / native AlarmManager) ---------- */
+function noteReminderItems() {
+  const out = [], now = Date.now(), horizon = 60 * 864e5;
+  for (const n of st.notes) {
+    if (!n || !n.reminder || n.remFired || n.trashed) continue;
+    const ts = new Date(n.reminder).getTime();
+    if (isNaN(ts) || ts <= now + 1000 || ts - now > horizon) continue;
+    out.push({ k: 'n_' + n.id, ts, title: '\u23F0 Note reminder', body: (n.title || (n.body || '').slice(0, 80) || 'Open Notes') });
+  }
+  return out;
+}
+function hookReminders(tries) {
+  const base = window.m2028ReminderItems;
+  if (typeof base !== 'function') {
+    if ((tries || 0) < 30) setTimeout(() => hookReminders((tries || 0) + 1), 300);
+    return;
+  }
+  if (base.__nt) return;
+  const wrapped = function () {
+    let o = [];
+    try { o = base.apply(this, arguments) || []; } catch (e) {}
+    try { o = o.concat(noteReminderItems()); } catch (e) {}
+    o.sort((a, b) => a.ts - b.ts);
+    return o.slice(0, 150);
+  };
+  wrapped.__nt = 1;
+  window.m2028ReminderItems = wrapped;
+}
+let remSyncT = null;
+function syncRem() {
+  clearTimeout(remSyncT);
+  remSyncT = setTimeout(() => {
+    try { if (typeof window.m2028SyncReminders === 'function') window.m2028SyncReminders(); } catch (e) {}
+    try { if (typeof window.m2028PushRegister === 'function') window.m2028PushRegister(); } catch (e) {}
+  }, 250);
+}
+hookReminders(0);
+setInterval(async () => { const now = Date.now(); for (const n of st.notes) { if (n.reminder && !n.remFired && !n.trashed && new Date(n.reminder).getTime() <= now + (window.M2028_LEAD_MS || 12e4)) { n.remFired = true; await idb.put('notes', n); syncRem(); const lf = new Date(n.reminder).getTime() - now; const msg = '⏰ ' + (n.title || n.body.slice(0, 40) || 'Note reminder') + (lf > 3e4 ? ' (in ' + Math.max(1, Math.round(lf / 6e4)) + ' min)' : ''); try { if (typeof sendNotif === 'function') sendNotif('Reminder', msg.slice(2), 'm2028-note-' + (n.id || Date.now())); else if (window.Notification && Notification.permission === 'granted') new Notification('Reminder', { body: msg.slice(2) }); } catch (e) {} try { banner(msg); } catch (e) { toast(msg); } } } }, 30000);
 
 /* ---------- Home cleanup + migration (non-destructive, re-checked) ---------- */
 const hsh = t => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h); };
@@ -708,7 +1039,7 @@ function hideHomeNotes(m) {
 function integrate() {
   if (!$('#v-notes')) { const host = document.getElementById('v-pomo'); const v = document.createElement('div'); v.id = 'v-notes'; v.className = 'vw'; v.innerHTML = '<div id="nt-root"></div>'; host.parentNode.appendChild(v); }
   try {
-    if (!NAV_TABS.some(t => t.id === 'notes')) NAV_TABS.splice(2, 0, { id: 'notes', label: 'Notes', get icon() { var _i = svg('notes').replace('<svg ', '<svg width="1.1em" height="1.1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-.2em" '); return document.body && document.body.classList.contains('pink') ? '📝' : _i; }, group: 'Today', primary: true, shortLabel: 'Notes' });
+    if (!NAV_TABS.some(t => t.id === 'notes')) NAV_TABS.splice(2, 0, { id: 'notes', label: 'Notes', get icon() { return svg('notes').replace('<svg ', '<svg width="1.1em" height="1.1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-.2em" '); }, group: 'Today', primary: true, shortLabel: 'Notes' });
     const sv = window.showV; if (!sv.__nt) { const w = function (id) { const vn = document.getElementById('v-notes'); if (id === 'notes' && vn && vn.classList.contains('on')) { render(); return; } /* already open: re-running the app's view switch would restart its fade animation (visible flicker) */ const r = sv.apply(this, arguments); if (id === 'notes') { render(); refreshQuota(); promptOnce(); } return r; }; w.__nt = 1; window.showV = w; }
     // Minimal defaults for first-time guests: Home, Pomodoro, Notes, Block Sites only (everything else is opt-in in tab settings)
     const gm = window.guestMode; if (typeof gm === 'function' && !gm.__nt) { const w = function () { const fresh = S.g('navHidden') === null; const r = gm.apply(this, arguments); if (fresh && S.g('navInit') === null) { const h = {}; NAV_TABS.forEach(t => { if (!['dash', 'pomo', 'notes', 'draw', 'block'].includes(t.id)) h[t.id] = true; }); S.s('navHidden', h); S.s('navInit', true); try { renderNavAll(); } catch (e) {} } return r; }; w.__nt = 1; window.guestMode = w; }
@@ -722,7 +1053,7 @@ function promptOnce() { if (st.promptShown) return; if (settings().defaultDest !
 async function boot() {
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { const o = [...document.querySelectorAll('.nt-ov')].pop(); if (o && o.close) o.close(); } });
-  integrate(); bind(); await loadAll(); hideHomeNotes((await meta.get('mig')) || null); await migrateHome(); await drainShares(); render(); setInterval(() => { if (!document.hidden) migrateHome(); }, 10000);
+  integrate(); bind(); await loadAll(); hookReminders(0); syncRem(); hideHomeNotes((await meta.get('mig')) || null); await migrateHome(); await drainShares(); render(); setInterval(() => { if (!document.hidden) migrateHome(); }, 10000);
   window.addEventListener('online', queueSync); setInterval(() => { if (!document.hidden && st.notes.some(n => n.dest === 'cloud' && n.sync === 'dirty')) sync(); }, 60000); setInterval(() => { if (!document.hidden && st.notes.some(n => n.dest === 'cloud' && n.sync === 'error')) sync(); }, 600000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { drainShares(); queueSync(); } });
   if (canCloud() && settings().cloudOn) { queueSync(); }

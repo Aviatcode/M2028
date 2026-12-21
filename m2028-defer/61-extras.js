@@ -8,9 +8,16 @@
     export:function(){
       try{
         var d={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf('m_')===0&&!SKIP[k])d[k]=localStorage.getItem(k)}
-        var blob=new Blob([JSON.stringify({app:'M2028',v:1,at:new Date().toISOString(),data:d})],{type:'application/json'});
+        var json=JSON.stringify({app:'M2028',v:1,at:new Date().toISOString(),data:d});
+        var t=new Date();var fname='M2028-backup-'+t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')+'.json';
+        var SI=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.ShareInbox;
+        if(SI&&typeof SI.saveAndShareFile==='function'&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()){
+          Promise.resolve(SI.saveAndShareFile({filename:fname,content:json,mime:'application/json'})).then(function(){note('Backup ready to save or share.')}).catch(function(){note('Could not export the backup.')});
+          return;
+        }
+        var blob=new Blob([json],{type:'application/json'});
         var a=document.createElement('a');a.href=URL.createObjectURL(blob);
-        var t=new Date();a.download='M2028-backup-'+t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')+'.json';
+        a.download=fname;
         document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(a.href)},4000);
         note('Backup downloaded.');
       }catch(e){note('Could not create the backup.')}

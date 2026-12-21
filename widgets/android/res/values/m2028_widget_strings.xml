@@ -10,4 +10,12 @@
     <string name="m2028_widget_dailycheck_desc">Exercise, workout and clean food check-off with progress.</string>
     <string name="m2028_widget_notes_label">M2028 Notes</string>
     <string name="m2028_widget_notes_desc">Google Keep-style scrollable notes list with quick capture and open in M2028 Notes.</string>
+    <string name="m2028_sc_add_task_short">Add task</string>
+    <string name="m2028_sc_add_task_long">Add a new task</string>
+    <string name="m2028_sc_focus_short">Focus</string>
+    <string name="m2028_sc_focus_long">Start Pomodoro focus</string>
+    <string name="m2028_sc_ex_short">Exercise</string>
+    <string name="m2028_sc_ex_long">Toggle today\'s exercise</string>
+    <string name="m2028_sc_body_short">Body check</string>
+    <string name="m2028_sc_body_long">Daily body check-in</string>
 </resources>

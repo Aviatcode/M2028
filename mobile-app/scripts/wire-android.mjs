@@ -48,6 +48,12 @@ for (const file of [
   if (!fs.existsSync(src)) throw new Error(`Missing widget source: ${src}`);
   fs.copyFileSync(src, path.join(JAVA_DST, file));
 }
+// 1b. Copy Android Share Sheet receiver + Capacitor plugin from repo root
+for (const file of ['ShareReceiverActivity.java', 'ShareInboxPlugin.java']) {
+  const src = path.join(REPO_ROOT, file);
+  if (!fs.existsSync(src)) throw new Error(`Missing share source: ${src}`);
+  fs.copyFileSync(src, path.join(JAVA_DST, file));
+}
 
 // 2. Copy widget XML layouts/drawables/provider metadata
 copyDir(path.join(WIDGET_SRC, 'res'), RES_DST);
@@ -111,25 +117,57 @@ manifest = manifest.replace(/\s*android:screenOrientation="(portrait|reversePort
     manifest = manifest.slice(0, closeIdx) + '    ' + entry.replace(/\r?\n/g, '\n    ') + '\n' + manifest.slice(closeIdx);
   }
 }
-// 3b. Notification permissions for @capacitor/local-notifications (idempotent)
+// 3b. Notification & media permissions (idempotent)
 // - POST_NOTIFICATIONS: Android 13+ runtime permission (requested in-app via the plugin)
 // - SCHEDULE_EXACT_ALARM / USE_EXACT_ALARM: exact reminder delivery without opening system settings
 // - RECEIVE_BOOT_COMPLETED / WAKE_LOCK: reschedule + deliver reminders after reboot / in Doze
-const NOTIF_PERMISSIONS = [
+// - CAMERA / RECORD_AUDIO / MODIFY_AUDIO_SETTINGS: in-app Notes camera capture & voice-note recording
+const APP_PERMISSIONS = [
   'POST_NOTIFICATIONS',
   'SCHEDULE_EXACT_ALARM',
   'USE_EXACT_ALARM',
   'RECEIVE_BOOT_COMPLETED',
   'WAKE_LOCK',
-  'VIBRATE'
+  'VIBRATE',
+  'CAMERA',
+  'RECORD_AUDIO',
+  'MODIFY_AUDIO_SETTINGS'
 ];
 {
-  const missing = NOTIF_PERMISSIONS.filter((p) => !manifest.includes(`android.permission.${p}`));
+  const missing = APP_PERMISSIONS.filter((p) => !manifest.includes(`android.permission.${p}`));
   if (missing.length) {
     const closeIdx = manifest.lastIndexOf('</manifest>');
     if (closeIdx < 0) throw new Error('Could not find </manifest> in AndroidManifest.xml');
     const block = missing.map((p) => `    <uses-permission android:name="android.permission.${p}" />`).join('\n') + '\n';
     manifest = manifest.slice(0, closeIdx) + block + manifest.slice(closeIdx);
+  }
+  const OPT_FEATURES = ['android.hardware.camera', 'android.hardware.microphone'];
+  const missingFeat = OPT_FEATURES.filter((f) => !manifest.includes(`android:name="${f}"`));
+  if (missingFeat.length) {
+    const closeIdx = manifest.lastIndexOf('</manifest>');
+    if (closeIdx < 0) throw new Error('Could not find </manifest> in AndroidManifest.xml');
+    const block = missingFeat.map((f) => `    <uses-feature android:name="${f}" android:required="false" />`).join('\n') + '\n';
+    manifest = manifest.slice(0, closeIdx) + block + manifest.slice(closeIdx);
+  }
+}
+// 3b-ii. Share Sheet receiver (text, links, photos, videos, audio, files -> M2028 Notes)
+{
+  const shareSnippet = fs.readFileSync(path.join(REPO_ROOT, 'AndroidManifest-snippet.xml'), 'utf8')
+    .replace(/<!--[\s\S]*?-->\s*/g, '')
+    .trim();
+  if (!shareSnippet.includes('android:name=".ShareReceiverActivity"') || !shareSnippet.includes('video/*') || !shareSnippet.includes('audio/*')) {
+    throw new Error('AndroidManifest-snippet.xml must declare .ShareReceiverActivity with video/* and audio/*');
+  }
+  const shareIndented = '    ' + shareSnippet.replace(/\r?\n/g, '\n    ') + '\n';
+  if (manifest.includes('android:name=".ShareReceiverActivity"') || manifest.includes('android:name="com.aviatcode.m2028.ShareReceiverActivity"')) {
+    manifest = manifest.replace(
+      /[ \t]*<activity\b[^>]*android:name="(?:\.|com\.aviatcode\.m2028\.)ShareReceiverActivity"[\s\S]*?<\/activity>\r?\n?/,
+      shareIndented
+    );
+  } else {
+    const closeIdx = manifest.lastIndexOf('</application>');
+    if (closeIdx < 0) throw new Error('Could not find </application> in AndroidManifest.xml');
+    manifest = manifest.slice(0, closeIdx) + shareIndented + manifest.slice(closeIdx);
   }
 }
 // 3c. Android Auto Backup / device transfer: WebView localStorage lives in
@@ -201,7 +239,16 @@ fs.writeFileSync(
     )
   );
   for (const a of LAUNCHER_ALIASES) {
-    if (manifest.includes(`android:name="${a.name}"`)) continue;
+    if (manifest.includes(`android:name="${a.name}"`)) {
+      // Ensure existing aliases carry static app shortcuts metadata too.
+      const re = new RegExp(`(<activity-alias\\b[^>]*android:name="${a.name.replace(/\./g, '\\.')}"[\\s\\S]*?)(<\\/activity-alias>)`);
+      manifest = manifest.replace(re, (m, body, close) =>
+        body.includes('android.app.shortcuts')
+          ? m
+          : `${body}    <meta-data\n            android:name="android.app.shortcuts"\n            android:resource="@xml/shortcuts" />\n    ${close}`
+      );
+      continue;
+    }
     const aliasXml = [
       `    <activity-alias`,
       `        android:name="${a.name}"`,
@@ -215,6 +262,9 @@ fs.writeFileSync(
       `            <action android:name="android.intent.action.MAIN" />`,
       `            <category android:name="android.intent.category.LAUNCHER" />`,
       `        </intent-filter>`,
+      `        <meta-data`,
+      `            android:name="android.app.shortcuts"`,
+      `            android:resource="@xml/shortcuts" />`,
       `    </activity-alias>`
     ].join('\n');
     const closeIdx = manifest.lastIndexOf('</application>');
@@ -224,13 +274,19 @@ fs.writeFileSync(
 }
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
-// 4. Patch MainActivity.java to register M2028WidgetBridgePlugin & unlock 90/120/144Hz display mode (idempotent)
+// 4. Patch MainActivity.java to register plugins (WidgetBridge, Icon, ShareInbox), Back handler & 90/120/144Hz display mode (idempotent)
 const mainActivityPath = path.join(JAVA_DST, 'MainActivity.java');
 if (!fs.existsSync(mainActivityPath)) {
   throw new Error(`Missing MainActivity.java at ${mainActivityPath}`);
 }
 let mainJava = fs.readFileSync(mainActivityPath, 'utf8');
-if (!mainJava.includes('M2028WidgetBridgePlugin') || !mainJava.includes('M2028IconPlugin') || !mainJava.includes('requestHighRefreshRate')) {
+if (
+  !mainJava.includes('M2028WidgetBridgePlugin') ||
+  !mainJava.includes('M2028IconPlugin') ||
+  !mainJava.includes('ShareInboxPlugin') ||
+  !mainJava.includes('OnBackPressedCallback') ||
+  !mainJava.includes('requestHighRefreshRate')
+) {
   const pkgMatch = mainJava.match(/^\s*(package\s+[^;]+;\s*)/);
   const pkgLine = pkgMatch ? pkgMatch[1].trim() : 'package com.aviatcode.m2028;';
   mainJava = `${pkgLine}
@@ -242,12 +298,15 @@ import android.os.Bundle;
 import android.view.Display;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private DisplayManager displayManager;
     private int lastAppliedModeId = -1;
     private float lastAppliedRate = 0f;
+    private OnBackPressedCallback backCallback;
 
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override
@@ -269,7 +328,9 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(M2028WidgetBridgePlugin.class);
         registerPlugin(M2028IconPlugin.class);
+        registerPlugin(ShareInboxPlugin.class);
         super.onCreate(savedInstanceState);
+        installBackHandler();
         requestHighRefreshRate();
         try {
             displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
@@ -277,6 +338,51 @@ public class MainActivity extends BridgeActivity {
                 displayManager.registerDisplayListener(displayListener, null);
             }
         } catch (Throwable ignored) {}
+    }
+
+    /** Close active Notes overlays, modals or return from non-Home tabs before exiting the app. */
+    private void installBackHandler() {
+        backCallback = new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView wv = (getBridge() != null) ? getBridge().getWebView() : null;
+                if (wv == null) {
+                    passBackThrough();
+                    return;
+                }
+                String js = "(function(){"
+                    + "try{"
+                    + "var cm=document.querySelector('.nt-cm');if(cm){cm.remove();return '1';}"
+                    + "var nt=document.querySelectorAll('.nt-ov');"
+                    + "if(nt.length){var t=nt[nt.length-1];if(typeof t.close==='function')t.close();else t.remove();return '1';}"
+                    + "var ov=document.querySelectorAll('.ov.op');"
+                    + "if(ov.length){var m=ov[ov.length-1];if(typeof closeMo==='function'&&m.id)closeMo(m.id);else m.classList.remove('op');return '1';}"
+                    + "var cur=document.querySelector('.vw.on');"
+                    + "if(cur&&cur.id&&cur.id!=='v-dash'&&typeof showV==='function'){showV('dash');return '1';}"
+                    + "}catch(e){}"
+                    + "return '0';"
+                    + "})()";
+                try {
+                    wv.evaluateJavascript(js, value -> {
+                        if ("\\"1\\"".equals(value)) return;
+                        passBackThrough();
+                    });
+                } catch (Throwable ignored) {
+                    passBackThrough();
+                }
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
+    }
+
+    private void passBackThrough() {
+        if (backCallback == null) return;
+        backCallback.setEnabled(false);
+        try {
+            getOnBackPressedDispatcher().onBackPressed();
+        } finally {
+            backCallback.setEnabled(true);
+        }
     }
 
     @Override
@@ -482,6 +588,13 @@ public class MainActivity extends BridgeActivity {
   }
   const themeColors = path.join(RES_DST, 'values', 'ic_launcher_theme_colors.xml');
   if (!fs.existsSync(themeColors)) throw new Error(`Missing ${themeColors}`);
+  // Verify static app shortcuts XML and vector icons landed.
+  const shortcutsXml = path.join(RES_DST, 'xml', 'shortcuts.xml');
+  if (!fs.existsSync(shortcutsXml)) throw new Error(`Missing app shortcuts XML: ${shortcutsXml}`);
+  for (const scIc of ['ic_sc_add.xml', 'ic_sc_focus.xml', 'ic_sc_check.xml', 'ic_sc_body.xml']) {
+    const f = path.join(RES_DST, 'drawable', scIc);
+    if (!fs.existsSync(f)) throw new Error(`Missing shortcut icon: ${f}`);
+  }
 }
 
 // 6. R8 full mode + Baseline Profile (Jetpack ProfileInstaller / App Startup):
@@ -605,6 +718,8 @@ Lcom/aviatcode/m2028/M2028WidgetArt;
 Lcom/aviatcode/m2028/M2028WidgetStore;
 Lcom/aviatcode/m2028/M2028WidgetBridgePlugin;
 Lcom/aviatcode/m2028/M2028IconPlugin;
+Lcom/aviatcode/m2028/ShareInboxPlugin;
+Lcom/aviatcode/m2028/ShareReceiverActivity;
 HSPLcom/aviatcode/m2028/MainActivity;->onCreate(Landroid/os/Bundle;)V
 HSPLcom/aviatcode/m2028/MainActivity;->onResume()V
 HSPLcom/aviatcode/m2028/MainActivity;->requestHighRefreshRate()V
@@ -630,6 +745,9 @@ HSPLcom/aviatcode/m2028/M2028WidgetBridgePlugin;->updateSnapshot(Lcom/getcapacit
 HSPLcom/aviatcode/m2028/M2028WidgetBridgePlugin;->drainPendingActions(Lcom/getcapacitor/PluginCall;)V
 HSPLcom/aviatcode/m2028/M2028WidgetBridgePlugin;->load()V
 HSPLcom/aviatcode/m2028/M2028IconPlugin;->setIcon(Lcom/getcapacitor/PluginCall;)V
+HSPLcom/aviatcode/m2028/ShareInboxPlugin;->drain(Lcom/getcapacitor/PluginCall;)V
+HSPLcom/aviatcode/m2028/ShareInboxPlugin;->ack(Lcom/getcapacitor/PluginCall;)V
+HSPLcom/aviatcode/m2028/ShareInboxPlugin;->saveAndShareFile(Lcom/getcapacitor/PluginCall;)V
 Lcom/getcapacitor/BridgeActivity;
 Lcom/getcapacitor/Bridge;
 Lcom/getcapacitor/MessageHandler;

@@ -4098,7 +4098,7 @@ html.m2028-swiping .vw.on :is(.card, .wc, .st, .hero, .ssr, .nt-card, .ci, .fl-p
 <script src="m2028-defer/20-pom-ring.js?v=72" defer data-m2028-defer="20"></script>
 <script id="m2028-meds" src="m2028-defer/22-meds.js?v=72" defer data-m2028-defer="22"></script>
 <script id="m2028-hub-widget-js" src="m2028-defer/49-hub-widget.js?v=72" defer data-m2028-defer="49"></script>
-<script id="m2028-money-js" src="m2028-defer/56-money.js?v=72" defer data-m2028-defer="56"></script>
+<script id="m2028-money-js" src="m2028-defer/56-money.js?v=82" defer data-m2028-defer="56"></script>
 <script id="m2028-stickers-js" src="m2028-defer/24-stickers-layer.js?v=75" defer data-m2028-defer="24"></script>
 <script id="m2028-bgremind" src="m2028-defer/25-bgremind.js?v=72" defer data-m2028-defer="25"></script>
 <script id="m2028-pomsync" src="m2028-defer/26-pomsync.js?v=72" defer data-m2028-defer="26"></script>
@@ -4133,6 +4133,7 @@ html.m2028-swiping .vw.on :is(.card, .wc, .st, .hero, .ssr, .nt-card, .ci, .fl-p
 <script id="m2028-float-links" src="m2028-defer/95-float-links.js?v=72" defer data-m2028-defer="95"></script>
 <script id="m2028-body-calm-js" src="m2028-defer/97-body-calm.js?v=72" defer data-m2028-defer="97"></script>
 <script id="m2028-autofit-js" src="m2028-defer/98-autofit.js?v=79" defer data-m2028-defer="98"></script>
+<script id="m2028-coverflow-nav-js" src="m2028-defer/99-coverflow-nav.js?v=82" defer data-m2028-defer="99"></script>
 </head>
 <body class="m2028-island" data-view="dash">
 <script>(function(){var b=document.body,c=window.__bootCls;if(c)b.classList.add(c);try{var d=(window.M2028Device&&M2028Device.cls)||'laptop',p=JSON.parse(localStorage.getItem('m_navPos__'+d)||'null');if(p!=='top'&&p!=='bottom'&&p!=='left'&&p!=='right')p=(window.matchMedia&&matchMedia('(max-width:680px)').matches)?'bottom':'top';document.documentElement.setAttribute('data-navpos',p)}catch(e){}})();</script>
@@ -6630,7 +6631,7 @@ setTimeout(()=>{migrate();stale();lastSig="";try{renderPomLog()}catch(e){}},3500
     var MSVG="<svg viewBox='0 0 24 24' width='1.1em' height='1.1em' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true' style='display:inline-block;vertical-align:-.2em'><path d='M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3'/><path d='M4 7.5V17a2 2 0 0 0 2 2h12.5a1.5 1.5 0 0 0 1.500-1.500v-8A1.500 1.500 0 0 0 18.500 8H6.500A2.500 2.500 0 0 1 4 7.500z'/><circle cx='16' cy='13.500' r='1.100' fill='currentColor' stroke='none'/></svg>";
     var DSVG="<svg viewBox='0 0 24 24' width='1.1em' height='1.1em' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true' style='display:inline-block;vertical-align:-.2em'><path d='M4 20l1-4.2L16.5 4.3a1.8 1.8 0 0 1 2.6 0l.6.6a1.8 1.8 0 0 1 0 2.6L8.2 19z'/><path d='M14.5 6.3l3.2 3.2'/></svg>";
     if(!NT.some(function(t){return t.id==="notes"})) NT.splice(2,0,{id:"notes",label:"Notes",get icon(){return document.body&&document.body.classList.contains("pink")?"\u{1F4DD}":NSVG},group:"Today",primary:true,shortLabel:"Notes"});
-    if(!NT.some(function(t){return t.id==="money"})) NT.splice(4,0,{id:"money",label:"Money",get icon(){var pk=document.body&&document.body.classList.contains("pink"),st=true;try{st=S.go("stickers",true)!==false}catch(e){}return pk&&st?"\u{1F4B0}":MSVG},group:"Track",primary:false,shortLabel:"Money"});
+    if(!NT.some(function(t){return t.id==="money"})) NT.splice(4,0,{id:"money",label:"Money",get icon(){var pk=document.body&&document.body.classList.contains("pink"),st=true;try{st=S.go("stickers",true)!==false}catch(e){}return MSVG},group:"Track",primary:false,shortLabel:"Money"});
     if(!NT.some(function(t){return t.id==="draw"})){var at=NT.findIndex(function(t){return t.id==="notes"});at=at<0?2:at+1;NT.splice(at,0,{id:"draw",label:"Draw",get icon(){return document.body&&document.body.classList.contains("pink")?"\u270F\uFE0F":DSVG},group:"Today",primary:true,shortLabel:"Draw"});}
     /* Per-device Draw repair. Runs every boot (cheap, idempotent) so stale v1/v2 markers,
        old cloud rows, legacy keys or a late reorder can never hide Draw or push it off the bar.

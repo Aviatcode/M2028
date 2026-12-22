@@ -524,7 +524,7 @@ function integrate() {
   if (!$('#v-money')) { var host = document.getElementById('v-pomo'); var v = document.createElement('div'); v.id = 'v-money'; v.className = 'vw'; host.parentNode.appendChild(v); }
   try {
     var ico = '<svg viewBox="0 0 24 24" width="1.1em" height="1.1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block;vertical-align:-.2em"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><path d="M4 7.5V17a2 2 0 0 0 2 2h12.5a1.5 1.5 0 0 0 1.500-1.500v-8A1.500 1.500 0 0 0 18.500 8H6.500A2.500 2.500 0 0 1 4 7.500z"/><circle cx="16" cy="13.500" r="1.100" fill="currentColor" stroke="none"/></svg>';
-    if (!NAV_TABS.some(function (t) { return t.id === 'money'; })) NAV_TABS.splice(4, 0, { id: 'money', label: 'Money', get icon() { var pk = document.body && document.body.classList.contains('pink'), st = true; try { st = S.go('stickers', true) !== false; } catch (e) {} return pk && st ? '💰' : ico; }, group: 'Track', primary: false, shortLabel: 'Money' });
+    if (!NAV_TABS.some(function (t) { return t.id === 'money'; })) NAV_TABS.splice(4, 0, { id: 'money', label: 'Money', get icon() { var pk = document.body && document.body.classList.contains('pink'), st = true; try { st = S.go('stickers', true) !== false; } catch (e) {} return ico; }, group: 'Track', primary: false, shortLabel: 'Money' });
     var sv = window.showV;
     if (!sv.__mn) { var w = function (id) { var r = sv.apply(this, arguments); if (id === 'money') render(); return r; }; w.__mn = 1; window.showV = w; }
     var gk = window.getAllKeys;

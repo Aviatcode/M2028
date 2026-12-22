@@ -105,7 +105,8 @@ const FILES = [
   'm2028-defer/94-activity-reminders.js',
   'm2028-defer/95-float-links.js',
   'm2028-defer/97-body-calm.js',
-  'm2028-defer/98-autofit.js'
+  'm2028-defer/98-autofit.js',
+  'm2028-defer/99-coverflow-nav.js'
 ];
 
 for (const req of REQUIRED) {

@@ -3590,27 +3590,38 @@ html body #v-dash .wc.wc-lk a[href^="http"] {
 }
 html body #v-dash .wc.wc-lk a[href^="http"]::after { content: none !important; }
 
-/* 5. Tab-specific widget sizing, symmetry & scrollability */
+/* 5. Tab-specific widget sizing, zero empty space & scrollability */
 
-/* Home (#v-dash): balanced scrollable widget bodies */
-#v-dash .dash-w { align-self: stretch; }
+/* Tight empty-state placeholders across tabs */
+.rempty { padding: 10px 8px !important; }
+.rempty .big { font-size: 20px !important; margin-bottom: 2px !important; }
+#v-money .mn-empty { padding: 10px 8px !important; }
+
+/* Home (#v-dash): content-hugging widgets (zero inner empty space!) + scrollable tall lists */
+#v-dash .dash-w { align-self: start !important; }
 #v-dash .dash-w > .wc:not(.wc-lk),
 #v-dash .dash-w > .card {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  height: auto !important;
+  min-height: 0 !important;
 }
 #v-dash :is(#wHabits, #wTasks, #wScreenTimeContent, #wTodayPlan, #dw-check > div) {
   max-height: 280px;
   overflow-y: auto;
   padding-right: 4px;
 }
+#v-dash #dw-cal > .wc { gap: 4px; }
 html body:not(.journal) #v-dash .hero {
   border-radius: var(--sc-r-card) !important;
   border: 1px solid var(--sc-border) !important;
+  min-height: 0 !important;
 }
 
-/* Pomodoro (#v-pomo): fix wrapped Susurrus bar (single aligned row) + scrollable log */
+/* Pomodoro (#v-pomo): content-hugging cards + single-row Susurrus bar + scrollable log */
+#v-pomo.on { align-items: start !important; }
+#v-pomo .pomo-grid > * { height: auto !important; min-height: 0 !important; align-self: start !important; }
+#v-pomo .pomo-timer { justify-content: flex-start !important; align-self: start !important; }
 #v-pomo .ssr-bar {
   display: flex !important;
   align-items: center !important;
@@ -3620,7 +3631,7 @@ html body:not(.journal) #v-dash .hero {
 }
 #v-pomo .ssr-bar .ssr-seek {
   flex: 1 1 auto !important;
-  min-width: 80px !important;
+  min-width: 60px !important;
   width: auto !important;
 }
 #v-pomo .ssr-bar .ssr-t {
@@ -3646,7 +3657,7 @@ html body:not(.journal) #v-pomo #ssrOfflineBtn {
 }
 
 /* Notes (#v-notes): crisp square-rounded pills + scrollable card body */
-#v-notes .nt-tb { gap: 6px !important; }
+#v-notes .nt-tb { gap: 6px !important; flex-wrap: wrap !important; }
 #v-notes .nt-pill {
   height: 32px !important;
   padding: 0 11px !important;
@@ -3665,18 +3676,33 @@ html body:not(.journal) #v-notes .nt-quick {
   max-height: 180px;
   overflow-y: auto;
 }
-#v-notes .nt-card { padding: 14px !important; }
+#v-notes .nt-card { padding: 14px !important; height: auto !important; }
 
-/* UPSC (#v-upsc): clean hairline subject tiles + scrollable expanded book list */
+/* UPSC (#v-upsc): balanced 2-column grid (10 subjects = 5x2, zero orphan gap!) + scrollable expanded book list */
+#v-upsc.on { align-items: flex-start !important; }
 #v-upsc #upscSubs, #v-upsc #upscCustomBooks {
   gap: 12px !important;
-  align-items: stretch !important;
+  align-items: flex-start !important;
 }
 #v-upsc #upscSubs > div.fl-panel,
 #v-upsc #upscCustomBooks > div.fl-panel {
-  padding: 14px 16px !important;
+  padding: 13px 16px !important;
   max-height: 360px;
   overflow-y: auto;
+  height: auto !important;
+  align-self: flex-start !important;
+}
+@media (min-width: 640px) {
+  html body #v-upsc:not(.cv-canvas) #upscSubs > div.fl-panel:not(.has-w),
+  html body #v-upsc:not(.cv-canvas) #upscCustomBooks > div.fl-panel:not(.has-w) {
+    --fw: calc((100% - 12px) / 2) !important;
+  }
+}
+@media (max-width: 639px) {
+  html body #v-upsc:not(.cv-canvas) #upscSubs > div.fl-panel:not(.has-w),
+  html body #v-upsc:not(.cv-canvas) #upscCustomBooks > div.fl-panel:not(.has-w) {
+    --fw: 100% !important;
+  }
 }
 html body:not(.journal) #v-upsc #upscTierInfo {
   border-radius: var(--sc-r-card) !important;
@@ -3685,17 +3711,26 @@ html body:not(.journal) #v-upsc #upscTierInfo {
   line-height: 1.55 !important;
 }
 
-/* AI Courses (#v-ai): uniform card height + tidy action alignment */
+/* AI Courses (#v-ai): content-hugging cards (no forced min-height void) + tidy action alignment */
+#v-ai.on { align-items: flex-start !important; }
 #v-ai #aiList {
   gap: 12px !important;
-  align-items: stretch !important;
+  align-items: flex-start !important;
 }
 #v-ai #aiList > .ci {
-  padding: 14px 16px !important;
-  min-height: 118px;
+  padding: 13px 16px !important;
+  min-height: 0 !important;
+  height: auto !important;
+  align-self: flex-start !important;
   display: flex;
   justify-content: space-between;
   gap: 12px;
+}
+@media (max-width: 639px) {
+  html body #v-ai:not(.cv-canvas) #aiList > .ci:not(.has-w) {
+    --fw: 100% !important;
+    flex-direction: column !important;
+  }
 }
 html body:not(.journal) #v-ai #aiList > .ci button {
   border-radius: var(--sc-r-sm) !important;
@@ -3705,46 +3740,61 @@ html body:not(.journal) #v-ai #aiList > .ci button {
 }
 
 /* Schedule (#v-sched): scrollable timetable rows with sticky pinned footer (+ Add Row / Reset Default) */
+#v-sched.on { align-items: flex-start !important; }
 #v-sched .grid, #v-sched > div > div[style*="grid"] {
-  align-items: stretch !important;
+  align-items: flex-start !important;
 }
-#v-sched .card { padding: 16px !important; }
+#v-sched .card { padding: 14px 16px !important; height: auto !important; }
+#v-sched #schedPanel-timetable,
+#v-sched #schedPanel-calendar { align-self: flex-start !important; height: auto !important; }
 #v-sched #schedCard {
   display: flex !important;
   flex-direction: column !important;
   max-height: 540px !important;
   overflow-y: auto !important;
-  padding: 16px 16px 0 !important;
+  padding: 14px 16px 0 !important;
 }
 #v-sched #schedCard > div:last-child {
   position: sticky !important;
   bottom: 0 !important;
   margin-top: auto !important;
-  padding: 10px 0 14px !important;
+  padding: 10px 0 12px !important;
   background: color-mix(in srgb, var(--s1) 92%, transparent) !important;
   -webkit-backdrop-filter: blur(8px) !important;
   backdrop-filter: blur(8px) !important;
   border-top: 1px solid var(--sc-border) !important;
   z-index: 2;
 }
+@media (max-width: 739px) {
+  html body #v-sched:not(.cv-canvas) #schedPanel-timetable.fl-panel:not(.has-w),
+  html body #v-sched:not(.cv-canvas) #schedPanel-calendar.fl-panel:not(.has-w) {
+    --fw: 100% !important;
+  }
+}
 
-/* Roadmap (#v-road): symmetric phase heights (#roadEl is display:contents so #v-road is the flex row) */
+/* Roadmap (#v-road): content-hugging phases (zero inner empty space; keeps 4px left phase accent!) */
 #v-road.on {
-  align-items: stretch !important;
+  align-items: flex-start !important;
 }
 #v-road #roadEl > .card:not(.has-h),
 #v-road #roadEl > .fl-panel:not(.has-h) {
-  align-self: stretch !important;
+  align-self: flex-start !important;
   display: flex !important;
   flex-direction: column !important;
   height: auto !important;
+  min-height: 0 !important;
 }
 #v-road #roadEl > .card {
-  padding: 16px !important;
+  padding: 14px 16px !important;
+}
+@media (max-width: 639px) {
+  html body #v-road:not(.cv-canvas) #roadEl > .fl-panel:not(.has-w) {
+    --fw: 100% !important;
+  }
 }
 
 /* Block Sites (#v-block): crisp card & step tiles */
-#v-block .mbk-card, #v-block .card { padding: 20px !important; }
+#v-block .mbk-card, #v-block .card { padding: 18px !important; height: auto !important; }
 html body:not(.journal) #v-block .mbk-step {
   border-radius: var(--sc-r-ctrl) !important;
   border: 1px solid var(--sc-border) !important;
@@ -3752,28 +3802,51 @@ html body:not(.journal) #v-block .mbk-step {
 }
 
 /* Body (#v-body): crisp uniform stat cards */
-#v-body .card { padding: 16px !important; }
+#v-body.on { align-items: flex-start !important; }
+#v-body .card { padding: 14px 16px !important; height: auto !important; min-height: 0 !important; }
 html body:not(.journal) #v-body .bd-stat {
   border-radius: var(--sc-r-ctrl) !important;
   border: 1px solid var(--sc-border) !important;
 }
 
-/* Period (#v-period): uniform row heights + scrollable history */
-#v-period .card { padding: 16px !important; height: 100%; }
+/* Period (#v-period): content-hugging cards (zero forced height:100% void!) + scrollable history */
+#v-period.on { align-items: flex-start !important; }
+#v-period .card, #v-period .wc { padding: 14px 15px !important; height: auto !important; min-height: 0 !important; align-self: flex-start !important; }
 #v-period #pHist, #v-period .pd-hist {
   max-height: 220px;
   overflow-y: auto;
 }
 
-/* Money (#v-money): balanced scrollable panels */
-#v-money .card, #v-money .mn-card { padding: 16px !important; }
+/* Money (#v-money): balanced 2-col row 1 (Transactions + By category) + full-width Savings goals (zero left hole!) */
+#v-money .card, #v-money .mn-card { padding: 14px 16px !important; height: auto !important; min-height: 0 !important; }
 #v-money .mn-list, #v-money #mnTx, #v-money #mnGoals {
   max-height: 280px;
   overflow-y: auto;
 }
-#v-money .mn-stat { padding: 14px 16px !important; }
+#v-money .mn-stat { padding: 12px 14px !important; height: auto !important; }
+#v-money .mn-top, #v-money .mn-bar, #v-money .mn-add { flex-wrap: wrap !important; }
+#v-money .mn-add :is(input, select) { min-width: 0 !important; }
+@media (min-width: 820px) {
+  #v-money .mn-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    align-items: start !important;
+  }
+  #v-money .mn-grid > div:last-child {
+    display: contents !important;
+  }
+  #v-money .mn-grid > div:last-child > .card:last-child {
+    grid-column: 1 / -1 !important;
+  }
+}
+@media (max-width: 560px) {
+  #v-money .mn-stats { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 6px !important; }
+  #v-money .mn-add #mn-amt,
+  #v-money .mn-add #mn-note,
+  #v-money .mn-add #mn-cat,
+  #v-money .mn-add #mn-date { flex: 1 1 120px !important; }
+}
 
-/* Draw (#v-draw): preserve canvas untouched; crisp hairline toolbar radii */
+/* Draw (#v-draw): preserve canvas untouched; fix toolbar clipping down to 320px! */
 html body:not(.journal) #v-draw :is(#dr-tb, .dr-panel, .dr-pop) {
   border-radius: var(--sc-r-card) !important;
   border-color: var(--sc-border-strong) !important;
@@ -3781,14 +3854,77 @@ html body:not(.journal) #v-draw :is(#dr-tb, .dr-panel, .dr-pop) {
 html body:not(.journal) #v-draw button {
   border-radius: var(--sc-r-sm) !important;
 }
+html body #v-draw .dr-tb {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: fit-content !important;
+}
+@media (max-width: 440px) {
+  html body #v-draw .dr-top { gap: 4px !important; padding: 0 4px !important; }
+  html body #v-draw .dr-tr { gap: 4px !important; }
+  html body #v-draw .dr-btn { width: 34px !important; height: 34px !important; }
+  html body #v-draw .dr-tbtn { width: 32px !important; height: 32px !important; }
+  html body #v-draw #dr-hint { display: none !important; }
+}
 
-/* Top nav pills: subtle shadcn TabsList polish */
+/* Top & bottom nav pills: subtle shadcn TabsList polish + never overflow intermediate laptop widths */
+html body .tnb {
+  max-width: calc(100vw - 24px) !important;
+  overflow-x: auto !important;
+  scrollbar-width: none;
+}
+html body .tnb::-webkit-scrollbar { display: none; }
 html body:not(.journal) :is(.tnb, .bnb) {
   border-radius: 10px !important;
   border: 1px solid var(--sc-border) !important;
 }
 html body:not(.journal) :is(.tnb .nb, .bnb .bnbt) {
   border-radius: 7px !important;
+}
+
+/* Universal responsive resizing: phones (320px+), laptop 1/4 screen (640x360, 683x384, 960x540), < half & half screen */
+@media (max-width: 779px) {
+  html #v-pomo .pomo-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-areas: "timer" "study" "media" "log" !important;
+  }
+}
+@media (max-width: 420px) {
+  html body:not(.pink):not(.journal) #v-pomo,
+  html #v-pomo .pomo-timer {
+    --pr: clamp(148px, min(64vw, calc(100dvh - 280px)), 230px) !important;
+  }
+  html #v-pomo .pomo-timer { padding: 14px 12px 12px !important; }
+  html #v-pomo .ssr-bar { gap: 6px !important; padding: 10px 10px 6px !important; }
+  html #v-pomo .ssr-rs, html #v-pomo .ssr-bar button { width: 30px !important; height: 30px !important; }
+}
+@media (max-height: 620px) {
+  html body:not(.pink):not(.journal) #v-pomo,
+  html #v-pomo .pomo-timer {
+    --pr: clamp(124px, min(40vw, calc(100dvh - 195px)), 220px) !important;
+  }
+  html #v-pomo .pomo-timer { padding: 12px 14px 10px !important; }
+  html #v-pomo #pomRing { margin-bottom: 8px !important; }
+  html body #v-sched #schedCard { max-height: calc(100dvh - 140px) !important; }
+  html body #v-dash > .hero { padding: 10px 14px !important; min-height: 0 !important; }
+  html body .ph { margin-bottom: 8px !important; }
+  html body .ph-t { font-size: 18px !important; line-height: 1.2 !important; }
+  html body .ph-s { font-size: 11px !important; }
+}
+@media (max-height: 500px) {
+  html body .tb { height: 40px !important; min-height: 40px !important; }
+  html body .tnb { height: 34px !important; min-height: 34px !important; padding: 2px !important; }
+  html body .tnb .nb { height: 28px !important; padding: 0 8px !important; font-size: 11.5px !important; }
+  html body .bnb { height: 42px !important; min-height: 42px !important; padding: 2px 6px !important; }
+  html body .bnb .bnbt { padding: 4px 6px !important; }
+  html body .app-wrap { margin-top: 40px !important; min-height: calc(100dvh - 40px) !important; }
+  html body .mn { padding-top: 10px !important; padding-bottom: 58px !important; }
+  html body #v-dash .wc { padding: 10px 12px !important; }
+  html #v-pomo .pomo-timer { padding: 8px 12px !important; }
+  html body:not(.pink):not(.journal) #v-pomo,
+  html #v-pomo .pomo-timer {
+    --pr: clamp(112px, min(32vw, calc(100dvh - 155px)), 175px) !important;
+  }
 }
 
 /* #nbar banner clearance: never overlap top bar (.tb bottom 52px) or desktop nav pill (#tnbNav bottom 104px) */
@@ -3798,6 +3934,12 @@ html body:not(.journal) :is(.tnb .nb, .bnb .bnbt) {
 @media (min-width: 901px) {
   html:not([data-navpos="bottom"]):not([data-navpos="left"]):not([data-navpos="right"]):not([data-navpos="side"]) #nbar.nb-bar {
     top: calc(114px + var(--sat, 0px)) !important;
+  }
+}
+@media (max-height: 500px) {
+  #nbar.nb-bar { top: calc(48px + var(--sat, 0px)) !important; }
+  html:not([data-navpos="bottom"]):not([data-navpos="left"]):not([data-navpos="right"]):not([data-navpos="side"]) #nbar.nb-bar {
+    top: calc(84px + var(--sat, 0px)) !important;
   }
 }
 </style>

@@ -31,7 +31,15 @@
   var rdy=function(){setTimeout(function(){document.documentElement.classList.add('m-ready')},900)};
   if(document.readyState==='complete')rdy();else addEventListener('load',rdy);
   setTimeout(function(){document.documentElement.classList.add('m-ready')},4000);
-  function showUpd(){if(document.getElementById('m2028upd'))return;var b=document.createElement('button');b.id='m2028upd';b.textContent='New version ready - tap to refresh';b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:99999;padding:10px 16px;border-radius:12px;border:none;background:var(--ai,#4fd8a0);color:#000;font:600 13px system-ui;box-shadow:0 6px 24px rgba(0,0,0,.35);cursor:pointer';b.onclick=function(){location.reload()};document.body.appendChild(b)}
-  window.m2028ShowUpd=showUpd;if(window.__m2028UpdReady){showUpd();try{window.m2028ExtRefresh&&window.m2028ExtRefresh()}catch(_){}}
-  if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',function(e){if(e.data&&e.data.type==='M2028_UPDATED'){showUpd();try{window.m2028ExtRefresh&&window.m2028ExtRefresh()}catch(_){}}});
+  var _autoUpdDone=false;
+  function showUpd(){
+    if(_autoUpdDone||location.protocol==="chrome-extension:")return;
+    if(window.Capacitor&&typeof window.Capacitor.isNativePlatform==="function"&&window.Capacitor.isNativePlatform())return;
+    var old=document.getElementById('m2028upd');if(old)old.remove();
+    try{var prev=Number(sessionStorage.getItem('m2028_auto_upd_at')||0);if(Date.now()-prev<15000)return;sessionStorage.setItem('m2028_auto_upd_at',String(Date.now()))}catch(e){}
+    _autoUpdDone=true;
+    location.reload();
+  }
+  window.m2028ShowUpd=showUpd;if(window.__m2028UpdReady){try{window.m2028ExtRefresh&&window.m2028ExtRefresh()}catch(_){}showUpd()}
+  if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',function(e){if(e.data&&e.data.type==='M2028_UPDATED'){try{window.m2028ExtRefresh&&window.m2028ExtRefresh()}catch(_){}showUpd()}});
 })();

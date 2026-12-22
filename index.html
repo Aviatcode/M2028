@@ -2693,8 +2693,7 @@ html.m2028-swiping body:not(.x) .vw.on :is(.card,.wc,.st,.hero,.hero-streak,.flr
 
 /* ===== Universal Laptop Glass Modes across ALL colors & themes ===== */
 /* Note: active tab swipe & scroll temporarily drop blur for smooth 60fps tracking */
-html.m2028-swiping body:not(.x) .vw.on :is(.card,.wc,.st,.hero),
-html.m2028-scrolling body:not(.x) .vw.on :is(.card,.wc,.st,.hero){-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html.m2028-swiping body:not(.x) .vw.on :is(.card,.wc,.st,.hero){-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 html body .vw.on{contain:layout style}
 
 /* --- 1) OPAQUE: crisp solid surface, zero bleed-through, fastest paint --- */
@@ -2707,23 +2706,23 @@ html[data-glass="opaque"] body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.
 }/* --- 2) TRANSLUCENT (default): authentic frosted laptop glass for ALL colors --- */
 html[data-glass="translucent"] body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero,#v-upsc.cv-canvas :is(#upscSubs,#upscCustomBooks)>div.cv-item),
 html[data-glass="translucent"].m2028-gl.m2028-gl.m2028-gl body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero){
-  background:linear-gradient(145deg,color-mix(in srgb,var(--tx) 14%,transparent) 0%,color-mix(in srgb,var(--s1) 42%,transparent) 46%,color-mix(in srgb,var(--ai) 14%,color-mix(in srgb,var(--s1) 34%,transparent)) 100%)!important;
+  background:linear-gradient(145deg,color-mix(in srgb,var(--tx) 12%,color-mix(in srgb,var(--s1) 76%,transparent)) 0%,color-mix(in srgb,var(--s1) 72%,transparent) 52%,color-mix(in srgb,var(--ai) 12%,color-mix(in srgb,var(--s1) 68%,transparent)) 100%)!important;
   border:1px solid color-mix(in srgb,var(--tx) 22%,color-mix(in srgb,var(--ai) 18%,transparent))!important;
   box-shadow:0 12px 30px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(255,255,255,.06)!important;
 }
 /* --- 2) TRANSLUCENT (default): authentic frosted laptop glass for ALL colors --- */
-html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-scrolling):not(.m2028-native) body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero,#v-upsc.cv-canvas :is(#upscSubs,#upscCustomBooks)>div.cv-item),
-html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-scrolling):not(.m2028-native).m2028-gl.m2028-gl.m2028-gl body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero){
-  -webkit-backdrop-filter:blur(10px) saturate(1.25)!important;
-  backdrop-filter:blur(10px) saturate(1.25)!important;
+html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-native) body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero,#v-upsc.cv-canvas :is(#upscSubs,#upscCustomBooks)>div.cv-item),
+html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-native).m2028-gl.m2028-gl.m2028-gl body:not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero){
+  -webkit-backdrop-filter:blur(12px) saturate(1.25)!important;
+  backdrop-filter:blur(12px) saturate(1.25)!important;
 }html[data-glass="translucent"] body:is(.light,.pink):not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero,#v-upsc.cv-canvas :is(#upscSubs,#upscCustomBooks)>div.cv-item){
-  background:linear-gradient(145deg,rgba(255,255,255,.64) 0%,color-mix(in srgb,var(--s1) 48%,rgba(255,255,255,.28)) 52%,color-mix(in srgb,var(--ai) 9%,rgba(255,255,255,.36)) 100%)!important;
+  background:linear-gradient(145deg,rgba(255,255,255,.82) 0%,color-mix(in srgb,var(--s1) 76%,rgba(255,255,255,.55)) 52%,color-mix(in srgb,var(--ai) 10%,rgba(255,255,255,.72)) 100%)!important;
   border:1px solid color-mix(in srgb,var(--tx) 12%,rgba(255,255,255,.82))!important;
   box-shadow:0 8px 20px rgba(15,23,42,.10),inset 0 1px 0 rgba(255,255,255,.90)!important;
 }
-html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-scrolling):not(.m2028-native) body:is(.light,.pink):not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero,#v-upsc.cv-canvas :is(#upscSubs,#upscCustomBooks)>div.cv-item){
-  -webkit-backdrop-filter:blur(10px) saturate(1.25)!important;
-  backdrop-filter:blur(10px) saturate(1.25)!important;
+html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-native) body:is(.light,.pink):not(.x):not(.xx):not(.xxx):not(.xxxx) :is(.card,.wc,.st,.hero,#v-upsc.cv-canvas :is(#upscSubs,#upscCustomBooks)>div.cv-item){
+  -webkit-backdrop-filter:blur(12px) saturate(1.25)!important;
+  backdrop-filter:blur(12px) saturate(1.25)!important;
 }
 html[data-glass="translucent"] body:not(.pink):not(.x) :is(.wc,.card,.st)::before{opacity:.42}
 html[data-glass="translucent"] body:not(.x) :is(#wHabits>div,#dw-check [data-dc],#wScreenTimeContent>div[style*="var(--s2)"],#wCalStrip>div,.dash-w .hr,.dash-w .row,.dash-w .bi,.dash-w .ci){
@@ -2834,8 +2833,13 @@ html.m2028-native[data-glass="translucent"] body:is(.light,.pink):not(.x) :is(.c
     -webkit-backdrop-filter:none!important;
     backdrop-filter:none!important;
   }
-  html[data-glass="translucent"] body:not(.x):not(.light):not(.pink) :is(.card,.wc,.st,.hero){
-    background:linear-gradient(145deg,color-mix(in srgb,var(--tx) 11%,color-mix(in srgb,var(--s1) 84%,transparent)) 0%,color-mix(in srgb,var(--s1) 82%,transparent) 58%,color-mix(in srgb,var(--ai) 10%,color-mix(in srgb,var(--s1) 82%,transparent)) 100%)!important;
+  html[data-glass="translucent"] body:not(.x):not(.light):not(.pink) :is(.card,.wc,.st,.hero),
+  html[data-glass="translucent"] body:not(.x):not(.light):not(.pink) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
+    background:linear-gradient(145deg,color-mix(in srgb,var(--tx) 11%,color-mix(in srgb,var(--s1) 86%,transparent)) 0%,color-mix(in srgb,var(--s1) 84%,transparent) 58%,color-mix(in srgb,var(--ai) 10%,color-mix(in srgb,var(--s1) 84%,transparent)) 100%)!important;
+  }
+  html[data-glass="translucent"] body:is(.light,.pink):not(.x) :is(.card,.wc,.st,.hero),
+  html[data-glass="translucent"] body:is(.light,.pink):not(.x) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
+    background:linear-gradient(145deg,rgba(255,255,255,.90) 0%,color-mix(in srgb,var(--s1) 86%,rgba(255,255,255,.68)) 100%)!important;
   }
 }
 /* Link folder cards stay bare floating icons in all glass modes */
@@ -3206,7 +3210,6 @@ html body #v-body #actRemCard .ar-row:last-of-type{margin-bottom:6px}
 /* ===== 1. Extend all 3 glass modes to EVERY tab EXCEPT #v-draw ===== */
 /* Pause only GPU blur during active swipe or scroll while keeping glass background/border/shadow 100% locked */
 html.m2028-swiping body:not(.x) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat),
-html.m2028-scrolling body:not(.x) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat),
 html.m2028-native body:not(.x) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
   -webkit-backdrop-filter:none!important;
   backdrop-filter:none!important;
@@ -3225,22 +3228,22 @@ html[data-glass="opaque"] body:not(.x) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sche
 }
 html[data-glass="opaque"] body:not(.x) #v-body .bd-stat{background:var(--s2)!important}/* TRANSLUCENT mode (default): frosted glass on all non-Draw cards & panels */
 html[data-glass="translucent"] body:not(.x):not(.xx):not(.xxx) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
-  background:linear-gradient(145deg,color-mix(in srgb,var(--tx) 14%,transparent) 0%,color-mix(in srgb,var(--s1) 42%,transparent) 46%,color-mix(in srgb,var(--ai) 14%,color-mix(in srgb,var(--s1) 34%,transparent)) 100%)!important;
+  background:linear-gradient(145deg,color-mix(in srgb,var(--tx) 12%,color-mix(in srgb,var(--s1) 76%,transparent)) 0%,color-mix(in srgb,var(--s1) 72%,transparent) 52%,color-mix(in srgb,var(--ai) 12%,color-mix(in srgb,var(--s1) 68%,transparent)) 100%)!important;
   border:1px solid color-mix(in srgb,var(--tx) 22%,color-mix(in srgb,var(--ai) 18%,transparent))!important;
   box-shadow:0 12px 30px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.26),inset 0 -1px 0 rgba(255,255,255,.06)!important;
 }
 /* TRANSLUCENT mode (default): frosted glass on all non-Draw cards & panels */
-html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-scrolling):not(.m2028-native) body:not(.x):not(.xx):not(.xxx) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
-  -webkit-backdrop-filter:blur(10px) saturate(1.25)!important;
-  backdrop-filter:blur(10px) saturate(1.25)!important;
+html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-native) body:not(.x):not(.xx):not(.xxx) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
+  -webkit-backdrop-filter:blur(12px) saturate(1.25)!important;
+  backdrop-filter:blur(12px) saturate(1.25)!important;
 }html[data-glass="translucent"] body:is(.light,.pink):not(.x):not(.xx):not(.xxx) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
-  background:linear-gradient(145deg,rgba(255,255,255,.64) 0%,color-mix(in srgb,var(--s1) 48%,rgba(255,255,255,.28)) 52%,color-mix(in srgb,var(--ai) 9%,rgba(255,255,255,.36)) 100%)!important;
+  background:linear-gradient(145deg,rgba(255,255,255,.82) 0%,color-mix(in srgb,var(--s1) 76%,rgba(255,255,255,.55)) 52%,color-mix(in srgb,var(--ai) 10%,rgba(255,255,255,.72)) 100%)!important;
   border:1px solid color-mix(in srgb,var(--tx) 12%,rgba(255,255,255,.82))!important;
   box-shadow:0 8px 20px rgba(15,23,42,.10),inset 0 1px 0 rgba(255,255,255,.90)!important;
 }
-html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-scrolling):not(.m2028-native) body:is(.light,.pink):not(.x):not(.xx):not(.xxx) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
-  -webkit-backdrop-filter:blur(10px) saturate(1.25)!important;
-  backdrop-filter:blur(10px) saturate(1.25)!important;
+html[data-glass="translucent"]:not(.m2028-swiping):not(.m2028-native) body:is(.light,.pink):not(.x):not(.xx):not(.xxx) :is(#v-pomo,#v-wall,#v-upsc,#v-ai,#v-sched,#v-road,#v-block,#v-period,#v-body,#v-notes,#v-money) :is(.ssr,.mbk-msg,.mbk-card,.nt-quick,.nt-card,.nt-banner,#upscSubs>div.fl-panel,#upscCustomBooks>div.fl-panel,#aiList>.ci,#roadEl>.fl-panel,.mn-stat){
+  -webkit-backdrop-filter:blur(12px) saturate(1.25)!important;
+  backdrop-filter:blur(12px) saturate(1.25)!important;
 }
 /* Inner sub-panels scale cleanly on translucent */
 html[data-glass="translucent"] body:not(.x) :is(#v-body .bd-stat,#v-block .mbk-step,#v-upsc #upscSubs .bi,#v-ai #projDash>div){
@@ -3480,13 +3483,332 @@ html body #v-notes:not(.cv-canvas) .nt-card{border-radius:14px!important}
 }
 </style>
 
+<style id="m2028-shadcn-ui">
+/* M2028 — shadcn/ui surface design tokens & pure CSS primitives (approved).
+   Strictly surface-level: sizing, scrollability, hairline borders, consistent radii,
+   uniform outline Link/action buttons, Susurrus bar fix, Roadmap symmetry,
+   pinned Schedule footer, and #nbar top-bar clearance. Preserves Dark/Light/Girl/Journal. */
+:root {
+  --sc-r-card: 12px;
+  --sc-r-ctrl: 8px;
+  --sc-r-sm: 6px;
+  --sc-border: color-mix(in srgb, var(--tx) 12%, transparent);
+  --sc-border-strong: color-mix(in srgb, var(--tx) 20%, transparent);
+  --sc-ring: color-mix(in srgb, var(--ai) 45%, transparent);
+  --sc-shadow: 0 1px 2px rgba(0, 0, 0, .18), 0 6px 20px rgba(0, 0, 0, .20);
+}
+body.light {
+  --sc-shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 4px 14px rgba(15, 23, 42, .08);
+}
+
+/* 1. Thin shadcn-style scrollbars everywhere */
+html body * {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--tx) 22%, transparent) transparent;
+}
+html body *::-webkit-scrollbar { width: 6px; height: 6px; }
+html body *::-webkit-scrollbar-track { background: transparent; }
+html body *::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--tx) 20%, transparent);
+  border-radius: 999px;
+}
+html body *::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--tx) 34%, transparent);
+}
+
+/* 2. Uniform shadcn/ui Card surfaces (preserves Journal ink look, bare .wc-lk icons, and translucent blur) */
+html body:not(.journal) .vw.on :is(.card, .wc:not(.wc-lk), .st, .ssr, .mbk-card, .nt-card, .nt-quick, .nt-banner, #upscSubs > div.fl-panel, #upscCustomBooks > div.fl-panel, #aiList > .ci, #roadEl > .fl-panel, .mn-stat, .mn-card, .bd-card, .pd-card) {
+  border-radius: var(--sc-r-card) !important;
+  border: 1px solid var(--sc-border) !important;
+  box-shadow: var(--sc-shadow) !important;
+}
+/* Preserve colored left phase accent on Roadmap cards (beats [data-glass] and .m2028-gl card border specificity) */
+html[data-glass="translucent"].m2028-gl.m2028-gl.m2028-gl body:not(.journal):not(.x):not(.xx):not(.xxx):not(.xxxx) #v-road #roadEl > .card,
+html[data-glass] body:not(.journal):not(.x):not(.xx):not(.xxx):not(.xxxx) #v-road #roadEl > .card,
+html body:not(.journal) #v-road #roadEl > .card {
+  border-left: 4px solid var(--ph, var(--ai)) !important;
+}
+
+/* 3. Uniform shadcn/ui Buttons & Outline Controls (preserves Journal wobbly controls) */
+html body:not(.journal) .vw.on :is(.btn, .nt-btn, .nt-pill, .nt-mpill, .fl-btn, .mbk-btn, button.sm) {
+  border-radius: var(--sc-r-ctrl) !important;
+  border: 1px solid var(--sc-border-strong) !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.005em;
+  transition: background-color .14s ease, border-color .14s ease, opacity .14s ease !important;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, .06) !important;
+}
+html body:not(.journal) .vw.on :is(.btn, .nt-btn, .nt-pill, .nt-mpill, .fl-btn):hover {
+  border-color: color-mix(in srgb, var(--tx) 34%, transparent) !important;
+}
+html body .vw.on :is(.btn, .nt-btn, .nt-pill, .nt-mpill, .fl-btn, button, a, input, select, textarea):focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 2px var(--sc-ring) !important;
+}
+html body:not(.journal) .vw.on :is(input, select, textarea):not([type="range"]):not([type="checkbox"]):not([type="radio"]):not(.nt-t):not(.nt-ta):not(.tx) {
+  border-radius: var(--sc-r-ctrl) !important;
+  border-color: var(--sc-border-strong) !important;
+}
+
+/* 4. Crisp shadcn/ui Outline Link Buttons across ALL tabs (excluding floating .wc-lk icons & existing .btn) */
+html body .vw.on :is(#aiList, #v-upsc, #v-road, #v-dash, .nt-body, .nt-file, #v-body, #v-block) a[href^="http"]:not(.btn):not(.lnkbtn) {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  padding: 3px 9px !important;
+  border-radius: var(--sc-r-sm) !important;
+  border: 1px solid var(--sc-border-strong) !important;
+  background: color-mix(in srgb, var(--s2) 82%, transparent) !important;
+  color: var(--tx) !important;
+  font-size: 11.5px !important;
+  font-weight: 500 !important;
+  line-height: 1.35 !important;
+  text-decoration: none !important;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  transition: background-color .14s ease, border-color .14s ease !important;
+}
+html body .vw.on :is(#aiList, #v-upsc, #v-road, #v-dash, .nt-body, .nt-file, #v-body, #v-block) a[href^="http"]:not(.btn):not(.lnkbtn)::after {
+  content: "↗";
+  font-size: 10px;
+  opacity: .68;
+}
+html body .vw.on :is(#aiList, #v-upsc, #v-road, #v-dash, .nt-body, .nt-file, #v-body, #v-block) a[href^="http"]:not(.btn):not(.lnkbtn):hover {
+  background: color-mix(in srgb, var(--s3) 92%, transparent) !important;
+  border-color: color-mix(in srgb, var(--ai) 50%, transparent) !important;
+}
+/* Ensure .wc-lk icons never pick up link-button styles even inside #v-dash */
+html body #v-dash .wc.wc-lk a[href^="http"] {
+  display: inline-flex !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+html body #v-dash .wc.wc-lk a[href^="http"]::after { content: none !important; }
+
+/* 5. Tab-specific widget sizing, symmetry & scrollability */
+
+/* Home (#v-dash): balanced scrollable widget bodies */
+#v-dash .dash-w { align-self: stretch; }
+#v-dash .dash-w > .wc:not(.wc-lk),
+#v-dash .dash-w > .card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+#v-dash :is(#wHabits, #wTasks, #wScreenTimeContent, #wTodayPlan, #dw-check > div) {
+  max-height: 280px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+html body:not(.journal) #v-dash .hero {
+  border-radius: var(--sc-r-card) !important;
+  border: 1px solid var(--sc-border) !important;
+}
+
+/* Pomodoro (#v-pomo): fix wrapped Susurrus bar (single aligned row) + scrollable log */
+#v-pomo .ssr-bar {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 12px 16px 8px !important;
+  flex-wrap: nowrap !important;
+}
+#v-pomo .ssr-bar .ssr-seek {
+  flex: 1 1 auto !important;
+  min-width: 80px !important;
+  width: auto !important;
+}
+#v-pomo .ssr-bar .ssr-t {
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
+  font-variant-numeric: tabular-nums;
+}
+#v-pomo .ssr-rs, #v-pomo .ssr-bar button {
+  flex: 0 0 auto !important;
+  width: 34px !important;
+  height: 34px !important;
+}
+html body:not(.journal) :is(#v-pomo .ssr-rs, #v-pomo .ssr-bar button, #v-pomo #ssrOfflineBtn) {
+  border-radius: var(--sc-r-ctrl) !important;
+}
+#v-pomo #pomLog {
+  max-height: 180px;
+  overflow-y: auto;
+}
+html body:not(.journal) #v-pomo #ssrOfflineBtn {
+  border: 1px solid var(--sc-border-strong) !important;
+  font-weight: 500 !important;
+}
+
+/* Notes (#v-notes): crisp square-rounded pills + scrollable card body */
+#v-notes .nt-tb { gap: 6px !important; }
+#v-notes .nt-pill {
+  height: 32px !important;
+  padding: 0 11px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  font-size: 12px !important;
+}
+#v-notes .nt-quick {
+  padding: 6px 10px 6px 14px !important;
+}
+html body:not(.journal) #v-notes .nt-quick {
+  border-radius: var(--sc-r-card) !important;
+}
+#v-notes .nt-body {
+  max-height: 180px;
+  overflow-y: auto;
+}
+#v-notes .nt-card { padding: 14px !important; }
+
+/* UPSC (#v-upsc): clean hairline subject tiles + scrollable expanded book list */
+#v-upsc #upscSubs, #v-upsc #upscCustomBooks {
+  gap: 12px !important;
+  align-items: stretch !important;
+}
+#v-upsc #upscSubs > div.fl-panel,
+#v-upsc #upscCustomBooks > div.fl-panel {
+  padding: 14px 16px !important;
+  max-height: 360px;
+  overflow-y: auto;
+}
+html body:not(.journal) #v-upsc #upscTierInfo {
+  border-radius: var(--sc-r-card) !important;
+  border: 1px solid var(--sc-border) !important;
+  font-size: 12px !important;
+  line-height: 1.55 !important;
+}
+
+/* AI Courses (#v-ai): uniform card height + tidy action alignment */
+#v-ai #aiList {
+  gap: 12px !important;
+  align-items: stretch !important;
+}
+#v-ai #aiList > .ci {
+  padding: 14px 16px !important;
+  min-height: 118px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+html body:not(.journal) #v-ai #aiList > .ci button {
+  border-radius: var(--sc-r-sm) !important;
+  border: 1px solid var(--sc-border-strong) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+
+/* Schedule (#v-sched): scrollable timetable rows with sticky pinned footer (+ Add Row / Reset Default) */
+#v-sched .grid, #v-sched > div > div[style*="grid"] {
+  align-items: stretch !important;
+}
+#v-sched .card { padding: 16px !important; }
+#v-sched #schedCard {
+  display: flex !important;
+  flex-direction: column !important;
+  max-height: 540px !important;
+  overflow-y: auto !important;
+  padding: 16px 16px 0 !important;
+}
+#v-sched #schedCard > div:last-child {
+  position: sticky !important;
+  bottom: 0 !important;
+  margin-top: auto !important;
+  padding: 10px 0 14px !important;
+  background: color-mix(in srgb, var(--s1) 92%, transparent) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+  backdrop-filter: blur(8px) !important;
+  border-top: 1px solid var(--sc-border) !important;
+  z-index: 2;
+}
+
+/* Roadmap (#v-road): symmetric phase heights (#roadEl is display:contents so #v-road is the flex row) */
+#v-road.on {
+  align-items: stretch !important;
+}
+#v-road #roadEl > .card:not(.has-h),
+#v-road #roadEl > .fl-panel:not(.has-h) {
+  align-self: stretch !important;
+  display: flex !important;
+  flex-direction: column !important;
+  height: auto !important;
+}
+#v-road #roadEl > .card {
+  padding: 16px !important;
+}
+
+/* Block Sites (#v-block): crisp card & step tiles */
+#v-block .mbk-card, #v-block .card { padding: 20px !important; }
+html body:not(.journal) #v-block .mbk-step {
+  border-radius: var(--sc-r-ctrl) !important;
+  border: 1px solid var(--sc-border) !important;
+  padding: 12px 14px !important;
+}
+
+/* Body (#v-body): crisp uniform stat cards */
+#v-body .card { padding: 16px !important; }
+html body:not(.journal) #v-body .bd-stat {
+  border-radius: var(--sc-r-ctrl) !important;
+  border: 1px solid var(--sc-border) !important;
+}
+
+/* Period (#v-period): uniform row heights + scrollable history */
+#v-period .card { padding: 16px !important; height: 100%; }
+#v-period #pHist, #v-period .pd-hist {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+/* Money (#v-money): balanced scrollable panels */
+#v-money .card, #v-money .mn-card { padding: 16px !important; }
+#v-money .mn-list, #v-money #mnTx, #v-money #mnGoals {
+  max-height: 280px;
+  overflow-y: auto;
+}
+#v-money .mn-stat { padding: 14px 16px !important; }
+
+/* Draw (#v-draw): preserve canvas untouched; crisp hairline toolbar radii */
+html body:not(.journal) #v-draw :is(#dr-tb, .dr-panel, .dr-pop) {
+  border-radius: var(--sc-r-card) !important;
+  border-color: var(--sc-border-strong) !important;
+}
+html body:not(.journal) #v-draw button {
+  border-radius: var(--sc-r-sm) !important;
+}
+
+/* Top nav pills: subtle shadcn TabsList polish */
+html body:not(.journal) :is(.tnb, .bnb) {
+  border-radius: 10px !important;
+  border: 1px solid var(--sc-border) !important;
+}
+html body:not(.journal) :is(.tnb .nb, .bnb .bnbt) {
+  border-radius: 7px !important;
+}
+
+/* #nbar banner clearance: never overlap top bar (.tb bottom 52px) or desktop nav pill (#tnbNav bottom 104px) */
+#nbar.nb-bar {
+  top: calc(64px + var(--sat, 0px)) !important;
+}
+@media (min-width: 901px) {
+  html:not([data-navpos="bottom"]):not([data-navpos="left"]):not([data-navpos="right"]):not([data-navpos="side"]) #nbar.nb-bar {
+    top: calc(114px + var(--sat, 0px)) !important;
+  }
+}
+</style>
+
 <!-- M2028 deferred runtime: boot-critical modules load in parallel with HTML parsing (defer); lazy modules load on idle or on demand. -->
 <script src="push.js" defer></script>
 <script src="m2028-theme-icon.js" defer></script>
 <script src="ios-share.js" defer></script>
 <script src="solid-tabs.js?v=72" defer></script>
 <script src="widget-bridge.js" defer></script>
-<script src="m2028-defer/13-sw-register.js?v=72" defer data-m2028-defer="13"></script>
+<script src="m2028-defer/13-sw-register.js?v=76" defer data-m2028-defer="13"></script>
 <script id="m2028-streak" src="m2028-defer/16-streak.js?v=72" defer data-m2028-defer="16"></script>
 <script src="m2028-defer/20-pom-ring.js?v=72" defer data-m2028-defer="20"></script>
 <script id="m2028-meds" src="m2028-defer/22-meds.js?v=72" defer data-m2028-defer="22"></script>
@@ -3501,7 +3823,7 @@ html body #v-notes:not(.cv-canvas) .nt-card{border-radius:14px!important}
 <script id="m2028-encsync" src="m2028-defer/31-encsync.js?v=72" defer data-m2028-defer="31"></script>
 <script src="m2028-defer/34-view-resize.js?v=72" defer data-m2028-defer="34"></script>
 <script id="m2028-stickers" src="m2028-defer/36-stickers.js?v=72" defer data-m2028-defer="36"></script>
-<script id="m2028-instant" src="m2028-defer/39-instant.js?v=72" defer data-m2028-defer="39"></script>
+<script id="m2028-instant" src="m2028-defer/39-instant.js?v=76" defer data-m2028-defer="39"></script>
 <script id="m2028-pwa" src="m2028-defer/42-pwa.js?v=72" defer data-m2028-defer="42"></script>
 <script id="m2028-profile" src="m2028-defer/43-profile.js?v=72" defer data-m2028-defer="43"></script>
 <script id="m2028-streak-watch" src="m2028-defer/44-streak-watch.js?v=72" defer data-m2028-defer="44"></script>

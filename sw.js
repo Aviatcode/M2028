@@ -37,7 +37,7 @@ importScripts('reminders-sw.js?v=55'); // background task + medicine reminders (
 // it only shows what the page last told it to. If the browser suspends the
 // page for a long time the notification stops updating until the app reopens.
 
-const VERSION = 'v75';
+const VERSION = 'v76';
 const SHELL_CACHE = 'm2028-shell-' + VERSION;
 const LIB_CACHE = 'm2028-lib-' + VERSION;
 const SHELL_FILES = [
@@ -72,7 +72,7 @@ const SHELL_FILES = [
   "stickers.js",
   "widget-bridge.js",
   "m2028-defer/11-launch.js?v=72",
-  "m2028-defer/13-sw-register.js?v=72",
+  "m2028-defer/13-sw-register.js?v=76",
   "m2028-defer/16-streak.js?v=72",
   "m2028-defer/17-roadedit.js?v=72",
   "m2028-defer/18-period.js?v=72",
@@ -87,7 +87,7 @@ const SHELL_FILES = [
   "m2028-defer/31-encsync.js?v=72",
   "m2028-defer/34-view-resize.js?v=72",
   "m2028-defer/36-stickers.js?v=72",
-  "m2028-defer/39-instant.js?v=72",
+  "m2028-defer/39-instant.js?v=76",
   "m2028-defer/42-pwa.js?v=72",
   "m2028-defer/43-profile.js?v=72",
   "m2028-defer/44-streak-watch.js?v=72",
@@ -171,7 +171,7 @@ async function staleWhileRevalidate(event, cacheName, cacheKey) {
     try {
       if (cached) {
         if (event.request.mode === 'navigate' && age < 3e4) return null; // opened again within 30 s: nothing to refresh
-        await new Promise((r) => setTimeout(r, 3000)); // let the app start before downloading anything in the background
+        await new Promise((r) => setTimeout(r, 800)); // let the app start before downloading anything in the background
       }
       const preload = event.preloadResponse ? await event.preloadResponse : null;
       const same = new URL(event.request.url).origin === self.location.origin;

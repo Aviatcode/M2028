@@ -6,7 +6,7 @@
     ai:'#aiList>.ci,#v-ai>.card',
     sched:'#schedPanel-timetable,#schedPanel-calendar',
     road:'#roadInfo,#roadEl>.card',
-    body:'.g2 .card',
+    body:'.g2 .card,#dailyCheckCard,#fitPlanCard,#bdLogDrawer,#bdMilesDrawer,#actRemCard',
     period:'.g2>div>.wc'
   };
   var GAP=16;

@@ -3802,7 +3802,7 @@ html body:not(.journal) #v-block .mbk-step {
 
 /* Body (#v-body): crisp uniform stat cards */
 #v-body.on { align-items: flex-start !important; }
-#v-body .card { padding: 14px 16px !important; height: auto !important; min-height: 0 !important; }
+#v-body:not(.cv-canvas) .card:not(.fl-sized):not(.cv-item) { padding: 14px 16px !important; height: auto !important; min-height: 0 !important; }
 html body:not(.journal) #v-body .bd-stat {
   border-radius: var(--sc-r-ctrl) !important;
   border: 1px solid var(--sc-border) !important;
@@ -3926,12 +3926,15 @@ html body:not(.journal) :is(.tnb .nb, .bnb .bnbt) {
   }
 }
 
-/* Refined Body (#v-body): balanced equal-height top cards + unified full-width shadcn/ui Accordion Card */
-#v-body:not(.cv-canvas).on {
+/* Refined Body (#v-body): balanced equal-height top cards + unified accordion by default,
+   and FULL yield to Customize (fl-edit, has-w, fl-sized, cv-canvas) so every Body widget resizes & moves cleanly! */
+/* Keep identical 980px width across default, fl-edit, and cv-canvas so dashed handles align 0px pixel-exact! */
+html body #v-body.on {
   max-width: 980px !important;
   margin-inline: auto !important;
 }
-#v-body .bd-check, #v-body .bd-plan {
+#v-body:not(.cv-canvas) .bd-check:not(.cv-item),
+#v-body:not(.cv-canvas) .bd-plan:not(.cv-item) {
   margin-bottom: 0 !important;
   padding: 16px 18px !important;
   display: flex !important;
@@ -3942,7 +3945,8 @@ html body:not(.journal) :is(.tnb .nb, .bnb .bnbt) {
   padding-top: 10px !important;
   gap: 8px !important;
 }
-#v-body .bd-drawers {
+/* Default unified shadcn/ui Accordion Card when NOT customizing or resizing drawers */
+html body:not(.fl-edit) #v-body:not(.cv-canvas) .bd-drawers:not(:has(.has-w)):not(:has(.fl-sized)) {
   display: block !important;
   height: auto !important;
   align-self: start !important;
@@ -3952,7 +3956,7 @@ html body:not(.journal) :is(.tnb .nb, .bnb .bnbt) {
   overflow: hidden !important;
   box-shadow: var(--sc-shadow) !important;
 }
-#v-body .bd-drawers > .bd-drawer {
+html body:not(.fl-edit) #v-body:not(.cv-canvas) .bd-drawers:not(:has(.has-w)):not(:has(.fl-sized)) > .bd-drawer:not(.cv-item) {
   display: block !important;
   height: auto !important;
   min-height: 0 !important;
@@ -3964,34 +3968,81 @@ html body:not(.journal) :is(.tnb .nb, .bnb .bnbt) {
   background: transparent !important;
   margin: 0 !important;
 }
-#v-body .bd-drawers > .bd-drawer + .bd-drawer {
+html body:not(.fl-edit) #v-body:not(.cv-canvas) .bd-drawers:not(:has(.has-w)):not(:has(.fl-sized)) > .bd-drawer + .bd-drawer {
   border-top: 1px solid var(--sc-border, color-mix(in srgb, var(--tx) 12%, transparent)) !important;
 }
-#v-body .bd-drawer-hd {
-  padding: 13px 18px !important;
-  gap: 12px !important;
+/* In Canvas Customize mode (cv-canvas), let all 3 drawers become independent draggable/resizable canvas widgets */
+html body #v-body.cv-canvas.on .bd-drawers {
+  display: contents !important;
 }
-#v-body .bd-drawer-bd { padding: 14px 18px 16px !important; }
+html body #v-body.cv-canvas.on .bd-check.cv-item,
+html body #v-body.cv-canvas.on .bd-plan.cv-item {
+  width: var(--cw) !important;
+  height: var(--ch) !important;
+  max-width: none !important;
+}
+html body #v-body.cv-canvas .bd-drawers > .bd-drawer,
+html body.fl-edit #v-body:not(.cv-canvas) .bd-drawers > .bd-drawer,
+html body #v-body:not(.cv-canvas) .bd-drawers:is(:has(.has-w), :has(.fl-sized)) > .bd-drawer {
+  padding: 0 !important;
+  border-radius: var(--sc-r-card, 12px) !important;
+  border: 1px solid var(--sc-border, color-mix(in srgb, var(--tx) 12%, transparent)) !important;
+  background: color-mix(in srgb, var(--s1) 80%, transparent) !important;
+  box-shadow: var(--sc-shadow) !important;
+  overflow: auto !important;
+}
+html body.fl-edit #v-body:not(.cv-canvas) .bd-drawers,
+html body #v-body:not(.cv-canvas) .bd-drawers:is(:has(.has-w), :has(.fl-sized)) {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 12px !important;
+  width: 100% !important;
+  flex: 0 0 100% !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+html body.fl-edit #v-body:not(.cv-canvas) .bd-drawers > .bd-drawer:not(.has-w),
+html body #v-body:not(.cv-canvas) .bd-drawers:is(:has(.has-w), :has(.fl-sized)) > .bd-drawer:not(.has-w) {
+  --fw: 100% !important;
+}
+/* Default 2-column balanced PC grid ONLY when NOT in Customize / Canvas / custom-sized state */
 @media (min-width: 860px) {
-  html body #v-body:not(.cv-canvas).on {
+  html body:not(.fl-edit) #v-body:not(.cv-canvas):not(:has(.fl-panel.has-w)):not(:has(.fl-panel.fl-sized)).on {
     display: grid !important;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr) !important;
     gap: 14px !important;
     align-items: stretch !important;
   }
-  html body #v-body:not(.cv-canvas).on > .bd-ph {
+  html body:not(.fl-edit) #v-body:not(.cv-canvas):not(:has(.fl-panel.has-w)):not(:has(.fl-panel.fl-sized)).on > .bd-ph {
     grid-column: 1 / -1 !important;
     margin-bottom: 0 !important;
   }
-  html body #v-body:not(.cv-canvas).on > .bd-check,
-  html body #v-body:not(.cv-canvas).on > .bd-plan {
+  html body:not(.fl-edit) #v-body:not(.cv-canvas):not(:has(.fl-panel.has-w)):not(:has(.fl-panel.fl-sized)).on > .bd-check:not(.fl-sized),
+  html body:not(.fl-edit) #v-body:not(.cv-canvas):not(:has(.fl-panel.has-w)):not(:has(.fl-panel.fl-sized)).on > .bd-plan:not(.fl-sized) {
     height: 100% !important;
     align-self: stretch !important;
   }
-  html body #v-body:not(.cv-canvas).on > .bd-drawers {
+  html body:not(.fl-edit) #v-body:not(.cv-canvas):not(:has(.fl-panel.has-w)):not(:has(.fl-panel.fl-sized)).on > .bd-drawers {
     grid-column: 1 / -1 !important;
   }
 }
+/* Respect custom fl-sized height and make Body resize/drag handles visible above card content */
+html body #v-body:not(.cv-canvas) .fl-panel.fl-sized {
+  overflow: auto !important;
+}
+/* Beat legacy "#v-body .fl-panel { --fw: calc((100% - 32px)/3) }" so cards never shrink to 134px inside the 2-col grid or accordion */
+html body:not(.fl-edit) #v-body:not(.cv-canvas):not(:has(.fl-panel.has-w)):not(:has(.fl-panel.fl-sized)) > .fl-panel,
+html body:not(.fl-edit) #v-body:not(.cv-canvas) .bd-drawers:not(:has(.has-w)):not(:has(.fl-sized)) > .fl-panel {
+  width: 100% !important;
+  --fw: 100% !important;
+}
+html body #v-body .bd-drawer-hd {
+  padding: 13px 18px !important;
+  gap: 12px !important;
+}
+html body #v-body .bd-drawer-bd { padding: 14px 18px 16px !important; }
 
 /* Draw top-right swipe-lock button (#dr-tablock) + tight 320px toolbar fit */
 html body #v-draw .dr-tablock.on {
@@ -4055,7 +4106,7 @@ html.m2028-swiping .vw.on :is(.card, .wc, .st, .hero, .ssr, .nt-card, .ci, .fl-p
 <script src="m2028-defer/28-pom-duo.js?v=72" defer data-m2028-defer="28"></script>
 <script src="m2028-defer/29-wall-fit.js?v=72" defer data-m2028-defer="29"></script>
 <script id="m2028-encsync" src="m2028-defer/31-encsync.js?v=72" defer data-m2028-defer="31"></script>
-<script src="m2028-defer/34-view-resize.js?v=72" defer data-m2028-defer="34"></script>
+<script src="m2028-defer/34-view-resize.js?v=81" defer data-m2028-defer="34"></script>
 <script id="m2028-stickers" src="m2028-defer/36-stickers.js?v=72" defer data-m2028-defer="36"></script>
 <script id="m2028-instant" src="m2028-defer/39-instant.js?v=76" defer data-m2028-defer="39"></script>
 <script id="m2028-pwa" src="m2028-defer/42-pwa.js?v=72" defer data-m2028-defer="42"></script>
@@ -7577,7 +7628,7 @@ function items(v){
       if(c.hasAttribute('data-cv-ui')||/^(SCRIPT|STYLE|AUDIO|TEMPLATE|LINK)$/.test(c.tagName)||c.classList.contains('flr-wrap')||c.classList.contains('ph')||c.id==='floatLinks'||c.id==='floatGrid')return;
       var cs=getComputedStyle(c);
       if(cs.display==='none')return;
-      if(cs.display==='contents'||c.id==='dashWidgets'){watchWrap(c);if(d<3)walk(c,d+1);return}
+      if(cs.display==='contents'||c.id==='dashWidgets'||c.classList.contains('bd-drawers')){watchWrap(c);if(d<3)walk(c,d+1);return}
       if(!c.classList.contains('cv-item')&&c.offsetWidth===0&&c.offsetHeight===0)return;
       out.push({el:c,key:keyOf(c,p===rt?'':((p.id||'w')+'/'),i)});
     });

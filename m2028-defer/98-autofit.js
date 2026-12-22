@@ -221,6 +221,10 @@
   /* ---------- 7. Main scan pass ---------- */
   function scan(targetTab) {
     if (paused) return [];
+    if (!targetTab && document.documentElement.classList.contains('m2028-swiping')) {
+      schedule(180);
+      return lastReport;
+    }
     var vpFlags = updateViewportMode();
     var view = targetTab ? document.getElementById('v-' + targetTab) : document.querySelector('.vw.on');
     if (!view || !view.id) return [];
@@ -341,6 +345,7 @@
 
     mo = new MutationObserver(function (muts) {
       if (selfMut || paused) return;
+      if (document.documentElement.classList.contains('m2028-swiping')) { schedule(180); return; }
       var hit = false;
       for (var i = 0; i < muts.length; i++) {
         var m = muts[i];

@@ -30,12 +30,12 @@ var WHEEL_START=12;              /* horizontal travel before we call it a swipe 
 var WHEEL_COMMIT=34;             /* total travel that changes the tab */
 var WHEEL_RATIO=1.7;             /* horizontal must beat vertical by this much */
 var WHEEL_VERT=0.72;             /* later vertical drift that hands the gesture to the page */
-var WHEEL_IDLE=170;              /* quiet time before an unfinished preview springs back */
-var WHEEL_NEW=450;               /* even a same-direction stroke this late is a new gesture */
-var WHEEL_LOCK=120;              /* ignore a second switch this soon after the first */
+var WHEEL_IDLE=140;              /* quiet time before an unfinished preview springs back */
+var WHEEL_NEW=420;               /* even a same-direction stroke this late is a new gesture */
+var WHEEL_LOCK=90;               /* ignore a second switch this soon after the first */
 var WHEEL_REARM=18;              /* a reversed stroke needs at least this much */
-var CLICK_BLOCK_MS=520;
-var SWIPE_BUSY_MS=90;            /* a fresh gesture may start this soon after a commit */
+var CLICK_BLOCK_MS=420;
+var SWIPE_BUSY_MS=55;            /* a fresh gesture may start this soon after a commit */
 
 var DEBUG=false;
 try{DEBUG=localStorage.getItem('m2028_swipe_debug')==='1'}catch(e){}
@@ -302,25 +302,18 @@ function switchTo(id,dir){
   try{W.scrollTo({top:0,left:0,behavior:'auto'})}catch(e){try{W.scrollTo(0,0)}catch(_){}}
   if(nv&&!reduced()&&nv.animate){
     killEntry(nv);
-    var startX=(dir||1)*16;
-    nv.style.willChange='transform,opacity';
-    nv.style.transform='translate3d('+startX+'px,0,0) scale(.988)';
-    nv.style.opacity='0.72';
-    requestAnimationFrame(function(){
-      if(!nv.isConnected){return}
-      var anim=nv.animate(
-        [{transform:'translate3d('+startX+'px,0,0) scale(.988)',opacity:0.72},{transform:'translate3d(0,0,0) scale(1)',opacity:1}],
-        {duration:190,easing:'cubic-bezier(.16,1,.3,1)'}
-      );
-      S.anim=anim;
-      nv.style.transform='';
-      nv.style.opacity='';
-      var done=function(){if(S.anim===anim)S.anim=null;nv.style.willChange='';if(!S.el&&!S.anim)finishClass()};
-      anim.onfinish=done;anim.oncancel=done;
-    });
+    var startX=(dir||1)*20;
+    nv.style.willChange='transform';
+    var anim=nv.animate(
+      [{transform:'translate3d('+startX+'px,0,0)'},{transform:'translate3d(0,0,0)'}],
+      {duration:110,easing:'cubic-bezier(.22,1,.36,1)'}
+    );
+    S.anim=anim;
+    var done=function(){if(S.anim===anim)S.anim=null;nv.style.willChange='';if(!S.el&&!S.anim)finishClass()};
+    anim.onfinish=done;anim.oncancel=done;
   }else{
     if(nv)try{nv.style.animation='none'}catch(e){}
-    requestAnimationFrame(function(){requestAnimationFrame(function(){if(!S.el&&!S.anim)finishClass()})});
+    requestAnimationFrame(function(){if(!S.el&&!S.anim)finishClass()});
   }
 }
 

@@ -159,6 +159,8 @@
     if (!el || el.nodeType !== 1) return true;
     if (el.hasAttribute('data-af-skip')) return true;
     if (el.classList.contains('wc-lk')) return true;
+    /* Canvas items carry exact user/chosen sizes (--cw/--ch); AutoFit must not shrink their padding or auto-height them */
+    if (el.classList.contains('cv-item') || (el.closest && el.closest('.cv-canvas'))) return true;
     if (el.classList.contains('has-w') || el.classList.contains('fl-sized') || el.classList.contains('dash-w-sized')) return true;
     var dw = el.closest('.dash-w');
     if (dw && (dw.classList.contains('has-w') || dw.classList.contains('dash-w-sized'))) return true;
@@ -240,6 +242,16 @@
     // Phase 1: Batch ALL DOM reads (zero layout thrashing)
     for (var i = 0; i < cards.length; i++) {
       var el = cards[i];
+      /* Strip stale AutoFit compaction left from before the card joined the canvas layout */
+      if (el.classList.contains('cv-item') || (el.closest && el.closest('.cv-canvas'))) {
+        if (el.classList.contains('af-compact') || el.classList.contains('af-tight') || el.hasAttribute('data-af-role') || el.hasAttribute('data-af-density')) {
+          el.classList.remove('af-compact', 'af-tight');
+          el.removeAttribute('data-af-role');
+          el.removeAttribute('data-af-density');
+          delete el.__afSig;
+        }
+        continue;
+      }
       if (isSkipped(el)) continue;
       var rect = el.getBoundingClientRect();
       if (rect.height < 40 || rect.width < 60) continue;

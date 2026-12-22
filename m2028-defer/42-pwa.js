@@ -50,9 +50,15 @@ window.m2028RestoreSession=async function(){
         if(_chA){try{renderDash();renderHabits();renderTasks()}catch(e){}}
       }
     }
-    /* b) cloud library: network first, then the copy we cached earlier */
+    /* b) cloud library: network first, then the copy we cached earlier.
+       If the CDN load failed (offline / flaky mobile data), clear the failed promise so
+       the next retry can load the library instead of staying stuck in local-only mode. */
     var ok=await loadSupa();
-    if(!ok)ok=await libFromCache();
+    if(!ok){
+      try{_supaP=null}catch(e){}
+      ok=await loadSupa();                 /* a cached failed promise must not block a real retry */
+      if(!ok){try{_supaP=null}catch(e){}ok=await libFromCache()}
+    }
     if(!ok)return;
     cacheLib();
     /* c) ask Supabase; only a real "no session" while online signs the user out */

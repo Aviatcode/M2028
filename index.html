@@ -4106,10 +4106,10 @@ html.m2028-swiping .vw.on :is(.card, .wc, .st, .hero, .ssr, .nt-card, .ci, .fl-p
 <script src="m2028-defer/28-pom-duo.js?v=72" defer data-m2028-defer="28"></script>
 <script src="m2028-defer/29-wall-fit.js?v=72" defer data-m2028-defer="29"></script>
 <script id="m2028-encsync" src="m2028-defer/31-encsync.js?v=72" defer data-m2028-defer="31"></script>
-<script src="m2028-defer/34-view-resize.js?v=81" defer data-m2028-defer="34"></script>
+<script src="m2028-defer/34-view-resize.js?v=82" defer data-m2028-defer="34"></script>
 <script id="m2028-stickers" src="m2028-defer/36-stickers.js?v=72" defer data-m2028-defer="36"></script>
 <script id="m2028-instant" src="m2028-defer/39-instant.js?v=76" defer data-m2028-defer="39"></script>
-<script id="m2028-pwa" src="m2028-defer/42-pwa.js?v=72" defer data-m2028-defer="42"></script>
+<script id="m2028-pwa" src="m2028-defer/42-pwa.js?v=83" defer data-m2028-defer="42"></script>
 <script id="m2028-profile" src="m2028-defer/43-profile.js?v=72" defer data-m2028-defer="43"></script>
 <script id="m2028-streak-watch" src="m2028-defer/44-streak-watch.js?v=72" defer data-m2028-defer="44"></script>
 <script id="m2028-nav" src="m2028-defer/45-nav.js?v=72" defer data-m2028-defer="45"></script>
@@ -4125,14 +4125,14 @@ html.m2028-swiping .vw.on :is(.card, .wc, .st, .hero, .ssr, .nt-card, .ci, .fl-p
 <script id="m2028-v25-js" src="m2028-defer/78-v25.js?v=72" defer data-m2028-defer="78"></script>
 <script id="m2028-fix-menu-journal-js" src="m2028-defer/80-fix-menu-journal.js?v=72" defer data-m2028-defer="80"></script>
 <script id="m2028-ext-theme" src="m2028-defer/84-ext-theme.js?v=72" defer data-m2028-defer="84"></script>
-<script src="m2028-defer/85-thalaivar-loader.js?v=72" defer data-m2028-defer="85"></script>
+<script src="m2028-defer/85-thalaivar-loader.js?v=83" defer data-m2028-defer="85"></script>
 <script id="m2028-thalaivar-cfg" src="m2028-defer/87-thalaivar-cfg.js?v=72" defer data-m2028-defer="87"></script>
 <script src="m2028-defer/88-merge-cloud.js?v=72" defer data-m2028-defer="88"></script>
 <script id="m2028-sidepill-js" src="m2028-defer/89-sidepill.js?v=72" defer data-m2028-defer="89"></script>
 <script id="m2028-daily-check" src="m2028-defer/93-daily-check.js?v=72" defer data-m2028-defer="93"></script>
 <script id="m2028-float-links" src="m2028-defer/95-float-links.js?v=72" defer data-m2028-defer="95"></script>
 <script id="m2028-body-calm-js" src="m2028-defer/97-body-calm.js?v=72" defer data-m2028-defer="97"></script>
-<script id="m2028-autofit-js" src="m2028-defer/98-autofit.js?v=79" defer data-m2028-defer="98"></script>
+<script id="m2028-autofit-js" src="m2028-defer/98-autofit.js?v=80" defer data-m2028-defer="98"></script>
 <script id="m2028-coverflow-nav-js" src="m2028-defer/99-coverflow-nav.js?v=82" defer data-m2028-defer="99"></script>
 </head>
 <body class="m2028-island" data-view="dash">
@@ -5972,7 +5972,7 @@ async function restoreFromBackup(e){if(_user&&_cloudOK)try{const{data:t,error:n}
     if(!_heal.includes(k))_heal.push(k);
   });
   if(_heal.length)setTimeout(()=>{if(_user&&_cloudOK&&_syncReady)_heal.forEach(k=>push(k,!0))},0);
-  if(_dirty.forEach(e=>{i.has(e)||push(e)}),_legacy&&(_legacy=!1,_saveDirty()),_pendingPushKeys.size){const e=Array.from(_pendingPushKeys);_pendingPushKeys.clear(),e.forEach(e=>push(e))}
+  if(_dirty.forEach(e=>{_rowBy[e]||push(e)}),_legacy&&(_legacy=!1,_saveDirty()),_pendingPushKeys.size){const e=Array.from(_pendingPushKeys);_pendingPushKeys.clear(),e.forEach(e=>push(e))}
   a.length&&e&&e.banner&&banner("✓ Synced from cloud")}catch(e){console.warn("Pull failed:",e)}}let _polling=!1;async function pollChanges(full){if(_user&&_cloudOK&&_syncReady&&!_polling){_polling=!0;try{const{data:e,error:t}=await supa.from("user_data").select(full?"data_key,data_value,updated_at":"data_key,updated_at").eq("user_id",_user.id);if(t||!e)return;const n=e.filter(e=>!e.data_key.endsWith("__backup")&&!e.data_key.startsWith("enc_")&&!isLocalOnlyKey(e.data_key)&&!DEVICE_KEYS.has(e.data_key)&&_seen[e.data_key]!==_ts(e.updated_at));if(!n.length)return;if(full)return void _applyRows(n);const o=await supa.from("user_data").select("data_key,data_value,updated_at").eq("user_id",_user.id).in("data_key",n.map(e=>e.data_key));!o.error&&o.data&&_applyRows(o.data)}catch(e){console.warn("Poll failed:",e)}finally{_polling=!1}}}function _applyRows(e){const t=[];return e.forEach(e=>{const n=e.data_key;if(!n||n.endsWith("__backup")||n.startsWith("enc_")||isLocalOnlyKey(n)||DEVICE_KEYS.has(n))return;const o=_ts(e.updated_at);if(_seen[n]=o,(_sent[n]||[]).includes(o))_lastCloudValues[n]=_cloudValue(n,e.data_value);else try{mergeCloudValue(n,e.data_value,e.updated_at)&&t.push(n)}catch(e){console.warn("Merge failed for",n,e)}}),t.length&&_queueRefresh(t),t}function sessionSig(e){return(e&&e.d||"")+"|"+(e&&e.t||"")+"|"+(e&&e.sub||"")+"|"+(e&&e.dur||"")}/* FIX: widget boxes ({x,y,w,h}) must merge as one unit. The generic field-by-field merge could mix x/w/h from different
    saves (e.g. after an interrupted save + reload) and make widgets change shape. Per box: keep local if it changed since the
    last cloud copy, otherwise take the cloud box. */
@@ -7584,10 +7584,11 @@ function loadLay(){
   var k=layKey(),o=null;try{o=S.go(k,null)}catch(e){}
   // tablets used the shared layout before this change: keep it once, then diverge
   if(o===null&&k==='freeLayoutTablet'){try{var old=S.go('freeLayout',null);if(old&&typeof old==='object'&&Object.keys(old).length){o=JSON.parse(JSON.stringify(old));S.s(k,o)}}catch(e){}}
-  LAY=(o&&typeof o==='object'&&!Array.isArray(o))?o:{};
+  /* S.go() returns the live cached object; keep a private copy so edits never alias the cache and saveLay() always sees the change */
+  LAY=(o&&typeof o==='object'&&!Array.isArray(o))?JSON.parse(JSON.stringify(o)):{};
 }
-function layChanged(){try{return JSON.stringify(LAY)!==JSON.stringify(S.go(layKey(),null))}catch(e){return true}}
-function saveLay(){clearTimeout(saveT);saveT=setTimeout(function(){saveT=0;try{if(layChanged())S.s(layKey(),LAY)}catch(e){}},200)}
+function layChanged(){try{return JSON.stringify(LAY)!==localStorage.getItem('m_'+S.pk(layKey()))}catch(e){return true}}
+function saveLay(){clearTimeout(saveT);saveT=setTimeout(function(){saveT=0;try{if(layChanged())S.s(layKey(),JSON.parse(JSON.stringify(LAY)))}catch(e){}},200)}
 function isMetaKey(k){return k.charAt(0)==='_'}
 function hasLay(v){return !!(LAY[v]&&Object.keys(LAY[v]).some(function(k){return !isMetaKey(k)}))}
 function refWidthFor(L,its,W){
@@ -7725,7 +7726,9 @@ function apply(v){
   var its=items(v),W=rt.clientWidth,L=LAY[v];
   var OFF=rt.classList.contains('cv-canvas')?offOf(rt):headOff(rt);rt.style.setProperty('--cvoff',OFF+'px');
   if(L&&L.ph){var ph=L.ph,mn=1e9;delete L.ph;Object.keys(L).forEach(function(k){if(!isMetaKey(k)&&L[k]&&typeof L[k].y==='number')mn=Math.min(mn,L[k].y)});if(mn<1e9){var sh=Math.min(mn,Math.round(ph.y+ph.h+GAP));if(sh>0)Object.keys(L).forEach(function(k){if(!isMetaKey(k)&&L[k]&&typeof L[k].y==='number')L[k].y=Math.max(0,L[k].y-sh)})}saveLay()}
+  var isNewLay=false;
   if(!L){
+    isNewLay=true;
     L=LAY[v]={_refW:Math.round(W)};var rr=rt.getBoundingClientRect();
     its.forEach(function(o){var r=o.el.getBoundingClientRect();L[o.key]={x:r4((r.left-rr.left)/W),y:Math.max(0,Math.round(r.top-rr.top-OFF)),w:r4(r.width/W),h:Math.round(r.height)}});
     var arr0=its.map(function(o){var q=px(L[o.key],W);q.k=o.key;return q});compactRects(arr0,W,GAP);
@@ -7741,7 +7744,17 @@ function apply(v){
   var layW=(!isEditing&&scale<1)?refW:W;
   var fresh=its.filter(function(o){return!L[o.key]});
   if(fresh.length){rt.classList.add('cv-canvas');place(v,fresh,L,layW,its);if(!L._refW)L._refW=Math.round(layW);saveLay()}
-  if(isEditing&&!drag&&fitRects(its,L,W)){L._refW=Math.round(W);saveLay()}
+  if(isEditing&&!drag){
+    if(fitRects(its,L,W)){
+      /* first-time layout: min sizes may have grown after the initial compact, so re-flow once to keep even gaps */
+      if(isNewLay){
+        var arr1=its.filter(function(o){return L[o.key]}).map(function(o){var p=px(L[o.key],W);p.k=o.key;return p});
+        compactRects(arr1,W,GAP);
+        arr1.forEach(function(a){var oz=L[a.k]&&L[a.k].z,rec={x:r4(a.x/W),y:Math.round(a.y),w:r4(a.w/W),h:Math.round(a.h)};if(oz)rec.z=oz;L[a.k]=rec});
+      }
+      L._refW=Math.round(W);saveLay();
+    }
+  }
   its.forEach(function(o){var r=L[o.key],p=px(r,layW);o.el.classList.add('cv-item');setVars(o.el,p.x,p.y,p.w,p.h,scale);o.el.style.zIndex=zOf(L,o.key)});
   rt.classList.add('cv-canvas');setHeight(rt,L,its,0,scale);
   if(v==='dash')document.documentElement.removeAttribute('data-cvhold');
@@ -7759,7 +7772,7 @@ function schAll(){VIEWS.forEach(function(v){var rt=root(v);if(rt&&(rt.classList.
 /* ---------- edit boxes ---------- */
 function labelOf(o){
   var M={'c:pomo-timer':'Timer','ssrCard':'NSDR audio','ph':'Page title','hero':'Header','cal':'Calendar'};if(M[o.key])return M[o.key];
-  var t=o.el.querySelector('.ct,.clhead .t,.cna,.ph-t,.tag');
+  var t=o.el.querySelector('.ct,.clhead .t,.cna,.ph-t,.bd-dh-t,.tag');
   var s=t?(t.textContent||'').replace(/\s+/g,' ').trim():'';
   if(!s)s=o.key.replace(/^(t:|c:)/,'').replace(/^dw-/,'');
   return s.slice(0,26)||'Widget';
@@ -7945,7 +7958,7 @@ function boot(){
   VIEWS.forEach(function(v){var rt=root(v);if(rt)mo.observe(rt,{childList:true})});
   var rz=0;window.addEventListener('resize',function(){if(rz)return;rz=requestAnimationFrame(function(){rz=0;if(!MQ()&&editing)exitEdit();VIEWS.forEach(function(v){var rt=root(v);if(rt&&(rt.classList.contains('on')||rt.classList.contains('cv-canvas'))){try{apply(v)}catch(e){console.warn('canvas',e)}}})})});
   document.addEventListener('keydown',function(e){if(e.key==='Escape'&&editing&&!drag)exitEdit()});
-  function flushLay(){if(saveT){clearTimeout(saveT);saveT=0;try{if(layChanged())S.s(layKey(),LAY)}catch(e){}}}
+  function flushLay(){if(saveT){clearTimeout(saveT);saveT=0;try{if(layChanged())S.s(layKey(),JSON.parse(JSON.stringify(LAY)))}catch(e){}}}
   window.addEventListener('pagehide',flushLay);document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')flushLay()});
   setTimeout(schAll,150);setTimeout(schAll,800);
 }

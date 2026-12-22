@@ -4091,7 +4091,13 @@
       return;
     }
     if (typeof _supaP !== 'undefined' && _supaP && typeof _supaP.then === 'function') {
-      _supaP.then(() => watchAccountAuth(0)).catch(() => {});
+      const pending = _supaP;
+      // Only re-arm once the client is actually ready. Re-entering watchAccountAuth(0) while
+      // _supaP is still a resolved-false promise queued microtasks forever and froze the app
+      // when Supabase could not load (offline / blocked CDN on a signed-in cold start).
+      pending.then((ok) => {
+        if (ok && typeof supa !== 'undefined' && supa && supa.auth) watchAccountAuth(0);
+      }).catch(() => {});
     }
     const delays = [300, 700, 1200, 2000, 3000, 5000];
     if (attempt < delays.length) {

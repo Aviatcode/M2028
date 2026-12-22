@@ -6,7 +6,7 @@
     ai:'#aiList>.ci,#v-ai>.card',
     sched:'#schedPanel-timetable,#schedPanel-calendar',
     road:'#roadInfo,#roadEl>.card',
-    body:'.g2 .card,#dailyCheckCard,#fitPlanCard,#bdLogDrawer,#bdMilesDrawer,#actRemCard',
+    /* body is owned by the canvas layout engine (m_freeLayout); legacy flBox/flOrder must never reshape its cards */
     period:'.g2>div>.wc'
   };
   var GAP=16;

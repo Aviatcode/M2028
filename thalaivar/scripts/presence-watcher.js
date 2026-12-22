@@ -611,12 +611,20 @@ const GRACE_MS = envInt('THALAIVAR_PRESENCE_GRACE_SECONDS', 90, 0, 3600) * 1000;
 const STALE_MS = envInt('THALAIVAR_PRESENCE_STALE_SECONDS', 600, 60, 86400) * 1000;
 const healMs = envInt('THALAIVAR_PRESENCE_HEALTH_SECONDS', 60, 20, 3600) * 1000;
 const retryMs = envInt('THALAIVAR_PRESENCE_RETRY_SECONDS', 30, 5, 3600) * 1000;
+const AUTOSTART = envInt('THALAIVAR_PRESENCE_AUTOSTART', 1, 0, 1) === 1;
 const startTimeoutMs = 5 * 60 * 1000;
 const stopTimeoutMs = 2 * 60 * 1000;
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
   console.error('THALAIVAR presence watcher needs SUPABASE_URL and SUPABASE_ANON_KEY in thalaivar/.env.');
   process.exit(1);
+}
+
+// When auto-start is off, the watcher must never bring THALAIVAR up on its own.
+// This keeps the app's "THALAIVAR is off" switch authoritative for the account.
+if (!AUTOSTART) {
+  console.error('THALAIVAR auto-start is disabled (THALAIVAR_PRESENCE_AUTOSTART=0). Not activating.');
+  process.exit(0);
 }
 
 acquireLock();

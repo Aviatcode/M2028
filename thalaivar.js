@@ -4053,7 +4053,7 @@
     state.endpoint = lsGet(LS.endpoint) || defaultEndpoint();
     state.token = ssGet(LS.token) || lsGet(LS.token) || '';
     state.model = lsGet(LS.model) || '';
-    state.enabled = lsGet(LS.enabled) !== '0';
+    state.enabled = lsGet(LS.enabled) === '1';
     state.shareContext = lsGet(LS.shareContext) !== '0';
     state.conversationId = lsGet(LS.conversation) || null;
   }
@@ -4149,7 +4149,7 @@
 
     window.addEventListener('storage', (event) => {
       if (event.key === LS.enabled) {
-        setEnabled(event.newValue !== '0');
+        setEnabled(event.newValue === '1');
       }
     });
     window.addEventListener('online', refreshOnResume);

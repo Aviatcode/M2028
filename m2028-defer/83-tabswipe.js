@@ -151,7 +151,7 @@ function formOwnsGesture(el){
 }
 
 function drawArmCandidate(el,x){
-  if(!isDrawOpen()||drawArmed||drawPresent())return false;
+  if(!isDrawOpen()||drawLocked)return false;
   if(!el||!el.closest||!el.closest('#dr-stage'))return false;
   if(el.closest('button,a,input,textarea,select,[contenteditable="true"],[contenteditable=""],.dr-top,.dr-props,.dr-side,.dr-bl,.dr-br,.dr-pbar,.dr-drop,[data-tab-swipe="off"]'))return false;
   var p=root.getAttribute('data-navpos');
@@ -169,17 +169,17 @@ function swipedControl(el,dx,sx){
   if(inHorizontalScroller(el,dx))return true;
   return false;
 }
-function twoFingerBlocked(el,dx,sx){return swipedControl(el,dx,sx)}
+function twoFingerBlocked(el,dx,sx){
+  if(isDrawOpen()&&drawLocked&&el&&el.closest&&el.closest('#dr-stage'))return true;
+  return swipedControl(el,dx,sx);
+}
 function oneFingerBlocked(el,dx,sx){
   if(swipedControl(el,dx,sx))return true;
   if(isDrawOpen()){
-    if(drawPresent())return true;
     var inStage=!!(el.closest&&el.closest('#dr-stage'));
     if(inStage){
-      if(!drawArmed)return false;                       /* not drawing yet: swipe between tabs */
-      var left=sx>=EDGE_DRAW_MIN&&sx<=EDGE_DRAW_MAX;
-      var right=sx>=W.innerWidth-EDGE_DRAW_MAX&&sx<=W.innerWidth-EDGE_DRAW_MIN;
-      return !(left||right);                            /* while drawing: only the edge swipes */
+      if(!drawLocked)return false;                      /* unlocked: swipe freely even over notes/drawings */
+      return true;                                      /* locked in Draw: let canvas own all gestures */
     }
     if(el.closest&&el.closest('.dr-top,.dr-props,.dr-side,.dr-bl,.dr-br,.dr-pbar,.dr-drop'))return true;
   }
@@ -236,13 +236,23 @@ function beginVisual(){
   el.style.willChange='transform';
   root.classList.add('m2028-swiping');
 }
-function dragVisual(px){
+function rubber(px,maxPull){
+  var a=Math.abs(px);
+  if(a<0.1)return 0;
+  return (px<0?-1:1)*maxPull*(1-1/(a/(maxPull*1.9)+1));
+}
+function dragVisual(px,atEdge){
   if(!S.el)beginVisual();
   if(!S.el)return;
   var dir=px<0?1:-1;
-  var has=!!targetId(dir);
-  var lim=has?width()*0.62:width()*0.12;
-  S.tx=Math.max(-lim,Math.min(lim,px));
+  var has=atEdge?false:!!targetId(dir);
+  if(has){
+    var lim=width()*0.62;
+    S.tx=Math.max(-lim,Math.min(lim,px));
+  }else{
+    var maxPull=Math.min(36,Math.max(18,width()*0.075));
+    S.tx=rubber(px,maxPull);
+  }
   if(!S.raf)S.raf=requestAnimationFrame(paint);
 }
 function springBack(){
@@ -251,19 +261,25 @@ function springBack(){
   if(S.raf){cancelAnimationFrame(S.raf);S.raf=0}
   var from=S.x||S.tx;
   cancelAnim();
-  resetEl(el);
   S.el=null;S.x=0;S.tx=0;
-  if(Math.abs(from)<1||reduced()||!el.animate){finishClass();S.busyUntil=now()+150;return}
-  S.busyUntil=now()+200;
-  S.anim=el.animate(
-    [{transform:'translate3d('+from+'px,0,0)'},{transform:'translate3d(0,0,0)'}],
-    {duration:180,easing:'cubic-bezier(.22,.8,.3,1)'}
+  if(Math.abs(from)<0.5||reduced()||!el.animate){resetEl(el);finishClass();S.busyUntil=now()+100;return}
+  S.busyUntil=now()+120;
+  el.style.transition='none';
+  el.style.willChange='transform';
+  var dur=Math.min(280,Math.max(190,Math.round(170+Math.abs(from)*2.4)));
+  var anim=el.animate(
+    [{transform:'translate3d('+from.toFixed(2)+'px,0,0)'},{transform:'translate3d(0,0,0)'}],
+    {duration:dur,easing:'cubic-bezier(.16,1,.3,1)'}
   );
-  S.anim.onfinish=function(){
-    if(S.anim===this)S.anim=null;
-    el.style.willChange='';finishClass();
+  S.anim=anim;
+  el.style.transform='';
+  var done=function(){
+    if(S.anim===anim)S.anim=null;
+    resetEl(el);
+    finishClass();
   };
-  S.anim.oncancel=function(){if(S.anim===this)S.anim=null};
+  anim.onfinish=done;
+  anim.oncancel=done;
 }
 
 function blockClickAt(x,y,sx,sy){
@@ -332,34 +348,52 @@ function commit(dir){
 }
 
 /* ------------------------------------------------------------------ */
-/* Draw: first tap arms finger drawing. Two-finger swipe always works. */
+/* Draw: unlocked by default so you can swipe freely over notes/art.  */
+/* Double-tap (or top-right Lock button) locks into Draw interaction. */
 /* ------------------------------------------------------------------ */
-var drawArmed=false;
+var drawLocked=false,lastDrawTapAt=0,lastDrawTapX=0,lastDrawTapY=0;
+function syncDrawLockBtn(){
+  try{if(typeof W.m2028SyncDrawLock==='function')W.m2028SyncDrawLock(drawLocked)}catch(e){}
+  try{
+    var r=D.getElementById('dr-root');
+    if(r)r.classList.toggle('dr-swipe-locked',!!drawLocked);
+  }catch(e){}
+}
 function drawToast(msg){
   var r=D.getElementById('dr-root');if(!r)return;
   var old=r.querySelector('.dr-swipe-toast');if(old)old.remove();
   var t=D.createElement('div');t.className='dr-toast dr-swipe-toast';t.style.zIndex='30';t.textContent=msg;r.appendChild(t);
-  setTimeout(function(){if(t.parentNode)t.parentNode.removeChild(t)},3800);
+  setTimeout(function(){if(t.parentNode)t.parentNode.removeChild(t)},3200);
+}
+function setDrawLocked(on,quiet){
+  drawLocked=!!on;
+  if(!drawLocked)cancelDraw();
+  syncDrawLockBtn();
+  if(!quiet){
+    drawToast(drawLocked
+      ?'Locked in Draw — tap top-right Unlock to swipe tabs'
+      :'Unlocked — swipe freely over Draw · double-tap to draw');
+  }
+  return drawLocked;
 }
 function drawAnnounce(){
   setTimeout(function(){
-    if(isDrawOpen()&&!drawArmed&&!drawPresent())drawToast('Two-finger swipe changes tabs · tap once to draw · edge swipe works too');
-  },500);
+    syncDrawLockBtn();
+    if(isDrawOpen()&&!drawLocked)drawToast('Swipe freely to switch tabs · double-tap to draw · top-right Lock stays here');
+  },360);
 }
-/* Every visit to Draw starts with drawing off, so one finger can always swipe the page first.
-   Copying the existing chain markers keeps the Notes / Draw / Solid tab wrappers working. */
+/* Every visit to Draw starts unlocked so you can always swipe freely past it. */
 try{
   var _vwCache=null;
   var sv=W.showV;
   if(typeof sv==='function'&&!sv.__swipeArm){
     var armWrap=function(id){
-      /* Drop swipe-only animation locks from previous views, so a later tap still gets its animation. */
       try{
         if(!_vwCache)_vwCache=D.querySelectorAll('.vw');
         for(var i=0;i<_vwCache.length;i++)if(_vwCache[i].style&&_vwCache[i].style.animation)_vwCache[i].style.animation='';
       }catch(e){}
       var r=sv.apply(this,arguments);
-      try{drawArmed=false;if(id==='draw')drawAnnounce()}catch(e){}
+      try{drawLocked=false;lastDrawTapAt=0;syncDrawLockBtn();if(id==='draw')drawAnnounce()}catch(e){}
       return r;
     };
     armWrap.__swipeArm=1;
@@ -368,13 +402,18 @@ try{
   }
 }catch(e){}
 
-/* Stop the Draw engine from receiving the first touch until drawing is armed. Touch events still
-   flow normally, so the same tap can arm drawing and the same swipe can change tabs. */
+/* While unlocked, block canvas drawing strokes on #dr-stage so swiping works cleanly over notes/drawings.
+   Double-click on desktop locks into Draw immediately; double-tap on touch locks into Draw below. */
 D.addEventListener('pointerdown',function(e){
-  if(e.pointerType!=='touch')return;
-  if(!appActive())return;
+  if(!appActive()||!isDrawOpen()||drawLocked)return;
   if(!drawArmCandidate(e.target,e.clientX))return;
   try{e.stopPropagation()}catch(_){}
+},true);
+D.addEventListener('dblclick',function(e){
+  if(!appActive()||!isDrawOpen()||drawLocked)return;
+  if(!drawArmCandidate(e.target,e.clientX))return;
+  try{e.preventDefault();e.stopPropagation()}catch(_){}
+  setDrawLocked(true);
 },true);
 
 /* ------------------------------------------------------------------ */
@@ -492,7 +531,8 @@ function handleTwo(e){
   if(e.cancelable)e.preventDefault();
   try{e.stopPropagation()}catch(_){}
   if(G.fired)return;
-  dragVisual(dx*(targetId(dx<0?1:-1)?0.82:0.12));
+  var has2=!!targetId(dx<0?1:-1);
+  dragVisual(has2?dx*0.82:dx,!has2);
   if(maybeCommit(dx,dy,dt,cx,cy,G.sx,G.sy)){
     G.fired=true;G.locked=true;
   }
@@ -516,7 +556,8 @@ function handleOne(e){
   if(e.cancelable)e.preventDefault();
   try{e.stopPropagation()}catch(_){}
   if(G.fired)return;
-  dragVisual(dx*(targetId(dx<0?1:-1)?0.85:0.12));
+  var has1=!!targetId(dx<0?1:-1);
+  dragVisual(has1?dx*0.85:dx,!has1);
   if(maybeCommit(dx,dy,now()-G.t0,t.clientX,t.clientY,G.sx,G.sy)){
     G.fired=true;G.locked=true;   /* switch at the threshold, not after the finger is lifted */
   }
@@ -551,12 +592,15 @@ function onTouchEnd(e){
       if(!G.fired)springBack();
     }else if(!G.invalid&&G.drawArm){
       var moved=Math.hypot(G.lx-G.sx,G.ly-G.sy);
-      if(moved<12&&now()-G.t0<800){
-        drawArmed=true;
-        var st=drawState();
-        if(st&&st.penSeen&&!st.fingerDraw)st.fingerDraw=true;
-        drawToast('Drawing enabled — one finger draws. Two-finger swipe or edge swipe changes tabs.');
-        blockClickAt(G.lx,G.ly,G.sx,G.sy);
+      var tNow=now();
+      if(moved<14&&tNow-G.t0<450){
+        if(lastDrawTapAt&&(tNow-lastDrawTapAt<=340)&&Math.hypot(G.lx-lastDrawTapX,G.ly-lastDrawTapY)<=30){
+          lastDrawTapAt=0;
+          setDrawLocked(true);
+          blockClickAt(G.lx,G.ly,G.sx,G.sy);
+        }else{
+          lastDrawTapAt=tNow;lastDrawTapX=G.lx;lastDrawTapY=G.ly;
+        }
       }
     }
     lockGesture();
@@ -599,6 +643,7 @@ function wheelScrollerRoom(el,dx){
 }
 function wheelBlocked(el,dx){
   if(!el||el.nodeType!==1)return false;
+  if(isDrawOpen()&&drawLocked&&el.closest&&el.closest('#dr-stage'))return true;
   if(formOwnsGesture(el))return true;
   return wheelScrollerRoom(el,dx);
 }
@@ -690,7 +735,12 @@ function onWheel(e){
   try{e.stopPropagation()}catch(_){}
   Wg.dir=Wg.accX>0?1:-1;
   var has=!!targetId(Wg.dir);
-  dragVisual(-Wg.accX*(has?0.55:0.14));
+  if(!has){
+    if(Math.abs(Wg.accX)>180)Wg.accX=(Wg.accX>0?1:-1)*180;
+    dragVisual(-Wg.accX,true);
+  }else{
+    dragVisual(-Wg.accX*0.55,false);
+  }
   if(has&&!busy()&&ax>=WHEEL_COMMIT){
     Wg.locked=true;Wg.commitAt=et;
     Wg.phase='idle';Wg.accX=0;Wg.accY=0;
@@ -709,7 +759,10 @@ D.addEventListener('wheel',onWheel,{capture:true,passive:false});
 W.M2028TabSwipe={
   __engine:VERSION,
   version:VERSION,
-  armed:function(){return drawArmed},
+  armed:function(){return drawLocked},
+  isDrawLocked:function(){return drawLocked},
+  setDrawLocked:function(on,quiet){return setDrawLocked(on,quiet)},
+  toggleDrawLock:function(){return setDrawLocked(!drawLocked)},
   locked:function(){return swipeLocked()},
   debug:function(on){
     DEBUG=!!on;

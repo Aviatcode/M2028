@@ -3926,29 +3926,84 @@ html body:not(.journal) :is(.tnb .nb, .bnb .bnbt) {
   }
 }
 
-/* Compact Body (#v-body): side-by-side Today's Check + Your Plan + balanced drawers (half the height!) */
+/* Refined Body (#v-body): balanced equal-height top cards + unified full-width shadcn/ui Accordion Card */
 #v-body:not(.cv-canvas).on {
-  max-width: 1080px !important;
+  max-width: 980px !important;
   margin-inline: auto !important;
 }
-#v-body .bd-check, #v-body .bd-plan { margin-bottom: 0 !important; padding: 12px 14px !important; }
-#v-body .bd-drawer-hd { padding: 10px 13px !important; }
-#v-body .bd-drawer-bd { padding: 10px 13px 12px !important; }
+#v-body .bd-check, #v-body .bd-plan {
+  margin-bottom: 0 !important;
+  padding: 16px 18px !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+#v-body .bd-plan-acts {
+  margin-top: auto !important;
+  padding-top: 10px !important;
+  gap: 8px !important;
+}
+#v-body .bd-drawers {
+  display: block !important;
+  height: auto !important;
+  align-self: start !important;
+  border-radius: var(--sc-r-card, 12px) !important;
+  border: 1px solid var(--sc-border, color-mix(in srgb, var(--tx) 12%, transparent)) !important;
+  background: color-mix(in srgb, var(--s1) 80%, transparent) !important;
+  overflow: hidden !important;
+  box-shadow: var(--sc-shadow) !important;
+}
+#v-body .bd-drawers > .bd-drawer {
+  display: block !important;
+  height: auto !important;
+  min-height: 0 !important;
+  flex: 0 0 auto !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  margin: 0 !important;
+}
+#v-body .bd-drawers > .bd-drawer + .bd-drawer {
+  border-top: 1px solid var(--sc-border, color-mix(in srgb, var(--tx) 12%, transparent)) !important;
+}
+#v-body .bd-drawer-hd {
+  padding: 13px 18px !important;
+  gap: 12px !important;
+}
+#v-body .bd-drawer-bd { padding: 14px 18px 16px !important; }
 @media (min-width: 860px) {
   html body #v-body:not(.cv-canvas).on {
     display: grid !important;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) !important;
-    gap: 12px !important;
-    align-items: start !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr) !important;
+    gap: 14px !important;
+    align-items: stretch !important;
   }
-  html body #v-body:not(.cv-canvas).on > .bd-ph { grid-column: 1 / -1 !important; margin-bottom: 0 !important; }
+  html body #v-body:not(.cv-canvas).on > .bd-ph {
+    grid-column: 1 / -1 !important;
+    margin-bottom: 0 !important;
+  }
+  html body #v-body:not(.cv-canvas).on > .bd-check,
+  html body #v-body:not(.cv-canvas).on > .bd-plan {
+    height: 100% !important;
+    align-self: stretch !important;
+  }
   html body #v-body:not(.cv-canvas).on > .bd-drawers {
     grid-column: 1 / -1 !important;
-    display: grid !important;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)) !important;
-    gap: 10px !important;
-    align-items: start !important;
   }
+}
+
+/* Draw top-right swipe-lock button (#dr-tablock) + tight 320px toolbar fit */
+html body #v-draw .dr-tablock.on {
+  background: color-mix(in srgb, var(--ai) 22%, var(--dr-pan, var(--s2))) !important;
+  border-color: color-mix(in srgb, var(--ai) 65%, transparent) !important;
+  color: var(--ai) !important;
+}
+@media (max-width: 440px) {
+  html body #v-draw .dr-top { gap: 3px !important; padding: 0 3px !important; }
+  html body #v-draw .dr-tr { gap: 3px !important; }
+  html body #v-draw .dr-btn { width: 31px !important; height: 31px !important; }
+  html body #v-draw .dr-tbtn { width: 30px !important; height: 30px !important; }
 }
 /* Compact Block, UPSC banner, Roadmap banner & Notes spacing */
 #v-block .mbk-card, #v-block .mbk-msg { max-width: 820px; margin-inline: auto; padding: 14px 16px !important; }
@@ -8646,10 +8701,10 @@ window.__fit={refit:sched,all:function(){sched(null)}};
     {k:'notes',files:['m2028-defer/55-notes.js?v=72'],tabs:['notes']},
     {k:'journal',files:['m2028-defer/74-jn.js?v=72']},
     {k:'period',files:['m2028-defer/18-period.js?v=72'],tabs:['period']},
-    {k:'extras',files:['m2028-defer/17-roadedit.js?v=72','m2028-defer/61-extras.js?v=72','m2028-defer/62-st-sync.js?v=72','m2028-defer/64-forget-device.js?v=72','m2028-defer/65-install-help.js?v=72','m2028-defer/66-reset-guest.js?v=72','m2028-defer/67-leftover-wipe.js?v=72','m2028-defer/68-delete-account.js?v=72','m2028-defer/69-notes-owner.js?v=72','m2028-defer/70-installcheck.js?v=72','m2028-defer/75-ssr-guard.js?v=72','m2028-defer/77-ssr-release.js?v=72','m2028-defer/83-tabswipe.js?v=79','m2028-defer/91-force-sync.js?v=72','m2028-defer/94-activity-reminders.js?v=72']},
+    {k:'extras',files:['m2028-defer/17-roadedit.js?v=72','m2028-defer/61-extras.js?v=72','m2028-defer/62-st-sync.js?v=72','m2028-defer/64-forget-device.js?v=72','m2028-defer/65-install-help.js?v=72','m2028-defer/66-reset-guest.js?v=72','m2028-defer/67-leftover-wipe.js?v=72','m2028-defer/68-delete-account.js?v=72','m2028-defer/69-notes-owner.js?v=72','m2028-defer/70-installcheck.js?v=72','m2028-defer/75-ssr-guard.js?v=72','m2028-defer/77-ssr-release.js?v=72','m2028-defer/83-tabswipe.js?v=80','m2028-defer/91-force-sync.js?v=72','m2028-defer/94-activity-reminders.js?v=72']},
     {k:'block',files:['m2028-defer/50-block-ui.js?v=72','m2028-defer/51-ext-downloader.js?v=72'],tabs:['block'],onDemand:true},
     {k:'fitness',files:['m2028-defer/92-fitness.js?v=72'],tabs:['body'],rerender:'renderBody',onDemand:true},
-    {k:'draw',files:['m2028-defer/81-draw.js?v=72'],tabs:['draw'],onDemand:true}
+    {k:'draw',files:['m2028-defer/81-draw.js?v=80'],tabs:['draw'],onDemand:true}
   ];
   var CHAIN=['launch','notes','journal','period','extras'];
   var BY_K={}, TAB_TO_K={};

@@ -37,7 +37,7 @@ importScripts('reminders-sw.js?v=55'); // background task + medicine reminders (
 // it only shows what the page last told it to. If the browser suspends the
 // page for a long time the notification stops updating until the app reopens.
 
-const VERSION = 'v79';
+const VERSION = 'v80';
 const SHELL_CACHE = 'm2028-shell-' + VERSION;
 const LIB_CACHE = 'm2028-lib-' + VERSION;
 const SHELL_FILES = [
@@ -120,8 +120,8 @@ const SHELL_FILES = [
   "m2028-defer/77-ssr-release.js?v=72",
   "m2028-defer/78-v25.js?v=72",
   "m2028-defer/80-fix-menu-journal.js?v=72",
-  "m2028-defer/81-draw.js?v=72",
-  "m2028-defer/83-tabswipe.js?v=79",
+  "m2028-defer/81-draw.js?v=80",
+  "m2028-defer/83-tabswipe.js?v=80",
   "m2028-defer/84-ext-theme.js?v=72",
   "m2028-defer/85-thalaivar-loader.js?v=72",
   "m2028-defer/87-thalaivar-cfg.js?v=72",

@@ -1371,13 +1371,14 @@ function build(host){
       '<svg class="dr-arrow a3" viewBox="0 0 80 90"><path d="M10 10C50 12 62 35 60 78M60 78l-10-13M60 78l12-11"/></svg><div class="dr-hintx h3">Shortcuts &amp;<br>help</div>'+
     '</div></div>'+
   '<div class="dr-top"><button class="dr-btn" id="dr-menu" title="Menu">'+ic('menu')+'</button><button class="dr-btn dr-narrow" id="dr-style" title="Style">'+ic('style')+'</button><div class="dr-tb" id="dr-tb"></div>'+
-    '<div class="dr-tr"><button class="dr-btn" id="dr-full" title="Full screen">'+ic('full')+'</button><button class="dr-btn" id="dr-libbtn" title="Library & search">'+ic('book')+'</button></div></div>'+
+    '<div class="dr-tr"><button class="dr-btn dr-tablock" id="dr-tablock" title="Lock into Draw (pause tab swipe)" aria-label="Lock into Draw" aria-pressed="false">'+ic('lock')+'</button><button class="dr-btn" id="dr-full" title="Full screen">'+ic('full')+'</button><button class="dr-btn" id="dr-libbtn" title="Library & search">'+ic('book')+'</button></div></div>'+
   '<div class="dr-hint" id="dr-hint"></div>'+
   '<div class="dr-props" id="dr-props"></div>'+
   '<div class="dr-bl"><div class="dr-grp"><button data-z="out" title="Zoom out">'+ic('minus',16)+'</button><button data-z="reset" id="dr-zl" title="Reset zoom">100%</button><button data-z="in" title="Zoom in">'+ic('plus',16)+'</button></div>'+
     '<div class="dr-grp"><button id="dr-undo" title="Undo (Ctrl+Z)">'+ic('undo',18)+'</button><button id="dr-redo" title="Redo (Ctrl+Shift+Z)">'+ic('redo',18)+'</button></div></div>'+
   '<div class="dr-br"><button class="dr-btn" id="dr-help" title="Help">'+ic('help')+'</button></div>'+
   '<div class="dr-side" id="dr-side"></div><div class="dr-pbar" id="dr-pbar"></div><div class="dr-drop"><span>Drop it here to add it to the canvas</span></div>';
+  window.m2028SyncDrawLock=function(locked){var b=$('#dr-tablock',root);if(!b)return;b.classList.toggle('on',!!locked);b.setAttribute('aria-pressed',locked?'true':'false');b.title=locked?'Unlock tab swipe (allow swiping over Draw)':'Lock into Draw (pause tab swipe)';b.setAttribute('aria-label',locked?'Unlock tab swipe':'Lock into Draw');b.innerHTML=ic(locked?'locked':'lock')};
   host.appendChild(root);
   stage=$('#dr-stage',root);cv=$('#dr-cv',root);ta=$('#dr-ta',root);ctx=cv.getContext('2d');
   root.addEventListener('click',onUiClick);
@@ -1389,8 +1390,9 @@ function onUiClick(e){
   var id=t.id;
   if(id==='dr-menu')return toggleMenu(t);
   if(id==='dr-style'){root.classList.toggle('dr-props-open');return}
+  if(id==='dr-tablock'){try{window.M2028TabSwipe&&window.M2028TabSwipe.toggleDrawLock&&window.M2028TabSwipe.toggleDrawLock()}catch(e){}return}
   if(id==='dr-full'){S.full=!S.full;root.classList.toggle('dr-full',S.full);t.innerHTML=ic(S.full?'unfull':'full');layout();return}
-  if(id==='dr-libbtn'){toggleSide();return}
+  if(id==='dr-libbtn'){toggleSide();return}
   if(id==='dr-help')return openHelp();
   if(id==='dr-undo')return undo();if(id==='dr-redo')return redo();
   if(t.dataset.z){if(t.dataset.z==='in')zoomBy(1.25);else if(t.dataset.z==='out')zoomBy(.8);else zoomAt(cssW/2,cssH/2,1);return}

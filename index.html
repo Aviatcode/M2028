@@ -372,6 +372,10 @@ html[data-navpos="right"] .sdbar{right:0;border-left:1px solid var(--b)}
 .navpos-grid button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 4px}
 .navpos-grid button span.ic2{font-size:16px;line-height:1}
 .navpos-grid button span.lb2{font-size:10.5px}
+/* Top tab row must stay hidden whenever the bar lives at Bottom / Left / Right,
+   even while the Cover Flow nav injects its higher-specificity pill display rule. */
+html[data-navpos="bottom"] #tnbNav,html[data-navpos="left"] #tnbNav,html[data-navpos="right"] #tnbNav,
+html[data-navpos="bottom"] body #tnbNav.cf-nav,html[data-navpos="left"] body #tnbNav.cf-nav,html[data-navpos="right"] body #tnbNav.cf-nav{display:none!important}
 </style>
 
 <style id="m2028-launch-css">
@@ -8766,7 +8770,7 @@ window.__fit={refit:sched,all:function(){sched(null)}};
     {k:'notes',files:['m2028-defer/55-notes.js?v=72'],tabs:['notes']},
     {k:'journal',files:['m2028-defer/74-jn.js?v=72']},
     {k:'period',files:['m2028-defer/18-period.js?v=72'],tabs:['period']},
-    {k:'extras',files:['m2028-defer/17-roadedit.js?v=72','m2028-defer/61-extras.js?v=72','m2028-defer/62-st-sync.js?v=72','m2028-defer/64-forget-device.js?v=72','m2028-defer/65-install-help.js?v=72','m2028-defer/66-reset-guest.js?v=72','m2028-defer/67-leftover-wipe.js?v=72','m2028-defer/68-delete-account.js?v=72','m2028-defer/69-notes-owner.js?v=72','m2028-defer/70-installcheck.js?v=72','m2028-defer/75-ssr-guard.js?v=72','m2028-defer/77-ssr-release.js?v=72','m2028-defer/83-tabswipe.js?v=80','m2028-defer/91-force-sync.js?v=72','m2028-defer/94-activity-reminders.js?v=72']},
+    {k:'extras',files:['m2028-defer/17-roadedit.js?v=72','m2028-defer/61-extras.js?v=72','m2028-defer/62-st-sync.js?v=72','m2028-defer/64-forget-device.js?v=72','m2028-defer/65-install-help.js?v=72','m2028-defer/66-reset-guest.js?v=72','m2028-defer/67-leftover-wipe.js?v=72','m2028-defer/68-delete-account.js?v=72','m2028-defer/69-notes-owner.js?v=72','m2028-defer/70-installcheck.js?v=72','m2028-defer/75-ssr-guard.js?v=72','m2028-defer/77-ssr-release.js?v=72','m2028-defer/83-tabswipe.js?v=81','m2028-defer/91-force-sync.js?v=72','m2028-defer/94-activity-reminders.js?v=72']},
     {k:'block',files:['m2028-defer/50-block-ui.js?v=72','m2028-defer/51-ext-downloader.js?v=72'],tabs:['block'],onDemand:true},
     {k:'fitness',files:['m2028-defer/92-fitness.js?v=72'],tabs:['body'],rerender:'renderBody',onDemand:true},
     {k:'draw',files:['m2028-defer/81-draw.js?v=80'],tabs:['draw'],onDemand:true}

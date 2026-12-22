@@ -50,7 +50,6 @@ function isDrawOpen(){var v=viewEl('draw');return !!(v&&v.classList.contains('on
 function drawState(){try{return W.M2028Draw&&W.M2028Draw.state||null}catch(e){return null}}
 function drawPresent(){var s=drawState();return !!(s&&s.present)}
 function cancelDraw(){try{if(W.M2028Draw&&typeof W.M2028Draw.cancel==='function')W.M2028Draw.cancel()}catch(e){}}
-function vibrate(){try{if(navigator.vibrate)navigator.vibrate(6)}catch(e){}}
 /* Customizing pauses tab swipes: Customize modal open, or grid placement on Home.
    Closing the modal / leaving placement restores swiping immediately. */
 function swipeLocked(){
@@ -479,7 +478,6 @@ function maybeCommit(dx,dy,dt,x,y,startX,startY){
   if(!targetId(dir))return false;
   if(!pastThreshold(dx,dy,dt,G.two))return false;
   if(isDrawOpen())cancelDraw();
-  vibrate();
   blockClickAt(x,y,startX,startY);
   commit(dir);
   return true;
@@ -745,7 +743,6 @@ function onWheel(e){
     Wg.locked=true;Wg.commitAt=et;
     Wg.phase='idle';Wg.accX=0;Wg.accY=0;
     stopWheelTimer();wheelArm();
-    vibrate();
     if(isDrawOpen())cancelDraw();
     debug('commit dir='+Wg.dir);
     commit(Wg.dir);

@@ -27,8 +27,14 @@ import java.util.Set;
 
 /**
  * Shared local store + pending action queue + full Supabase REST sync
- * (with offline-first caching, automatic reconnect flush, & refresh_token renewal)
- * for M2028 Android Home-Screen Widget.
+ * (with offline-first caching and automatic reconnect flush) for the
+ * M2028 Android Home-Screen Widget.
+ *
+ * Auth model: the WebView app is the ONLY owner of the Supabase refresh token.
+ * The widget receives just a short-lived access token. When it expires (HTTP 401)
+ * widget actions stay queued locally and sync after the app pushes a fresh token.
+ * The widget must never call /auth/v1/token?grant_type=refresh_token: rotating the
+ * refresh token behind the app's back invalidates the app session and signs the user out.
  */
 public final class M2028WidgetStore {
     private static final String PREFS = "m2028_widget_prefs";
@@ -37,7 +43,6 @@ public final class M2028WidgetStore {
     private static final String KEY_AUTH = "auth_config_json";
     private static final int CONNECT_TIMEOUT_MS = 3500;
     private static final int READ_TIMEOUT_MS = 4500;
-    private static final Object AUTH_LOCK = new Object();
     private static final Object SYNC_LOCK = new Object();
     private static final Object STATE_LOCK = new Object();
 
@@ -122,7 +127,17 @@ public final class M2028WidgetStore {
     }
 
     public static void saveAuthConfig(Context ctx, JSONObject cfg) {
-        prefs(ctx).edit().putString(KEY_AUTH, cfg.toString()).apply();
+        if (cfg == null) return;
+        // Persist only what the widget needs. Never keep a refresh token on the native side
+        // (also strips any refresh token saved by older app versions).
+        JSONObject safe = new JSONObject();
+        try {
+            safe.put("url", cfg.optString("url", ""));
+            safe.put("anonKey", cfg.optString("anonKey", ""));
+            safe.put("accessToken", cfg.optString("accessToken", ""));
+            safe.put("userId", cfg.optString("userId", ""));
+        } catch (Exception ignored) {}
+        prefs(ctx).edit().putString(KEY_AUTH, safe.toString()).apply();
     }
 
     public static JSONObject getAuthConfig(Context ctx) {
@@ -424,7 +439,7 @@ public final class M2028WidgetStore {
         }
     }
 
-    /* ---------------- Supabase REST Sync with Refresh Token ---------------- */
+    /* ---------------- Supabase REST Sync (access token only, never rotates refresh token) ---------------- */
 
     private static String readBody(HttpURLConnection conn) throws Exception {
         int code = conn.getResponseCode();
@@ -434,54 +449,6 @@ public final class M2028WidgetStore {
             String line;
             while ((line = br.readLine()) != null) sb.append(line);
             return sb.toString();
-        }
-    }
-
-    private static JSONObject refreshAuthIfNeeded(Context ctx, JSONObject failedAuth) {
-        if (failedAuth == null) return null;
-        synchronized (AUTH_LOCK) {
-            JSONObject current = getAuthConfig(ctx);
-            if (current == null) return null;
-            String failedAccess = failedAuth.optString("accessToken");
-            String failedRefresh = failedAuth.optString("refreshToken");
-            String curAccess = current.optString("accessToken");
-            String curRefresh = current.optString("refreshToken");
-            // Another thread may already have rotated the refresh token; reuse its result.
-            if ((!curAccess.isEmpty() && !curAccess.equals(failedAccess))
-                    || (!curRefresh.isEmpty() && !curRefresh.equals(failedRefresh))) {
-                return current;
-            }
-            String url = current.optString("url");
-            String anon = current.optString("anonKey");
-            String refresh = current.optString("refreshToken");
-            if (url.isEmpty() || anon.isEmpty() || refresh.isEmpty()) return null;
-            HttpURLConnection conn = null;
-            try {
-                conn = (HttpURLConnection) new URL(url + "/auth/v1/token?grant_type=refresh_token").openConnection();
-                conn.setRequestMethod("POST");
-                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                conn.setReadTimeout(READ_TIMEOUT_MS);
-                conn.setDoOutput(true);
-                conn.setRequestProperty("apikey", anon);
-                conn.setRequestProperty("Content-Type", "application/json");
-                JSONObject body = new JSONObject().put("refresh_token", refresh);
-                try (OutputStream os = conn.getOutputStream()) {
-                    os.write(body.toString().getBytes(StandardCharsets.UTF_8));
-                }
-                if (conn.getResponseCode() != 200) return null;
-                JSONObject res = new JSONObject(readBody(conn));
-                String newAccess = res.optString("access_token");
-                if (newAccess.isEmpty()) return null;
-                current.put("accessToken", newAccess);
-                String newRefresh = res.optString("refresh_token");
-                if (!newRefresh.isEmpty()) current.put("refreshToken", newRefresh);
-                saveAuthConfig(ctx, current);
-                return current;
-            } catch (Exception ignored) {
-                return null;
-            } finally {
-                if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
-            }
         }
     }
 
@@ -509,79 +476,62 @@ public final class M2028WidgetStore {
         String anon = auth.optString("anonKey");
         String uid = auth.optString("userId");
         if (url.isEmpty() || anon.isEmpty() || uid.isEmpty()) return FetchResult.failure();
-        JSONObject curAuth = auth;
-        for (int attempt = 0; attempt < 2; attempt++) {
-            HttpURLConnection conn = null;
-            try {
-                String qUrl = url + "/rest/v1/user_data?select=data_value&user_id=eq."
-                        + URLEncoder.encode(uid, "UTF-8") + "&data_key=eq." + URLEncoder.encode(dataKey, "UTF-8");
-                conn = (HttpURLConnection) new URL(qUrl).openConnection();
-                conn.setRequestMethod("GET");
-                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                conn.setReadTimeout(READ_TIMEOUT_MS);
-                conn.setRequestProperty("apikey", anon);
-                conn.setRequestProperty("Authorization", "Bearer " + curAuth.optString("accessToken"));
-                int code = conn.getResponseCode();
-                if (code == 401 && attempt == 0) {
-                    curAuth = refreshAuthIfNeeded(ctx, curAuth);
-                    if (curAuth == null) return FetchResult.failure();
-                    continue;
-                }
-                if (code != 200) return FetchResult.failure();
-                JSONArray rows = new JSONArray(readBody(conn));
-                if (rows.length() == 0) return FetchResult.success(false, null);
-                JSONObject row = rows.optJSONObject(0);
-                if (row == null || !row.has("data_value")) return FetchResult.failure();
-                Object val = row.opt("data_value");
-                if (val == JSONObject.NULL) val = null;
-                return FetchResult.success(true, val);
-            } catch (Exception ignored) {
-                return FetchResult.failure();
-            } finally {
-                if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
-            }
+        HttpURLConnection conn = null;
+        try {
+            String qUrl = url + "/rest/v1/user_data?select=data_value&user_id=eq."
+                    + URLEncoder.encode(uid, "UTF-8") + "&data_key=eq." + URLEncoder.encode(dataKey, "UTF-8");
+            conn = (HttpURLConnection) new URL(qUrl).openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestProperty("apikey", anon);
+            conn.setRequestProperty("Authorization", "Bearer " + auth.optString("accessToken"));
+            int code = conn.getResponseCode();
+            // 401 (expired access token): fail without rotating tokens; queued actions wait for the app.
+            if (code != 200) return FetchResult.failure();
+            JSONArray rows = new JSONArray(readBody(conn));
+            if (rows.length() == 0) return FetchResult.success(false, null);
+            JSONObject row = rows.optJSONObject(0);
+            if (row == null || !row.has("data_value")) return FetchResult.failure();
+            Object val = row.opt("data_value");
+            if (val == JSONObject.NULL) val = null;
+            return FetchResult.success(true, val);
+        } catch (Exception ignored) {
+            return FetchResult.failure();
+        } finally {
+            if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
         }
-        return FetchResult.failure();
     }
 
     /** Upsert a row with its native JSON type (object/array/number/bool), never a stringified JSON blob. */
     private static boolean upsertKeyValue(Context ctx, JSONObject auth, String dataKey, Object dataValue) {
         if (auth == null) return false;
-        JSONObject curAuth = auth;
-        for (int attempt = 0; attempt < 2; attempt++) {
-            HttpURLConnection post = null;
-            try {
-                post = (HttpURLConnection) new URL(curAuth.optString("url") + "/rest/v1/user_data?on_conflict=user_id,data_key").openConnection();
-                post.setRequestMethod("POST");
-                post.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                post.setReadTimeout(READ_TIMEOUT_MS);
-                post.setDoOutput(true);
-                post.setRequestProperty("apikey", curAuth.optString("anonKey"));
-                post.setRequestProperty("Authorization", "Bearer " + curAuth.optString("accessToken"));
-                post.setRequestProperty("Content-Type", "application/json");
-                post.setRequestProperty("Prefer", "resolution=merge-duplicates,return=minimal");
-                JSONObject payload = new JSONObject();
-                payload.put("user_id", curAuth.optString("userId"));
-                payload.put("data_key", dataKey);
-                payload.put("data_value", dataValue);
-                payload.put("updated_at", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date()));
-                try (OutputStream os = post.getOutputStream()) {
-                    os.write(new JSONArray().put(payload).toString().getBytes(StandardCharsets.UTF_8));
-                }
-                int code = post.getResponseCode();
-                if (code == 401 && attempt == 0) {
-                    curAuth = refreshAuthIfNeeded(ctx, curAuth);
-                    if (curAuth == null) return false;
-                    continue;
-                }
-                return code >= 200 && code < 300;
-            } catch (Exception ignored) {
-                return false;
-            } finally {
-                if (post != null) try { post.disconnect(); } catch (Exception ignored) {}
+        HttpURLConnection post = null;
+        try {
+            post = (HttpURLConnection) new URL(auth.optString("url") + "/rest/v1/user_data?on_conflict=user_id,data_key").openConnection();
+            post.setRequestMethod("POST");
+            post.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            post.setReadTimeout(READ_TIMEOUT_MS);
+            post.setDoOutput(true);
+            post.setRequestProperty("apikey", auth.optString("anonKey"));
+            post.setRequestProperty("Authorization", "Bearer " + auth.optString("accessToken"));
+            post.setRequestProperty("Content-Type", "application/json");
+            post.setRequestProperty("Prefer", "resolution=merge-duplicates,return=minimal");
+            JSONObject payload = new JSONObject();
+            payload.put("user_id", auth.optString("userId"));
+            payload.put("data_key", dataKey);
+            payload.put("data_value", dataValue);
+            payload.put("updated_at", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date()));
+            try (OutputStream os = post.getOutputStream()) {
+                os.write(new JSONArray().put(payload).toString().getBytes(StandardCharsets.UTF_8));
             }
+            int code = post.getResponseCode();
+            return code >= 200 && code < 300;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            if (post != null) try { post.disconnect(); } catch (Exception ignored) {}
         }
-        return false;
     }
 
     /** Strict JSON object parser: null means malformed/unexpected cloud data (abort, never overwrite). */
@@ -859,34 +809,26 @@ public final class M2028WidgetStore {
         String anon = auth.optString("anonKey");
         String uid = auth.optString("userId");
         if (url.isEmpty() || anon.isEmpty() || uid.isEmpty()) return null;
-        JSONObject curAuth = auth;
-        for (int attempt = 0; attempt < 2; attempt++) {
-            HttpURLConnection conn = null;
-            try {
-                String inExpr = "\"habs\",\"hd\",\"tasks\",\"dailyCheck\",\"pomLive\"";
-                String qUrl = url + "/rest/v1/user_data?select=data_key,data_value&user_id=eq."
-                        + URLEncoder.encode(uid, "UTF-8") + "&data_key=in.(" + URLEncoder.encode(inExpr, "UTF-8") + ")";
-                conn = (HttpURLConnection) new URL(qUrl).openConnection();
-                conn.setRequestMethod("GET");
-                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                conn.setReadTimeout(READ_TIMEOUT_MS);
-                conn.setRequestProperty("apikey", anon);
-                conn.setRequestProperty("Authorization", "Bearer " + curAuth.optString("accessToken"));
-                int code = conn.getResponseCode();
-                if (code == 401 && attempt == 0) {
-                    curAuth = refreshAuthIfNeeded(ctx, curAuth);
-                    if (curAuth == null) return null;
-                    continue;
-                }
-                if (code != 200) return null;
-                return new JSONArray(readBody(conn));
-            } catch (Exception ignored) {
-                return null;
-            } finally {
-                if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
-            }
+        HttpURLConnection conn = null;
+        try {
+            String inExpr = "\"habs\",\"hd\",\"tasks\",\"dailyCheck\",\"pomLive\"";
+            String qUrl = url + "/rest/v1/user_data?select=data_key,data_value&user_id=eq."
+                    + URLEncoder.encode(uid, "UTF-8") + "&data_key=in.(" + URLEncoder.encode(inExpr, "UTF-8") + ")";
+            conn = (HttpURLConnection) new URL(qUrl).openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestProperty("apikey", anon);
+            conn.setRequestProperty("Authorization", "Bearer " + auth.optString("accessToken"));
+            int code = conn.getResponseCode();
+            // 401 (expired access token): keep cached snapshot; the app refreshes tokens and syncs.
+            if (code != 200) return null;
+            return new JSONArray(readBody(conn));
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
         }
-        return null;
     }
 
     /** Pull fresh data directly from Supabase REST after silently flushing any offline toggles. */
@@ -1222,7 +1164,7 @@ public final class M2028WidgetStore {
             JSONObject curAuth = getAuthConfig(ctx);
             if (curAuth == null) return;
             long now = System.currentTimeMillis();
-            for (int attempt = 0; attempt < 2; attempt++) {
+            {
                 HttpURLConnection post = null;
                 try {
                     String uid = curAuth.optString("userId");
@@ -1272,12 +1214,9 @@ public final class M2028WidgetStore {
                     try (OutputStream os = post.getOutputStream()) {
                         os.write(new JSONArray().put(row).toString().getBytes(StandardCharsets.UTF_8));
                     }
-                    int code = post.getResponseCode();
-                    if (code == 401 && attempt == 0) {
-                        curAuth = refreshAuthIfNeeded(ctx, curAuth);
-                        if (curAuth == null) return;
-                        continue;
-                    }
+                    // 401 (expired access token): the note is already in the local snapshot and will
+                    // reach the cloud when the app next runs and pushes a fresh access token.
+                    post.getResponseCode();
                     return;
                 } catch (Exception ignored) {
                     return;

@@ -441,6 +441,7 @@
   function pushToNative(force) {
     var plugin = nativePlugin();
     if (!plugin || typeof plugin.updateSnapshot !== "function") return Promise.resolve(false);
+    syncNativeAuth();
     var snap = getSnapshot();
     var h = JSON.stringify({
       d: snap.date, s: snap.streak, dc: snap.dailyCheck,
@@ -463,26 +464,47 @@
     }, 600);
   }
 
+  var _lastNativeAuthSig = null;
+
+  function readWidgetSession() {
+    var storeKey = "sb-" + SUPA_URL.replace("https://", "").split(".")[0] + "-auth-token";
+    var keys = [storeKey, "m2028_session_backup"];
+    for (var i = 0; i < keys.length; i++) {
+      try {
+        var raw = localStorage.getItem(keys[i]);
+        if (!raw) continue;
+        var parsed = JSON.parse(raw);
+        var sess = parsed && (parsed.currentSession || parsed);
+        if (sess && sess.access_token) return sess;
+      } catch (e) { }
+    }
+    return null;
+  }
+
+  /* The web app is the only owner of the refresh token. Native gets just the short-lived
+     access token (and user id) so widget requests can never rotate/invalidate the session. */
   function syncNativeAuth() {
     var plugin = nativePlugin();
     if (!plugin || typeof plugin.setAuthConfig !== "function") return;
     try {
       if (typeof SUPA_URL === "undefined" || typeof SUPA_KEY === "undefined") return;
-      var storeKey = "sb-" + SUPA_URL.replace("https://", "").split(".")[0] + "-auth-token";
-      var raw = localStorage.getItem(storeKey);
-      var parsed = raw ? JSON.parse(raw) : null;
-      var sess = parsed && (parsed.currentSession || parsed);
+      var sess = readWidgetSession();
       var tok = sess && sess.access_token ? sess.access_token : "";
-      var ref = sess && sess.refresh_token ? sess.refresh_token : "";
-      var uid = sess && sess.user && sess.user.id ? sess.user.id : "";
-      plugin.setAuthConfig({
+      var uid = "";
+      if (sess) {
+        uid = (sess.user && sess.user.id) ? sess.user.id : "";
+        if (!uid) { try { uid = localStorage.getItem("m2028_uid") || ""; } catch (e) { } }
+      }
+      var sig = SUPA_URL + "|" + SUPA_KEY + "|" + tok + "|" + uid;
+      if (sig === _lastNativeAuthSig) return;
+      _lastNativeAuthSig = sig;
+      Promise.resolve(plugin.setAuthConfig({
         url: SUPA_URL,
         anonKey: SUPA_KEY,
         accessToken: tok,
-        refreshToken: ref,
         userId: uid
-      }).catch(function () { });
-    } catch (e) { }
+      })).catch(function () { _lastNativeAuthSig = null; });
+    } catch (e) { _lastNativeAuthSig = null; }
   }
 
   function whenNotesReady(fn, tries) {
@@ -1375,6 +1397,7 @@
     detectDevice: detectDevice,
     getSnapshot: getSnapshot,
     pushToNative: pushToNative,
+    syncNativeAuth: syncNativeAuth,
     drainPendingActions: drainPendingActions,
     handleAction: applyAction,
     handleParams: handleParams,
@@ -1432,6 +1455,11 @@
     syncNativeAuth();
     pushToNative(false);
   });
+  // Keep the widget's access token fresh while the app is visible (deduped, so
+  // this only calls the native plugin when the stored session actually changes).
+  setInterval(function () {
+    if (!document.hidden) syncNativeAuth();
+  }, 30000);
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();

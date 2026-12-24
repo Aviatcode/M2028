@@ -37,7 +37,7 @@ importScripts('reminders-sw.js?v=55'); // background task + medicine reminders (
 // it only shows what the page last told it to. If the browser suspends the
 // page for a long time the notification stops updating until the app reopens.
 
-const VERSION = 'v84';
+const VERSION = 'v85';
 const SHELL_CACHE = 'm2028-shell-' + VERSION;
 const LIB_CACHE = 'm2028-lib-' + VERSION;
 const SHELL_FILES = [
@@ -66,7 +66,7 @@ const SHELL_FILES = [
   "pom-duo.webp",
   "ios-share.js",
   "notes.js",
-  "thalaivar.js?v=83",
+  "thalaivar.js?v=85",
   "thalaivar.css",
   "solid-tabs.js?v=72",
   "stickers.js",
@@ -88,7 +88,7 @@ const SHELL_FILES = [
   "m2028-defer/34-view-resize.js?v=82",
   "m2028-defer/36-stickers.js?v=72",
   "m2028-defer/39-instant.js?v=76",
-  "m2028-defer/42-pwa.js?v=83",
+  "m2028-defer/42-pwa.js?v=85",
   "m2028-defer/43-profile.js?v=72",
   "m2028-defer/44-streak-watch.js?v=72",
   "m2028-defer/45-nav.js?v=72",
@@ -108,7 +108,7 @@ const SHELL_FILES = [
   "m2028-defer/65-install-help.js?v=72",
   "m2028-defer/66-reset-guest.js?v=72",
   "m2028-defer/67-leftover-wipe.js?v=72",
-  "m2028-defer/68-delete-account.js?v=72",
+  "m2028-defer/68-delete-account.js?v=85",
   "m2028-defer/69-notes-owner.js?v=72",
   "m2028-defer/70-installcheck.js?v=72",
   "m2028-defer/71-journal.js?v=72",
@@ -123,7 +123,7 @@ const SHELL_FILES = [
   "m2028-defer/81-draw.js?v=80",
   "m2028-defer/83-tabswipe.js?v=81",
   "m2028-defer/84-ext-theme.js?v=72",
-  "m2028-defer/85-thalaivar-loader.js?v=83",
+  "m2028-defer/85-thalaivar-loader.js?v=85",
   "m2028-defer/87-thalaivar-cfg.js?v=72",
   "m2028-defer/88-merge-cloud.js?v=72",
   "m2028-defer/89-sidepill.js?v=72",

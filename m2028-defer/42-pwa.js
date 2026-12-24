@@ -3,12 +3,54 @@
 "use strict";
 var LIB="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js";
 var STORE_KEY="sb-"+SUPA_URL.replace("https://","").split(".")[0]+"-auth-token";
+var BACKUP_KEY="m2028_session_backup";
 var $=function(id){return document.getElementById(id)};
 
 /* =========================================================
-   1. Offline-safe login: never sign out because the network is down
+   1. Offline-safe login: never sign out unless the user explicitly does
    ========================================================= */
-function readStored(){try{var s=JSON.parse(localStorage.getItem(STORE_KEY));return s&&s.user?s:null}catch(e){return null}}
+function parseSession(raw){
+  try{
+    var s=JSON.parse(raw);
+    if(s&&s.currentSession)s=s.currentSession;
+    return s&&s.user&&(s.access_token||s.refresh_token)?s:null;
+  }catch(e){return null}
+}
+function isSigningOut(){try{return window.__m2028SigningOut===true}catch(e){return false}}
+function isGuestMode(){try{return S.go("guestMode",false)===true}catch(e){return false}}
+function backupSession(session){
+  try{
+    if(isSigningOut()||isGuestMode()||!session||!session.access_token)return;
+    if(!session.user){
+      var prev=null;
+      try{prev=parseSession(localStorage.getItem(STORE_KEY))||parseSession(localStorage.getItem(BACKUP_KEY))}catch(e){}
+      if(!prev||!prev.user)return;
+      session=Object.assign({},session,{user:prev.user});
+    }
+    var raw=JSON.stringify(session);
+    if(localStorage.getItem(BACKUP_KEY)!==raw)localStorage.setItem(BACKUP_KEY,raw);
+  }catch(e){}
+}
+function readBackup(){try{return parseSession(localStorage.getItem(BACKUP_KEY))}catch(e){return null}}
+function readStored(){
+  try{
+    var s=parseSession(localStorage.getItem(STORE_KEY));
+    if(s)backupSession(s); /* keep the backup at least as fresh as the live session */
+    return s;
+  }catch(e){return null}
+}
+function restorePrimaryFromBackup(){
+  try{
+    if(isSigningOut()||isGuestMode()||!S.go("hadSession",false))return false;
+    if(readStored())return false;
+    var b=readBackup();
+    if(!b)return false;
+    localStorage.setItem(STORE_KEY,JSON.stringify(b));
+    return true;
+  }catch(e){return false}
+}
+window.m2028SessionBackup=backupSession;
+window.m2028ClearSessionBackup=function(){try{localStorage.removeItem(BACKUP_KEY)}catch(e){}};
 
 function cacheLib(){
   try{
@@ -35,14 +77,83 @@ function libFromCache(){
 }
 
 window.__m2028Verified=false;
-var _restoring=false;
+var _restoring=false,_failedRestores=0,_nextRestoreAt=0,_restoreTimer=null,_authWatched=false;
+
+function scheduleRestore(ms){
+  if(isSigningOut()||isGuestMode())return;
+  if(_restoreTimer)clearTimeout(_restoreTimer);
+  _restoreTimer=setTimeout(function(){_restoreTimer=null;retryRestore(true)},Math.max(0,ms||0));
+}
+function scheduleNextRetry(transient){
+  _failedRestores++;
+  var delay=transient
+    ?Math.min(120000,15000*Math.pow(2,Math.min(_failedRestores-1,3)))
+    :Math.min(300000,30000*Math.pow(2,Math.min(_failedRestores-1,4)));
+  _nextRestoreAt=Date.now()+delay;
+  scheduleRestore(delay);
+  return delay;
+}
+function attachAuthWatch(){
+  if(_authWatched)return;
+  if(typeof supa==="undefined"||!supa||!supa.auth||typeof supa.auth.onAuthStateChange!=="function")return;
+  try{
+    supa.auth.onAuthStateChange(function(event,session){
+      try{
+        if(isSigningOut()||isGuestMode())return;
+        if(session){
+          if(event==="SIGNED_IN"||event==="TOKEN_REFRESHED"||event==="INITIAL_SESSION"||event==="USER_UPDATED"){
+            backupSession(session);
+            try{if(window.M2028Widget&&typeof window.M2028Widget.syncNativeAuth==="function")window.M2028Widget.syncNativeAuth()}catch(e){}
+            if(_failedRestores>0&&S.go("hadSession",false)){
+              _failedRestores=0;_nextRestoreAt=0;
+              if(!window.__m2028Verified)scheduleRestore(0);
+            }
+          }
+        }else if(event==="SIGNED_OUT"){
+          /* Supabase deletes its stored session when a token refresh is rejected (invalid / rotated /
+             expired refresh token, server hiccup, clock skew). That is NOT the user signing out:
+             put the last good session back, keep the account signed in, and retry with backoff. */
+          if(S.go("hadSession",false)&&readBackup()){
+            restorePrimaryFromBackup();
+            try{if(typeof _user!=="undefined"&&!_user){var b=readBackup();if(b&&b.user)_user=b.user}}catch(e){}
+            try{if(window.M2028Widget&&typeof window.M2028Widget.syncNativeAuth==="function")window.M2028Widget.syncNativeAuth()}catch(e){}
+            window.__m2028Verified=false;
+            /* If a restore is already running it schedules the next attempt after its own
+               getSession() fails. Otherwise back off; retrying a rejected refresh token
+               immediately would just loop on the same failure. */
+            if(!_restoring){
+              if(_restoreTimer){clearTimeout(_restoreTimer);_restoreTimer=null}
+              scheduleNextRetry(!navigator.onLine);
+            }
+          }
+        }
+      }catch(e){}
+    });
+    _authWatched=true;
+  }catch(e){}
+}
+/* Attach the auth listener as soon as Supabase is available (including after a fresh sign-in). */
+try{
+  if(typeof window.loadSupa==="function"&&!window.loadSupa.__m2028Watched){
+    var _origLoadSupa=window.loadSupa;
+    var _wrappedLoadSupa=function(){
+      var p=_origLoadSupa.apply(this,arguments);
+      try{p&&typeof p.then==="function"&&p.then(function(ok){if(ok){try{restorePrimaryFromBackup();attachAuthWatch()}catch(e){}}})}catch(e){}
+      return p;
+    };
+    _wrappedLoadSupa.__m2028Watched=true;
+    window.loadSupa=_wrappedLoadSupa;
+  }
+}catch(e){}
+
 window.m2028RestoreSession=async function(){
-  if(_restoring||!S.go("hadSession",false))return;
+  if(_restoring||!S.go("hadSession",false)||isSigningOut()||isGuestMode())return;
   _restoring=true;
   try{
-    /* a) identity straight from the stored token - works with no network at all */
+    /* a) identity straight from the stored token (or our last good backup) - works with no network at all */
+    restorePrimaryFromBackup();
     if(!_user){
-      var st=readStored();
+      var st=readStored()||readBackup();
       if(st&&st.user){
         var _lo={};try{["tasks","meds","medLog","hubNotes"].forEach(function(k){_lo[k]=localStorage.getItem("m_"+k)})}catch(e){}
         _user=st.user;var _swA=guardAccountSwitch(_user),_chA=_swA;
@@ -59,27 +170,48 @@ window.m2028RestoreSession=async function(){
       ok=await loadSupa();                 /* a cached failed promise must not block a real retry */
       if(!ok){try{_supaP=null}catch(e){}ok=await libFromCache()}
     }
-    if(!ok)return;
+    if(isSigningOut()||!S.go("hadSession",false))return;
+    if(!ok){_nextRestoreAt=Date.now()+20000;return}
     cacheLib();
-    /* c) ask Supabase; only a real "no session" while online signs the user out */
-    var res;try{res=await supa.auth.getSession()}catch(e){return}
+    attachAuthWatch();
+    restorePrimaryFromBackup();            /* in case the library bootstrap dropped an expired session */
+    /* c) ask Supabase. ANY failure keeps the account signed in: never clear hadSession or show the login
+       screen from here. Only an explicit sign-out / delete-account flow does that. */
+    var res;try{res=await supa.auth.getSession()}catch(e){
+      scheduleNextRetry(!navigator.onLine);return;
+    }
+    if(isSigningOut()||!S.go("hadSession",false))return;
     var session=res&&res.data&&res.data.session,err=res&&res.error;
     if(session){
-      _user=session.user;var _swB=guardAccountSwitch(_user);setupRealtimeSync();
-      await pull();window.__m2028Verified=true;
+      backupSession(session);
+      _user=session.user||_user;var _swB=guardAccountSwitch(_user);setupRealtimeSync();
+      await pull();
+      if(isSigningOut()||!S.go("hadSession",false))return;
+      window.__m2028Verified=true;_failedRestores=0;_nextRestoreAt=0;
+      try{if(window.M2028Widget&&typeof window.M2028Widget.syncNativeAuth==="function")window.M2028Widget.syncNativeAuth()}catch(e){}
+      try{if(window.M2028Widget&&typeof window.M2028Widget.drainPendingActions==="function")window.M2028Widget.drainPendingActions()}catch(e){}
       if(_swB){try{renderDash();renderHabits();renderTasks()}catch(e){}}
       return;
     }
+    /* Supabase has no session right now (usually a rejected refresh that deleted the stored copy).
+       Put the backup back immediately, keep the signed-in UI/data, and retry later. */
+    restorePrimaryFromBackup();
+    if(!_user){var bk=readBackup();if(bk&&bk.user)_user=bk.user}
     var transient=!navigator.onLine||(err&&(err.name==="AuthRetryableFetchError"||!err.status||err.status>=500));
-    if(transient)return; /* stay signed in, keep working locally, retry when back online */
-    S.d("hadSession");teardownRealtimeSync();_user=null;
-    showLoginScreen("Your session has ended. Please sign in again so your data keeps syncing to your account.");
+    window.__m2028Verified=false;
+    scheduleNextRetry(transient);
   }finally{_restoring=false}
 };
-function retryRestore(){if(!window.__m2028Verified&&S.go("hadSession",false)&&navigator.onLine)window.m2028RestoreSession()}
-addEventListener("online",function(){setTimeout(retryRestore,700)});
-document.addEventListener("visibilitychange",function(){if(!document.hidden)retryRestore()});
-setInterval(retryRestore,20000);
+function retryRestore(force){
+  if(window.__m2028Verified||!S.go("hadSession",false)||isSigningOut()||isGuestMode()||!navigator.onLine)return;
+  if(_restoring)return;
+  if(!force&&Date.now()<_nextRestoreAt)return;
+  window.m2028RestoreSession();
+}
+addEventListener("online",function(){_failedRestores=0;_nextRestoreAt=0;setTimeout(function(){retryRestore(true)},700)});
+document.addEventListener("visibilitychange",function(){if(!document.hidden)retryRestore(false)});
+setInterval(function(){retryRestore(false)},20000);
+try{if(typeof supa!=="undefined"&&supa)attachAuthWatch()}catch(e){}
 setTimeout(cacheLib,5000);
 
 /* =========================================================

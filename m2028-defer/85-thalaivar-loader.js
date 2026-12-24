@@ -11,7 +11,7 @@
       }catch(e){return}
     }
     var l=document.createElement('link');l.rel='stylesheet';l.href='thalaivar.css';document.head.appendChild(l);
-    var s=document.createElement('script');s.src='thalaivar.js?v=83';s.defer=true;document.body.appendChild(s);
+    var s=document.createElement('script');s.src='thalaivar.js?v=85';s.defer=true;document.body.appendChild(s);
   }
   function schedule(){setTimeout(function(){if('requestIdleCallback' in window)try{requestIdleCallback(load,{timeout:2500});return}catch(e){}setTimeout(load,600)},2000)}
   function visible(){var a=document.getElementById('appShell');return a&&getComputedStyle(a).display!=='none'}

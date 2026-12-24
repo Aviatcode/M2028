@@ -167,16 +167,29 @@
     return accountName() || 'Thalaivar';
   }
 
+  function parseStoredSession(raw) {
+    try {
+      const session = JSON.parse(raw || 'null');
+      const current = session && (session.access_token ? session : session.currentSession);
+      return (current && current.access_token) ? current : null;
+    } catch { return null; }
+  }
+
   function readStoredSession() {
     try {
       for (let index = 0; index < localStorage.length; index += 1) {
         const key = localStorage.key(index);
         if (!key || !key.startsWith('sb-') || !key.endsWith('-auth-token')) continue;
-        const session = JSON.parse(localStorage.getItem(key) || 'null');
-        const current = session && (session.access_token ? session : session.currentSession);
-        if (current && current.access_token) return current;
+        const current = parseStoredSession(localStorage.getItem(key));
+        if (current) return current;
       }
     } catch { /* no saved session */ }
+    // The main app keeps a last-good copy of the session so a rejected token refresh
+    // can never end the account session; presence/chat should use the same copy.
+    try {
+      const backup = parseStoredSession(localStorage.getItem('m2028_session_backup'));
+      if (backup) return backup;
+    } catch { /* ignore */ }
     return null;
   }
 
@@ -4078,7 +4091,16 @@
         if (event !== 'INITIAL_SESSION' && event !== 'SIGNED_IN' && event !== 'TOKEN_REFRESHED' && event !== 'SIGNED_OUT') return;
         const nextToken = (session && session.access_token) || '';
         if (event === 'SIGNED_OUT') {
-          syncAfterAccountChange('', false);
+          // Supabase also emits SIGNED_OUT when a background refresh token is rejected and it
+          // drops its stored copy. The app restores the last-good session in that case, so only
+          // clear the assistant/presence token on a real sign-out / guest switch / account deletion.
+          let reallyOut = true;
+          try {
+            const guard = window.__m2028SigningOut === true;
+            const signedIn = lsGet('m_hadSession') === 'true' && lsGet('m_guestMode') !== 'true';
+            if (!guard && signedIn && readStoredSession()) reallyOut = false;
+          } catch { /* treat as signed out */ }
+          if (reallyOut) syncAfterAccountChange('', false);
         } else if (nextToken && nextToken !== lastAccountToken) {
           syncAfterAccountChange(nextToken, true);
         }

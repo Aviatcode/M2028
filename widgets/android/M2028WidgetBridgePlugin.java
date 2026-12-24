@@ -68,11 +68,12 @@ public class M2028WidgetBridgePlugin extends Plugin {
     @PluginMethod
     public void setAuthConfig(PluginCall call) {
         try {
+            // Only a short-lived access token is shared with the native widget. The refresh token
+            // stays exclusively in the WebView app so only one client ever rotates it.
             JSONObject cfg = new JSONObject();
             cfg.put("url", call.getString("url", ""));
             cfg.put("anonKey", call.getString("anonKey", ""));
             cfg.put("accessToken", call.getString("accessToken", ""));
-            cfg.put("refreshToken", call.getString("refreshToken", ""));
             cfg.put("userId", call.getString("userId", ""));
             M2028WidgetStore.saveAuthConfig(getContext(), cfg);
             call.resolve();

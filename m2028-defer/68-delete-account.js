@@ -134,8 +134,24 @@
       var go = q('delGo'); go.disabled = true; go.textContent = 'Deleting\u2026'; q('delMsg').textContent = '';
       try {
         var left = await cloudDelete();
-        if (acct) { try { _dirty.clear(); _syncReady = false; } catch (x) {} try { await supa.auth.signOut(); } catch (x) {} }
+        if (acct) {
+          try { _dirty.clear(); _syncReady = false; } catch (x) {}
+          try { window.__m2028SigningOut = true; } catch (x) {}
+          try {
+            try { if (typeof window.m2028ClearSessionBackup === 'function') window.m2028ClearSessionBackup(); } catch (x) {}
+            try {
+              localStorage.removeItem('m2028_session_backup');
+              localStorage.removeItem('sb-lvzcctsqcpikisdzztot-auth-token');
+              localStorage.removeItem('sb-lvzcctsqcpikisdzztot-auth-token-user');
+              localStorage.removeItem('m_hadSession');
+            } catch (x) {}
+            try { if (typeof supa !== 'undefined' && supa && supa.auth) await supa.auth.signOut({ scope: 'local' }); } catch (x) {}
+          } finally {
+            try { window.__m2028SigningOut = false; } catch (x) {}
+          }
+        }
         await wipeDevice();
+        try { if (window.M2028Widget && typeof window.M2028Widget.syncNativeAuth === 'function') window.M2028Widget.syncNativeAuth(); } catch (x) {}
         if (left === 'login') alert('Your data was deleted. Your login email could not be removed automatically yet, so it still exists but is empty. The app owner can remove it from the dashboard.');
         else alert('Everything was deleted.');
         location.reload();
